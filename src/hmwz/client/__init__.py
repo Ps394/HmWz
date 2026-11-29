@@ -387,6 +387,7 @@ class Client(discord.Client):
 
         self.add_command(commands.AboutBot)
         self.add_command(commands.Purge)
+        self.add_command(commands.RolesExportMembers)
         self.add_command(commands.SetTimezone)
         self.add_command(AccountGroup())
         self.add_command(WzGroup())
