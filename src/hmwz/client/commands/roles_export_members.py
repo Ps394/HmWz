@@ -152,8 +152,16 @@ def build_roles_export_csv(
         + [role.name for role in selected_roles]
     )
 
+    selected_role_ids = {role.id for role in selected_roles}
     for member in sorted(
-        (member for member in members if not getattr(member, "bot", False)),
+        (
+            member
+            for member in members
+            if not getattr(member, "bot", False)
+            and selected_role_ids.intersection(
+                role.id for role in getattr(member, "roles", [])
+            )
+        ),
         key=lambda member: (
             getattr(member, "display_name", "").casefold(),
             getattr(member, "name", "").casefold(),

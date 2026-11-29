@@ -28,6 +28,13 @@ def test_roles_export_csv_contains_member_names_and_role_matrix() -> None:
             display_name="Bot",
             roles=[role_a],
         ),
+        SimpleNamespace(
+            id=4,
+            bot=False,
+            name="charlie",
+            display_name="Charlie",
+            roles=[],
+        ),
     ]
 
     csv_content = build_roles_export_csv(members, [role_b, role_a])
