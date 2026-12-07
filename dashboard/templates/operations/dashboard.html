@@ -1,0 +1,184 @@
+{% load static %}
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HmWz Dashboard</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #071522;
+      --panel: #10283a;
+      --border: #315269;
+      --text: #eef8ff;
+      --muted: #abc2d1;
+      --accent: #69d6ee;
+      --success: #70e0ad;
+      --danger: #ff8b8b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #174963, var(--background) 55%);
+      color: var(--text);
+      font: 16px/1.45 system-ui, sans-serif;
+    }
+    a { color: var(--accent); }
+    header, main { max-width: 1220px; margin: auto; padding: 18px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .button, button {
+      border: 1px solid #74dff5;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #06202d;
+      padding: 10px 14px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .secondary { background: #203f53; color: var(--text); }
+    .danger { background: #e98585; border-color: #ffb0b0; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 14px;
+    }
+    .panel {
+      grid-column: span 4;
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 18px 40px rgb(0 0 0 / 18%);
+    }
+    .wide { grid-column: span 12; }
+    .half { grid-column: span 6; }
+    .label { color: var(--muted); text-transform: uppercase; font-size: .8rem; }
+    .value { margin-top: 4px; font-size: 1.6rem; font-weight: 800; }
+    .status-active { color: var(--success); }
+    .status-failed, .status-inactive { color: var(--danger); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .actions form { margin: 0; }
+    .messages { display: grid; gap: 8px; margin-bottom: 14px; }
+    .message { padding: 10px 12px; border-radius: 8px; background: #203f53; }
+    .message.error { border-left: 4px solid var(--danger); }
+    .message.success { border-left: 4px solid var(--success); }
+    pre {
+      max-height: 430px;
+      overflow: auto;
+      margin: 0;
+      padding: 12px;
+      background: #07121c;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-size: .85rem; }
+    @media (max-width: 760px) {
+      header { align-items: flex-start; flex-direction: column; }
+      .panel, .half { grid-column: span 12; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>HmWz Dashboard</h1>
+      <div>{{ user.username }} · {{ database_vendor }}</div>
+    </div>
+    <nav class="actions">
+      <a class="button" href="{% url 'admin:index' %}">Daten verwalten</a>
+      <a class="button secondary" href="{% url 'admin:operations_serviceaction_changelist' %}">Audit-Log</a>
+      <a class="button secondary" href="{% url 'admin:logout' %}">Abmelden</a>
+    </nav>
+  </header>
+  <main>
+    {% if messages %}
+      <div class="messages">
+        {% for message in messages %}
+          <div class="message {{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if database_error %}
+      <div class="message error">{{ database_error }}</div>
+    {% endif %}
+
+    <div class="grid">
+      <section class="panel">
+        <div class="label">Bot-Service</div>
+        <div class="value status-{{ service_status }}">{{ service_status }}</div>
+        {% if can_control_service %}
+          <div class="actions">
+            <form method="post" action="{% url 'operations:service-action' 'start' %}">
+              {% csrf_token %}<button type="submit">Starten</button>
+            </form>
+            <form method="post" action="{% url 'operations:service-action' 'restart' %}">
+              {% csrf_token %}<button type="submit">Neustarten</button>
+            </form>
+            <form method="post" action="{% url 'operations:service-action' 'stop' %}">
+              {% csrf_token %}<button class="danger" type="submit">Stoppen</button>
+            </form>
+          </div>
+        {% endif %}
+      </section>
+      <section class="panel">
+        <div class="label">Server</div>
+        <div class="value">{{ counts.servers|default:"-" }}</div>
+      </section>
+      <section class="panel">
+        <div class="label">Anmeldungen</div>
+        <div class="value">{{ counts.registrations|default:"-" }}</div>
+      </section>
+      <section class="panel">
+        <div class="label">Spenden</div>
+        <div class="value">{{ counts.donations|default:"-" }}</div>
+      </section>
+      <section class="panel half">
+        <div class="label">Schnellzugriff</div>
+        <div class="actions">
+          <a class="button" href="{% url 'admin:core_server_changelist' %}">Server</a>
+          <a class="button" href="{% url 'operations:data-list' 'registrations' %}">Anmeldungen</a>
+          <a class="button" href="{% url 'admin:core_donation_changelist' %}">Spenden</a>
+          <a class="button" href="{% url 'operations:data-list' 'qs-events' %}">QS-Ereignisse</a>
+          <a class="button" href="{% url 'operations:data-list' 'registration-settings' %}">Konfigurationen</a>
+          <a class="button" href="{% url 'operations:data-list' 'game-accounts' %}">Spielaccounts</a>
+        </div>
+      </section>
+      <section class="panel half">
+        <div class="label">Letzte Serviceaktionen</div>
+        <table>
+          <thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Erfolg</th></tr></thead>
+          <tbody>
+            {% for action in recent_actions %}
+              <tr>
+                <td>{{ action.created_at|date:"Y-m-d H:i" }}</td>
+                <td>{{ action.user }}</td>
+                <td>{{ action.action }}</td>
+                <td>{{ action.succeeded|yesno:"Ja,Nein" }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4">Noch keine Aktionen.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+      <section class="panel wide">
+        <div class="label">Bot-Logs: {{ log_source }}</div>
+        <pre>{% for line in log_lines %}{{ line }}{% endfor %}</pre>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

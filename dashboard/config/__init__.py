@@ -1,0 +1,1 @@
+"""HmWz dashboard configuration."""

@@ -204,3 +204,80 @@ hatch run check
 Einzelne Prüfungen lassen sich mit `hatch run lint`, `hatch run format-check`
 und `hatch run typecheck` starten. `hatch run format` formatiert den Quellcode
 und die Tests.
+
+## Django-Dashboard
+
+Das Dashboard liegt in `dashboard/` und verwendet dieselbe PostgreSQL-Datenbank
+wie der Bot. Bestehende Bot-Tabellen sind in Django als `managed = False`
+abgebildet. Das Dashboard führt daher keine Schemaänderungen an Bot-Tabellen
+durch; nur seine Authentifizierungs-, Sitzungs- und Audit-Tabellen werden über
+Django-Migrationen verwaltet.
+
+Für lokale Entwicklung:
+
+```bash
+export DJANGO_DEBUG=1
+./venv/bin/python dashboard/manage.py migrate
+./venv/bin/python dashboard/manage.py createsuperuser
+./venv/bin/python dashboard/manage.py runserver
+```
+
+Ohne PostgreSQL-URL verwendet der lokale Entwicklungsmodus
+`dashboard/dashboard-dev.sqlite3`. Die Bot-Tabellen sind dann nicht verfügbar.
+Verwende für eine echte Verbindung:
+
+```bash
+export DJANGO_DATABASE_URL='postgresql://hmwz_dashboard:PASSWORT@127.0.0.1:5432/hmwz'
+export DJANGO_SECRET_KEY='ZUFÄLLIGER_LANGER_WERT'
+export DJANGO_ALLOWED_HOSTS='dashboard.tailnet-name'
+```
+
+Rolle und Verbindung für das Dashboard vorbereiten:
+
+```bash
+sudo -u postgres psql hmwz
+```
+
+```sql
+CREATE ROLE hmwz_dashboard LOGIN PASSWORD 'SICHERES_DASHBOARD_PASSWORT';
+GRANT CONNECT ON DATABASE hmwz TO hmwz_dashboard;
+GRANT USAGE ON SCHEMA public TO hmwz_dashboard;
+\q
+```
+
+Migrationen werden mit einer Schema-Rolle ausgeführt. In der Produktionssession
+wird dafür vorübergehend deren URL verwendet:
+
+```bash
+export DJANGO_DATABASE_URL='postgresql://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
+./venv/bin/python dashboard/manage.py migrate
+```
+
+Nach den Migrationen erhält die Dashboard-Laufzeitrolle Zugriff auf Botdaten und
+Django-Tabellen:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON ALL TABLES IN SCHEMA public TO hmwz_dashboard;
+GRANT USAGE, SELECT, UPDATE
+ON ALL SEQUENCES IN SCHEMA public TO hmwz_dashboard;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE hmwz_migrate IN SCHEMA public
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hmwz_dashboard;
+ALTER DEFAULT PRIVILEGES FOR ROLE hmwz_migrate IN SCHEMA public
+GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO hmwz_dashboard;
+```
+
+Anwendungsadministrator anlegen:
+
+```bash
+export DJANGO_DATABASE_URL='postgresql://hmwz_dashboard:PASSWORT@127.0.0.1:5432/hmwz'
+./venv/bin/python dashboard/manage.py createsuperuser
+```
+
+Anschließend wird Gunicorn auf `127.0.0.1` oder einem Unix-Socket betrieben
+und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält
+ausschließlich die URL der Laufzeitrolle `hmwz_dashboard`. Serviceaktionen
+werden als feste systemd-Befehle und mit dem Django-Recht
+`operations.can_control_bot_service` geschützt; die Aktionen werden in einem
+unveränderlichen Audit-Log festgehalten.
