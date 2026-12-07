@@ -188,7 +188,7 @@ class RegistrationRoleRepository(sqlite_db.Base):
 
             if permanent is not None:
                 query += f" AND {self.TableCols.Permanent} = ?"
-                params.append(int(permanent))
+                params.append(permanent)
             elif roles:
                 placeholders = ",".join("?" for _ in roles)
                 query += f" AND {self.TableCols.Role} IN ({placeholders})"
@@ -230,7 +230,7 @@ class RegistrationRoleRepository(sqlite_db.Base):
 
             if permanent is not None:
                 query += f" AND {self.TableCols.Permanent} = ?"
-                params.append(int(permanent))
+                params.append(permanent)
 
             records = await self.database.fetch_all(query, tuple(params))
             if not records:
@@ -302,7 +302,7 @@ class RegistrationRoleRepository(sqlite_db.Base):
                     guild.id,
                     channel_id,
                     role,
-                    int(permanent is True),
+                    permanent is True,
                     score,
                 ),
             )
