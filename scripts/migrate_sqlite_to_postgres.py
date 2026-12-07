@@ -6,10 +6,14 @@ import argparse
 import asyncio
 import os
 import sqlite3
+import sys
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from hmwz.sqlite_db import _translate_postgres_sql
 
