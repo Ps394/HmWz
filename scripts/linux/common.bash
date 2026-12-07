@@ -110,6 +110,11 @@ hmwz_set_env_value() {
         grep -v "^${key}=" "$file" > "$temporary" || true
     fi
     printf '%s=%s\n' "$key" "$value" >> "$temporary"
-    install -m 0600 "$temporary" "$file"
+    chmod 600 "$temporary"
+    if [[ "$file" == /etc/* ]]; then
+        sudo install -o "$(id -un)" -g "$(id -gn)" -m 0600 "$temporary" "$file"
+    else
+        install -m 0600 "$temporary" "$file"
+    fi
     rm -f "$temporary"
 }

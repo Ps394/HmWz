@@ -95,8 +95,6 @@ SQL
 
 sudo mkdir -p "$env_dir"
 sudo touch "$bot_env" "$dashboard_env" "$migration_env"
-sudo chown "$USER":"$(id -gn)" "$bot_env" "$dashboard_env" "$migration_env"
-sudo chmod 600 "$bot_env" "$dashboard_env" "$migration_env"
 
 hmwz_set_env_value "$bot_env" HMWZ_DATABASE_URL \
     "postgresql://${bot_role}:$(hmwz_urlencode "$bot_password")@${db_host}:${db_port}/${db_name}"
