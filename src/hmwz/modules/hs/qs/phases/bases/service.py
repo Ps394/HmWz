@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 import time
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
 
+from hmwz import sqlite_db
 from hmwz.i18n import t
 from hmwz.ui.messages import (
     defer_interaction,
@@ -100,11 +99,8 @@ class BaseService:
                     interaction, t(interaction, "qs.event.duplicate_report")
                 )
                 return
-            except aiosqlite.IntegrityError as error:
-                if error.sqlite_errorcode in (
-                    sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY,
-                    sqlite3.SQLITE_CONSTRAINT_UNIQUE,
-                ):
+            except sqlite_db.IntegrityError as error:
+                if sqlite_db.is_unique_violation(error):
                     _logger.info(
                         "%s Duplicate Qs base report rejected.", log_guild(module.guild)
                     )
@@ -119,7 +115,7 @@ class BaseService:
                     interaction, t(interaction, "qs.event.database_failed")
                 )
                 return
-            except aiosqlite.Error:
+            except sqlite_db.DatabaseError:
                 _logger.exception(
                     "%s Failed to save Qs base report.", log_guild(module.guild)
                 )
@@ -178,7 +174,7 @@ class BaseService:
                     member_id,
                     game_account,
                 )
-            except aiosqlite.Error:
+            except sqlite_db.DatabaseError:
                 _logger.exception(
                     "%s Failed to withdraw Qs report.", log_guild(module.guild)
                 )

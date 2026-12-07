@@ -18,7 +18,7 @@ class RegistrationSettingsRepository(sqlite_db.Base):
 
     table_name = "Registration_Settings"
 
-    def __init__(self, database: sqlite_db.Database):
+    def __init__(self, database: sqlite_db.DatabaseBackend):
         super().__init__(database)
 
     @dataclass(frozen=True)

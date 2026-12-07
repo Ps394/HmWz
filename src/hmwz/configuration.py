@@ -36,7 +36,13 @@ def _default_config() -> dict:
     return {
         "bot": {"prefix": "!", "delay_seconds": 0.1, "token_env": "WZ_BOT_TOKEN"},
         "moderator_roles": list(_DEFAULT_MODERATOR_ROLES),
-        "database": {"folder": "data", "filename": "data.db"},
+        "database": {
+            "backend": "sqlite",
+            "folder": "data",
+            "filename": "data.db",
+            "url_env": "HMWZ_DATABASE_URL",
+            "manage_schema": True,
+        },
         "monitoring": {
             "interval_seconds": 60,
             "cpu_threshold": 90.0,

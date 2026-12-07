@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hmwz.sqlite_db import Base, Database
+from hmwz.sqlite_db import Base, DatabaseBackend
 
 from ..models import (
     BaseReport,
@@ -22,7 +22,7 @@ class QsRepository(Base):
 
     table_name = "HsQsEvents"
 
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: DatabaseBackend) -> None:
         super().__init__(database)
         self._phases = PhaseRepository(database)
         self._members = MemberRepository(database)

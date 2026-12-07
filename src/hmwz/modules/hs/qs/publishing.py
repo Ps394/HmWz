@@ -6,9 +6,9 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
 
+from hmwz import sqlite_db
 from hmwz.ui.messages import delete_message, edit_message, send_message
 from hmwz.utils.interactions import log_guild
 from hmwz.utils.loaders import fetch_message
@@ -197,7 +197,7 @@ class QsPublisher:
             return saved and await self._delete_thread_creation_messages(
                 channel, phases, timezone
             )
-        except (discord.HTTPException, aiosqlite.Error, RuntimeError):
+        except (discord.HTTPException, sqlite_db.DatabaseError, RuntimeError):
             _logger.exception(
                 "%s Failed to restore Qs channel %s.", log_guild(guild), channel_id
             )

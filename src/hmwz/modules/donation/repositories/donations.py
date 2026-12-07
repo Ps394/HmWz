@@ -37,7 +37,7 @@ class DonationRepository(sqlite_db.Base):
     type_table_name = "Donation_Channel_Types"
     entry_table_name = "Donations"
 
-    def __init__(self, database: sqlite_db.Database) -> None:
+    def __init__(self, database: sqlite_db.DatabaseBackend) -> None:
         super().__init__(database)
         self._donation_lock = asyncio.Lock()
 
@@ -950,7 +950,7 @@ class DonationRepository(sqlite_db.Base):
                         (guild.id, channel_id),
                     )
             return True
-        except aiosqlite.Error:
+        except sqlite_db.DatabaseError:
             _logger.exception(
                 "%s Failed to delete donation data in channel %s.",
                 self.log_prefix(guild),
@@ -980,7 +980,7 @@ class DonationRepository(sqlite_db.Base):
                         "DELETE FROM Donation_Types WHERE Guild = ?", (guild.id,)
                     )
             return True
-        except aiosqlite.Error:
+        except sqlite_db.DatabaseError:
             _logger.exception(
                 "%s Failed to delete donation data for guild.",
                 self.log_prefix(guild),

@@ -61,6 +61,8 @@ class OverviewModule(Module):
     async def sync(self, startup: bool = False) -> bool:
         """Ensure the overview repository schema exists."""
         del startup
+        if not self.overviews.database.manages_schema:
+            return True
         return await self.overviews.ensure_schema()
 
     async def ensure(self) -> bool:

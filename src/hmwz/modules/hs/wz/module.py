@@ -28,7 +28,7 @@ class WzModule(Module):
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.Database):
+        if not isinstance(self.database, sqlite_db.DatabaseBackend):
             raise RuntimeError("WZ module requires a database.")
         self._database = self.database
         self.channels = ChannelRepository(self.database)
@@ -38,6 +38,9 @@ class WzModule(Module):
     async def sync(self, startup: bool = False) -> bool:
         """Create and migrate only the module's own tables."""
         if self._schema_ready:
+            return True
+        if not self._database.manages_schema:
+            self._schema_ready = True
             return True
         for repository in (self.channels, self.roles):
             if not await self._database.execute(repository.table):

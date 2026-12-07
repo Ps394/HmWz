@@ -7,7 +7,6 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
 
 from hmwz import events, sqlite_db
@@ -42,7 +41,7 @@ class QsModule(Module):
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.Database):
+        if not isinstance(self.database, sqlite_db.DatabaseBackend):
             raise RuntimeError("Qs module requires a database.")
         self.qs = QsRepository(self.database)
         self.game_accounts = MemberGameAccountRepository(self.database)
@@ -56,6 +55,8 @@ class QsModule(Module):
 
     async def sync(self, startup: bool = False) -> bool:
         """Create only the independent Qs schema."""
+        if not self.qs.database.manages_schema:
+            return True
         return await self.qs.ensure_schema()
 
     async def configure(
@@ -118,7 +119,7 @@ class QsModule(Module):
                     durations=durations,
                     ping_settings=ping_settings,
                 )
-            except (aiosqlite.Error, discord.HTTPException, RuntimeError):
+            except (sqlite_db.DatabaseError, discord.HTTPException, RuntimeError):
                 _logger.exception(
                     "%s Failed to save Qs configuration.", log_guild(self.guild)
                 )

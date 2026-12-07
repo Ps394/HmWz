@@ -13,8 +13,11 @@
         "Officier"
     ],
     "database": {
+        "backend": "sqlite",
         "folder": "data",
-        "filename": "data.db"
+        "filename": "data.db",
+        "url_env": "HMWZ_DATABASE_URL",
+        "manage_schema": true
     },
     "monitoring": {
         "interval_seconds": 60,

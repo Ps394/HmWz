@@ -6,7 +6,6 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
 
 from hmwz import events, sqlite_db
@@ -53,7 +52,7 @@ class RegistrationModule(
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
         database = self.database
-        if not isinstance(database, sqlite_db.Database):
+        if not isinstance(database, sqlite_db.DatabaseBackend):
             raise RuntimeError("Registration module requires a database.")
         from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 
@@ -361,7 +360,7 @@ class RegistrationModule(
                         )
                 await connection.commit()
             return True
-        except aiosqlite.Error:
+        except sqlite_db.DatabaseError:
             _logger.exception(
                 "%s Failed to remove registration data for guild.",
                 self._overview_module.guild.name,
@@ -488,6 +487,8 @@ class RegistrationModule(
 
     async def migrate_schema(self) -> bool:
         """Ensure shared registration tables exist and migrate their schema."""
+        if not self.registration.database.manages_schema:
+            return True
         if not await self._ensure_registration_schema():
             return False
         for repository in (

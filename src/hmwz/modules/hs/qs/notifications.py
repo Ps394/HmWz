@@ -6,8 +6,9 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
+
+from hmwz import sqlite_db
 from discord.ext import tasks
 
 from hmwz.utils.interactions import log_guild
@@ -55,7 +56,7 @@ class QsNotifications:
         try:
             await self.tick(now, previous)
         except (
-            aiosqlite.Error,
+            sqlite_db.DatabaseError,
             RuntimeError,
             discord.HTTPException,
             discord.RateLimited,

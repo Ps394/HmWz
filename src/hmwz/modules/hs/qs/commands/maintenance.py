@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-import aiosqlite
 import discord
 
+from hmwz import sqlite_db
 from hmwz.i18n import t
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import send_followup, defer_interaction
@@ -94,7 +94,7 @@ class QsMaintenanceConfirmation(EphemeralView):
                     eruption_start=self.eruption_start,
                     durations=self.durations,
                 )
-        except (ValueError, aiosqlite.Error, discord.HTTPException):
+        except (ValueError, sqlite_db.DatabaseError, discord.HTTPException):
             _logger.exception(
                 "%s Qs %s failed.", log_guild(self.module.guild), self.action
             )

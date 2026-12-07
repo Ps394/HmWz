@@ -15,7 +15,7 @@ class MemberGameAccountRepository(sqlite_db.Base):
 
     table_name = "GameAccounts"
 
-    def __init__(self, database: sqlite_db.Database) -> None:
+    def __init__(self, database: sqlite_db.DatabaseBackend) -> None:
         super().__init__(database)
 
     @property

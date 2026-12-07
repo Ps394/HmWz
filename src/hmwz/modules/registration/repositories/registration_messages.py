@@ -23,7 +23,7 @@ class RegistrationMessageRepository(sqlite_db.Base):
 
     table_name = "Registration_Messages"
 
-    def __init__(self, database: sqlite_db.Database):
+    def __init__(self, database: sqlite_db.DatabaseBackend):
         super().__init__(database)
 
     @dataclass(frozen=True)
@@ -129,9 +129,15 @@ class RegistrationMessageRepository(sqlite_db.Base):
             channel_name = await self.channel_log_name(guild, channel)
             executed = await self.database.execute(
                 f"""
-                INSERT OR REPLACE INTO {self.table_name}
+                INSERT INTO {self.table_name}
                 ({self.TableCols.Guild}, {self.TableCols.Channel}, {self.TableCols.Message}, {self.TableCols.Title}, {self.TableCols.Text})
                 VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (
+                    {self.TableCols.Guild}, {self.TableCols.Message}
+                ) DO UPDATE SET
+                    {self.TableCols.Channel} = excluded.{self.TableCols.Channel},
+                    {self.TableCols.Title} = excluded.{self.TableCols.Title},
+                    {self.TableCols.Text} = excluded.{self.TableCols.Text}
                 """,
                 (guild.id, channel, message, title, text),
             )

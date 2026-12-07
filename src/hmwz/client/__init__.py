@@ -43,9 +43,10 @@ class Client(discord.Client):
     ):
         super().__init__(intents=intents, **options)
         self.emoji_uploader = EmojiUploader(self)
-        self._database: sqlite_db.Database = sqlite_db.Database(
-            folder=config["database"]["folder"], filename=config["database"]["filename"]
-        )
+        database_settings = config.get("database", {})
+        if not isinstance(database_settings, dict):
+            raise ValueError("Configuration key 'database' must be an object.")
+        self._database = sqlite_db.create_database(database_settings)
         self._servers: repositories.ServerRepository = repositories.ServerRepository(
             self._database
         )
@@ -60,14 +61,15 @@ class Client(discord.Client):
         """
         Prepare persistence, translations, commands, and background monitoring.
         """
-        if not await self._database.execute(self._servers.table):
-            raise RuntimeError("Failed to create the server database table.")
-        if not await self._servers.ensure_schema():
-            raise RuntimeError("Failed to migrate the server database schema.")
-        if not await self._database.remove_legacy_tables():
-            raise RuntimeError("Failed to remove legacy database tables.")
-        if not await self._servers.migrate_legacy_servers():
-            raise RuntimeError("Failed to migrate legacy server records.")
+        if self._database.manages_schema:
+            if not await self._database.execute(self._servers.table):
+                raise RuntimeError("Failed to create the server database table.")
+            if not await self._servers.ensure_schema():
+                raise RuntimeError("Failed to migrate the server database schema.")
+            if not await self._database.remove_legacy_tables():
+                raise RuntimeError("Failed to remove legacy database tables.")
+            if not await self._servers.migrate_legacy_servers():
+                raise RuntimeError("Failed to migrate legacy server records.")
         await self.CommandTree.set_translator(CommandTranslator())
 
         await self.emoji_uploader.sync()
@@ -95,7 +97,10 @@ class Client(discord.Client):
                         pass
                     self._monitoring_task = None
             finally:
-                await super().close()
+                try:
+                    await self._database.close()
+                finally:
+                    await super().close()
 
     async def get_guild_timezone(self, guild_id: int) -> str:
         """Return the configured IANA timezone for a guild."""

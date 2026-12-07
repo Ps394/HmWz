@@ -116,8 +116,13 @@ Einstellungen sind:
 
 - `moderator_roles`: Rollennamen, die Moderations- und Einrichtungskommandos
   verwenden dürfen.
-- `database.folder` und `database.filename`: Speicherort der SQLite-Datenbank.
-  Standard ist `data/data.db`.
+- `database.backend`: `sqlite` oder `postgresql`.
+- `database.folder` und `database.filename`: Speicherort bei Verwendung von
+  SQLite. Standard ist `data/data.db`.
+- `database.url_env`: Name der Umgebungsvariable mit der PostgreSQL-URL.
+  Standard ist `HMWZ_DATABASE_URL`.
+- `database.manage_schema`: Erlaubt dem Bot beim Start Schemaerstellung und
+  -migration. Auf Produktion wird nach dem Import `false` verwendet.
 - `monitoring`: Messintervall und Warnschwellen für CPU, Arbeitsspeicher,
   Datenträger und Temperatur.
 - `hs.wz`: Standardwerte der WZ-Registrierung, einschließlich maximaler und
@@ -131,6 +136,45 @@ Spenden. Sichere vor Updates sowohl `configuration.json` als auch die
 Datenbank. Logs und Datenbank können Discord-IDs und Nutzungsdaten enthalten.
 schütze Zugriffsrechte, Backups und Speicherorte entsprechend und veröffentliche
 diese Dateien nicht.
+
+## Umstellung von SQLite auf PostgreSQL
+
+PostgreSQL-Zugangsdaten gehören nicht in `configuration.json`. Lege auf der
+Produktionsmaschine eine Umgebungsvariable für den Bot-Dienst an:
+
+```bash
+HMWZ_DATABASE_URL='postgresql://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz'
+```
+
+Setze anschließend in `configuration.json`:
+
+```json
+"database": {
+    "backend": "postgresql",
+    "url_env": "HMWZ_DATABASE_URL",
+    "manage_schema": false
+}
+```
+
+Das Migrationsskript verlangt eine leere Zieldatenbank. Es kopiert Tabellen in
+Fremdschlüssel-Reihenfolge, installiert die für `COLLATE NOCASE` benötigte
+PostgreSQL-Extension `citext`, setzt Identity-Sequenzen neu und prüft nach dem
+Import die Zeilenanzahlen:
+
+```bash
+sudo systemctl stop discordbot.service
+cp data/data.db data/data.db.pre-postgresql
+export HMWZ_DATABASE_URL='postgresql://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
+./venv/bin/python scripts/migrate_sqlite_to_postgres.py \
+  --source data/data.db
+sudo systemctl start discordbot.service
+```
+
+Die verwendete Migrationsrolle benötigt nur während dieses Vorgangs das Recht,
+`citext` sowie die Tabellen anzulegen. Binde PostgreSQL nicht öffentlich ein.
+Für Tailnet-Zugriff sind PostgreSQL-Konfiguration, Firewall und `pg_hba.conf`
+auf bekannte Hosts und eigene Benutzerrollen zu begrenzen. Die URL darf nicht
+im Repository oder in Logausgaben gespeichert werden.
 
 Der Einstiegspunkt schreibt `bot.log` im Projektverzeichnis. Nach dem Start
 meldet der Bot seine Slash-Commands global bei Discord an. Neue Commands können

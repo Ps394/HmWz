@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import discord
-import aiosqlite
+
 
 from hmwz import events, sqlite_db
 from hmwz.ui.messages import send_initial_response
@@ -52,7 +52,7 @@ class DonationModule(
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.Database):
+        if not isinstance(self.database, sqlite_db.DatabaseBackend):
             raise RuntimeError("Donation module requires a database.")
         self.donations = DonationRepository(self.database)
         self._snapshot_exporter = DonationSnapshotExporter(
@@ -102,6 +102,8 @@ class DonationModule(
 
     async def sync(self, startup: bool = False) -> bool:
         """Ensure the donation schema exists."""
+        if not self.donations.database.manages_schema:
+            return True
         return await self.donations.ensure_schema()
 
     async def ensure(self) -> bool:
@@ -195,7 +197,7 @@ class DonationModule(
                     )
                     if not configured_type:
                         raise RuntimeError("Failed to configure donation type.")
-            except (aiosqlite.Error, RuntimeError):
+            except (sqlite_db.DatabaseError, RuntimeError):
                 _logger.exception(
                     "%s Failed to configure donation channel %s.",
                     self.guild.name,

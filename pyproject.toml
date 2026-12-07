@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "discord.py==2.6.4",
     "aiosqlite==0.22.1",
+    "psycopg[binary,pool]>=3.2,<4",
     "hmlogger>=0.0.2",
     "tzdata>=2024.1",
 ]

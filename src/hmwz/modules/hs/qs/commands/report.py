@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 
-import aiosqlite
 import discord
+
+from hmwz import sqlite_db
 from discord import app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
@@ -67,7 +68,7 @@ async def report_dialog(
             return
         try:
             accounts = await module.access.game_accounts_for(player.id)
-        except aiosqlite.Error:
+        except sqlite_db.DatabaseError:
             _logger.exception(
                 "Failed to load Qs reporting accounts for member %s.", player.id
             )

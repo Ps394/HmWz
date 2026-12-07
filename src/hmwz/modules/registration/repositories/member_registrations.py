@@ -21,7 +21,7 @@ class MemberRegistrationRepository(sqlite_db.Base):
     legacy_table_name: str | None = "Registrations_Member"
     settings_table_name = "Registration_Settings"
 
-    def __init__(self, database: sqlite_db.Database):
+    def __init__(self, database: sqlite_db.DatabaseBackend):
         super().__init__(database)
 
     @dataclass(frozen=True)
@@ -460,12 +460,21 @@ class MemberRegistrationRepository(sqlite_db.Base):
                 member_name = f"{member_names[0]} / {member_names[1]} ({member})"
             executed = await self.database.execute(
                 f"""
-                INSERT OR REPLACE INTO {self.table_name}
+                INSERT INTO {self.table_name}
                 ({self.TableCols.Guild}, {self.TableCols.Channel}, {self.TableCols.Member},
                  {self.TableCols.Account}, {self.TableCols.Role},
                  {self.TableCols.Timestamp}, {self.TableCols.MemberUsername},
                  {self.TableCols.MemberDisplayName}, {self.TableCols.RoleName})
                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+                ON CONFLICT (
+                    {self.TableCols.Guild}, {self.TableCols.Channel},
+                    {self.TableCols.Member}, {self.TableCols.Account}
+                ) DO UPDATE SET
+                    {self.TableCols.Role} = excluded.{self.TableCols.Role},
+                    {self.TableCols.Timestamp} = CURRENT_TIMESTAMP,
+                    {self.TableCols.MemberUsername} = excluded.{self.TableCols.MemberUsername},
+                    {self.TableCols.MemberDisplayName} = excluded.{self.TableCols.MemberDisplayName},
+                    {self.TableCols.RoleName} = excluded.{self.TableCols.RoleName}
                 """,
                 (
                     guild.id,

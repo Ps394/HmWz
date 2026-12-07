@@ -23,7 +23,9 @@ class Module:
         """
         self.guild = guild
         self.client = client
-        self.database: sqlite_db.Database | None = getattr(client, "_database", None)
+        self.database: sqlite_db.DatabaseBackend | None = getattr(
+            client, "_database", None
+        )
 
     @classmethod
     async def create(cls, guild: discord.Guild, client):

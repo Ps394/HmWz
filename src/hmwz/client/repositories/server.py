@@ -20,7 +20,7 @@ class ServerRepository(sqlite_db.Base):
 
     table_name = "Servers"
 
-    def __init__(self, database: sqlite_db.Database):
+    def __init__(self, database: sqlite_db.DatabaseBackend):
         super().__init__(database)
         self.logger = logging.getLogger(__name__)
 

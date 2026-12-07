@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import aiosqlite
 import discord
 
+from hmwz import sqlite_db
 from hmwz.ui.messages import delete_message
 from hmwz.utils.interactions import log_guild
 from hmwz.utils.loaders import fetch_message, fetch_thread
@@ -87,7 +87,7 @@ async def remove_event(module: QsModule, channel_id: int) -> bool:
             elif channel is not None:
                 raise RuntimeError("Qs main channel is not a text channel.")
             return await module.qs.remove(module.guild.id, channel_id)
-        except (discord.HTTPException, aiosqlite.Error, RuntimeError):
+        except (discord.HTTPException, sqlite_db.DatabaseError, RuntimeError):
             _logger.exception(
                 "%s Qs removal failed; retry removal to finish.",
                 log_guild(module.guild),
@@ -144,7 +144,7 @@ async def reset_event(
                 reset=True,
             )
             return await module.publisher.refresh(channel_id)
-        except (discord.HTTPException, aiosqlite.Error, RuntimeError):
+        except (discord.HTTPException, sqlite_db.DatabaseError, RuntimeError):
             _logger.exception(
                 "%s Qs reset failed; retry reset to finish.", log_guild(module.guild)
             )
