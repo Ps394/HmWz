@@ -15,7 +15,7 @@ from psycopg import sql
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from hmwz.sqlite_db import _translate_postgres_sql
+from hmwz.sqlite_db import _translate_postgres_sql  # noqa: E402
 
 
 def table_order(
@@ -43,6 +43,32 @@ def table_order(
 
 def _quote_sqlite_identifier(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
+
+
+def _convert_sqlite_values(
+    connection: sqlite3.Connection,
+    table_name: str,
+    rows: list[sqlite3.Row],
+) -> list[tuple[object, ...]]:
+    """Convert SQLite scalar representations to PostgreSQL-compatible values."""
+    schema = connection.execute(
+        f"PRAGMA table_info({_quote_sqlite_identifier(table_name)})"
+    ).fetchall()
+    boolean_columns = {
+        column["name"] for column in schema if str(column["type"]).upper() == "BOOLEAN"
+    }
+    if not rows:
+        return []
+    columns = tuple(rows[0].keys())
+    return [
+        tuple(
+            bool(row[column])
+            if column in boolean_columns and row[column] is not None
+            else row[column]
+            for column in columns
+        )
+        for row in rows
+    ]
 
 
 def _read_schema(
@@ -129,9 +155,7 @@ async def migrate(source: Path, connection_string: str) -> dict[str, int]:
                             f"Target table {table_name!r} is not empty; "
                             "use an empty PostgreSQL schema."
                         )
-                    values = [
-                        tuple(row[column] for column in columns) for row in rows
-                    ]
+                    values = _convert_sqlite_values(sqlite, table_name, rows)
                     await cursor.executemany(statement, values)
 
                 for definition in indexes:
