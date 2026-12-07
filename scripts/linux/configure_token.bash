@@ -22,7 +22,12 @@ if [ -z "$token" ]; then
     exit 0
 fi
 
-config_dir="$HOME/.config/hsbot"
+instance="$(hmwz_instance_name)"
+if [ "$instance" = production ]; then
+    config_dir="$HOME/.config/hsbot"
+else
+    config_dir="$HOME/.config/hsbot/$instance"
+fi
 mkdir -p "$config_dir"
 chmod 700 "$config_dir"
 umask 077

@@ -23,6 +23,10 @@ hmwz_sql_identifier() {
         echo "Error: Unsafe PostgreSQL identifier '$identifier'." >&2
         return 1
     fi
+    if [ "${#identifier}" -gt 63 ]; then
+        echo "Error: PostgreSQL identifier exceeds 63 characters: '$identifier'." >&2
+        return 1
+    fi
     printf '%s' "$identifier"
 }
 
@@ -33,6 +37,29 @@ hmwz_normalize_dashboard_service_name() {
         return 1
     fi
     printf '%s' "$name"
+}
+
+hmwz_instance_name() {
+    local instance="${HMWZ_INSTANCE:-production}"
+    if [[ ! "$instance" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+        echo "Error: Invalid HmWz instance name '$instance'." >&2
+        return 1
+    fi
+    if [ "${#instance}" -gt 32 ]; then
+        echo "Error: HmWz instance name must be at most 32 characters." >&2
+        return 1
+    fi
+    printf '%s' "$instance"
+}
+
+hmwz_instance_env_dir() {
+    local instance
+    instance="$(hmwz_instance_name)"
+    if [ "$instance" = production ]; then
+        printf '/etc/hmwz'
+    else
+        printf '/etc/hmwz/%s' "$instance"
+    fi
 }
 
 hmwz_random_secret() {

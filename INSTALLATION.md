@@ -99,6 +99,40 @@ läuft immer über Django. Für HTTPS müssen `DJANGO_CSRF_TRUSTED_ORIGINS` und
 ersten erfolgreichen Installation entfernt wurde, kann ein reines Deployment
 mit `HMWZ_SKIP_DJANGO_MIGRATIONS=1` erneut ausgeführt werden.
 
+Mehrere Botinstanzen werden über `HMWZ_INSTANCE` voneinander getrennt. Die
+Produktionsinstanz verwendet weiterhin die Namen `hmwz`, `hmwz_bot`,
+`discordbot.service` und Port `8000`. Eine Testinstanz wird beispielsweise so
+installiert:
+
+```bash
+HMWZ_INSTANCE=test \
+HMWZ_INSTALL_POSTGRESQL=1 \
+HMWZ_MIGRATE_SQLITE=1 \
+HMWZ_INSTALL_DASHBOARD=1 \
+bash scripts/linux/install.bash
+```
+
+Dadurch werden automatisch unter anderem folgende getrennte Ressourcen erzeugt:
+
+```text
+hmwz_test
+hmwz_test_bot
+hmwz_test_migrate
+hmwz_test_dashboard
+test-bot.service
+test-dashboard.service
+/etc/hmwz/test/
+/var/www/hmwz-test/static/
+```
+
+Der Dashboard-Backend-Port wird für Nicht-Produktionsinstanzen stabil aus dem
+Instanznamen berechnet und kann mit `HMWZ_DASHBOARD_PORT` überschrieben werden.
+Die SQLite-Quelldatei kann pro Instanz mit `HMWZ_SQLITE_DATABASE` festgelegt
+werden. Service-Name und Discord-Token werden unter
+`~/.config/hsbot/<instanz>/` getrennt. Verwende für einen Testbot einen eigenen
+Projekt-Checkout und Discord-Token; Produktions- und Testinstanz dürfen niemals
+dieselbe Datenbank verwenden.
+
 Unter Windows registriert das Installationsskript eine
 Aufgabenplaner-Aufgabe für den aktuellen Benutzer, die bei dessen Anmeldung
 startet. Unter Linux wird ein systemd-Dienst eingerichtet und gestartet. Dafür

@@ -4,11 +4,16 @@ HMWZ_DEFAULT_SERVICE_NAME="discordbot-test"
 
 hmwz_service_config_file() {
     local config_home="${XDG_CONFIG_HOME:-${HOME:-}}"
+    local instance="${HMWZ_INSTANCE:-production}"
     if [[ -z "$config_home" ]]; then
         echo "Error: HOME or XDG_CONFIG_HOME must be set to store the service name." >&2
         return 1
     fi
-    printf '%s/hsbot/service_name' "${config_home%/}"
+    if [ "$instance" = production ]; then
+        printf '%s/hsbot/service_name' "${config_home%/}"
+    else
+        printf '%s/hsbot/%s/service_name' "${config_home%/}" "$instance"
+    fi
 }
 
 hmwz_normalize_service_name() {

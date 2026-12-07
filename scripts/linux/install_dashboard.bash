@@ -13,8 +13,10 @@ if [ ! -x "$PROJECT_DIR/venv/bin/gunicorn" ]; then
     exit 1
 fi
 
-environment_file="${HMWZ_DASHBOARD_ENV_FILE:-/etc/hmwz/dashboard.env}"
-migration_file="${HMWZ_MIGRATION_ENV_FILE:-/etc/hmwz/migration.env}"
+instance="$(hmwz_instance_name)"
+env_dir="$(hmwz_instance_env_dir)"
+environment_file="${HMWZ_DASHBOARD_ENV_FILE:-$env_dir/dashboard.env}"
+migration_file="${HMWZ_MIGRATION_ENV_FILE:-$env_dir/migration.env}"
 if [ ! -f "$environment_file" ]; then
     echo "Error: Dashboard environment file is missing: $environment_file" >&2
     echo "Run install_postgresql.bash first." >&2
@@ -63,10 +65,37 @@ else
     cookie_secure_default=0
 fi
 cookie_secure="${DJANGO_COOKIE_SECURE:-$cookie_secure_default}"
-service_name="$(hmwz_normalize_dashboard_service_name "${HMWZ_DASHBOARD_SERVICE:-hmwz-dashboard}")"
-bot_service_input="${HMWZ_SERVICE_NAME:-discordbot.service}"
+dashboard_service_default=hmwz-dashboard
+bot_service_default=discordbot.service
+dashboard_port_default=8000
+if [ "$instance" != production ]; then
+    dashboard_service_default="${instance}-dashboard"
+    bot_service_default="${instance}-bot.service"
+    dashboard_port_default="$(
+        python3 - "$instance" <<'PY'
+import hashlib
+import sys
+
+print(8100 + int(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:8], 16) % 900)
+PY
+    )"
+fi
+service_name="$(hmwz_normalize_dashboard_service_name \
+    "${HMWZ_DASHBOARD_SERVICE:-$dashboard_service_default}")"
+dashboard_port="${HMWZ_DASHBOARD_PORT:-$dashboard_port_default}"
+if [[ ! "$dashboard_port" =~ ^[0-9]+$ ]] \
+    || [ "$dashboard_port" -lt 1024 ] \
+    || [ "$dashboard_port" -gt 65535 ]; then
+    echo "Error: HMWZ_DASHBOARD_PORT must be between 1024 and 65535." >&2
+    exit 1
+fi
+bot_service_input="${HMWZ_SERVICE_NAME:-$bot_service_default}"
 bot_service="$(hmwz_normalize_dashboard_service_name "${bot_service_input%.service}")"
 bot_service="$bot_service.service"
+static_root="/var/www/hmwz-dashboard/static"
+if [ "$instance" != production ]; then
+    static_root="/var/www/hmwz-${instance}/static"
+fi
 
 hmwz_set_env_value "$environment_file" DJANGO_SECRET_KEY "$secret_key"
 hmwz_set_env_value "$environment_file" DJANGO_ALLOWED_HOSTS "$allowed_hosts"
@@ -76,8 +105,9 @@ hmwz_set_env_value "$environment_file" DJANGO_DEBUG "0"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_SERVICE "$bot_service"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_PROJECT "$PROJECT_DIR"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/bot.log"
+hmwz_set_env_value "$environment_file" HMWZ_DASHBOARD_PORT "$dashboard_port"
 hmwz_set_env_value "$environment_file" HMWZ_STATIC_ROOT \
-    /var/www/hmwz-dashboard/static
+    "$static_root"
 
 set -a
 # shellcheck disable=SC1090
@@ -86,7 +116,7 @@ set +a
 
 cd "$PROJECT_DIR"
 sudo install -d -m 0750 -o "$(id -un)" -g www-data \
-    /var/www/hmwz-dashboard/static
+    "$static_root"
 if [[ -n "$migration_url" ]]; then
     DJANGO_DATABASE_URL="$migration_url" \
         venv/bin/python dashboard/manage.py migrate --noinput
@@ -138,7 +168,7 @@ Group=$(id -gn)
 Environment=HOME=$HOME
 EnvironmentFile=$environment_file
 WorkingDirectory=$PROJECT_DIR/dashboard
-ExecStart=$PROJECT_DIR/venv/bin/gunicorn --workers 3 --bind 127.0.0.1:8000 config.wsgi:application
+ExecStart=$PROJECT_DIR/venv/bin/gunicorn --workers 2 --bind 127.0.0.1:$dashboard_port config.wsgi:application
 UMask=0007
 Restart=on-failure
 RestartSec=5
@@ -152,12 +182,12 @@ cat > "$apache_file" <<EOF
     ServerName $server_name
     ProxyPreserveHost On
     ProxyPass /static/ !
-    ProxyPass / http://127.0.0.1:8000/
-    ProxyPassReverse / http://127.0.0.1:8000/
+    ProxyPass / http://127.0.0.1:$dashboard_port/
+    ProxyPassReverse / http://127.0.0.1:$dashboard_port/
     RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"
-    Alias /static/ /var/www/hmwz-dashboard/static/
+    Alias /static/ $static_root/
 
-    <Directory /var/www/hmwz-dashboard/static>
+    <Directory $static_root>
         Require all granted
     </Directory>
 
@@ -167,18 +197,20 @@ cat > "$apache_file" <<EOF
 EOF
 
 sudo install -m 0644 "$unit_file" "/etc/systemd/system/$service_name.service"
-sudo install -m 0644 "$apache_file" /etc/apache2/sites-available/hmwz-dashboard.conf
+apache_site="$service_name"
+sudo install -m 0644 "$apache_file" "/etc/apache2/sites-available/$apache_site.conf"
 sudoers_file="$(mktemp)"
 cat > "$sudoers_file" <<EOF
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl start $bot_service
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl stop $bot_service
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart $bot_service
 EOF
-sudo install -m 0440 "$sudoers_file" /etc/sudoers.d/hmwz-dashboard
+sudoers_name="hmwz-${instance}-dashboard"
+sudo install -m 0440 "$sudoers_file" "/etc/sudoers.d/$sudoers_name"
 rm -f "$sudoers_file"
-sudo visudo -cf /etc/sudoers.d/hmwz-dashboard
+sudo visudo -cf "/etc/sudoers.d/$sudoers_name"
 sudo a2enmod proxy proxy_http headers
-sudo a2ensite hmwz-dashboard
+sudo a2ensite "$apache_site"
 if [ "${HMWZ_APACHE_DISABLE_DEFAULT:-0}" = 1 ]; then
     sudo a2dissite 000-default || true
 fi
@@ -189,7 +221,7 @@ sudo systemctl reload apache2 || sudo systemctl restart apache2
 sudo systemctl is-active --quiet "$service_name"
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
-    http://127.0.0.1:8000/admin/login/
+    "http://127.0.0.1:$dashboard_port/admin/login/"
 
 has_superuser="$(
     DJANGO_DATABASE_URL="$dashboard_url" \
@@ -203,5 +235,5 @@ fi
 
 echo
 echo "Django dashboard service $service_name is installed."
-echo "Apache site hmwz-dashboard is enabled."
-echo "Create the dashboard environment with chmod 600; do not expose port 8000."
+echo "Apache site $apache_site is enabled on backend port $dashboard_port."
+echo "The dashboard environment must remain chmod 600; the port is local-only."

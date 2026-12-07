@@ -9,9 +9,10 @@ hmwz_require_non_root
 hmwz_require_commands sudo
 
 source_file="${HMWZ_SQLITE_DATABASE:-$PROJECT_DIR/data/data.db}"
-environment_file="${HMWZ_DASHBOARD_ENV_FILE:-/etc/hmwz/dashboard.env}"
-migration_file="${HMWZ_MIGRATION_ENV_FILE:-/etc/hmwz/migration.env}"
-bot_environment_file="${HMWZ_DATABASE_ENV_FILE:-/etc/hmwz/bot.env}"
+env_dir="$(hmwz_instance_env_dir)"
+environment_file="${HMWZ_DASHBOARD_ENV_FILE:-$env_dir/dashboard.env}"
+migration_file="${HMWZ_MIGRATION_ENV_FILE:-$env_dir/migration.env}"
+bot_environment_file="${HMWZ_DATABASE_ENV_FILE:-$env_dir/bot.env}"
 if [ ! -f "$source_file" ]; then
     echo "Error: SQLite source database not found: $source_file" >&2
     exit 1
@@ -45,9 +46,17 @@ fi
 db_name="${HMWZ_MIGRATION_DATABASE_URL##*/}"
 db_name="${db_name%%\?*}"
 db_name="$(hmwz_sql_identifier "$db_name")"
-bot_role="$(hmwz_sql_identifier "${HMWZ_DB_BOT_ROLE:-hmwz_bot}")"
+instance="$(hmwz_instance_name)"
+safe_instance="${instance//[^A-Za-z0-9_]/_}"
+bot_role_default=hmwz_bot
+dashboard_role_default=hmwz_dashboard
+if [ "$instance" != production ]; then
+    bot_role_default="hmwz_${safe_instance}_bot"
+    dashboard_role_default="hmwz_${safe_instance}_dashboard"
+fi
+bot_role="$(hmwz_sql_identifier "${HMWZ_DB_BOT_ROLE:-$bot_role_default}")"
 dashboard_role="$(hmwz_sql_identifier \
-    "${HMWZ_DB_DASHBOARD_ROLE:-hmwz_dashboard}")"
+    "${HMWZ_DB_DASHBOARD_ROLE:-$dashboard_role_default}")"
 if sudo -u postgres psql -Atq -d "$db_name" -c \
     "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"; then
     table_count="$(sudo -u postgres psql -Atq -d "$db_name" -c \
@@ -62,8 +71,13 @@ if [ "$table_count" -ne 0 ]; then
     exit 1
 fi
 
-if systemctl is-active --quiet "${HMWZ_SERVICE_NAME:-discordbot.service}"; then
-    sudo systemctl stop "${HMWZ_SERVICE_NAME:-discordbot.service}"
+bot_service_default=discordbot.service
+if [ "$instance" != production ]; then
+    bot_service_default="${instance}-bot.service"
+fi
+bot_service="${HMWZ_SERVICE_NAME:-$bot_service_default}"
+if systemctl is-active --quiet "$bot_service"; then
+    sudo systemctl stop "$bot_service"
 fi
 
 cd "$PROJECT_DIR"

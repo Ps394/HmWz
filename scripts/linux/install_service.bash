@@ -60,6 +60,10 @@ if [[ -z "$service_name_input" ]]; then
 else
     service_name="$(hmwz_normalize_service_name "$service_name_input")"
 fi
+instance="$(hmwz_instance_name)"
+if [ "$instance" != production ] && [ -z "${HMWZ_SERVICE_NAME:-}" ]; then
+    service_name="$(hmwz_normalize_service_name "${instance}-bot")"
+fi
 
 service_user="$(id -un)"
 service_group="$(id -gn)"
@@ -69,11 +73,16 @@ entry_path="$PROJECT_DIR/src/bot.py"
 token_file_directive=
 database_file_directive=
 
-if [[ -z "${HMWZ_TOKEN_FILE:-}" && -f "${HOME:-}/.config/hsbot/config" ]]; then
-    HMWZ_TOKEN_FILE="$HOME/.config/hsbot/config"
+token_config_dir="${HOME:-}/.config/hsbot"
+if [ "$instance" != production ]; then
+    token_config_dir="$token_config_dir/$instance"
 fi
-if [[ -z "${HMWZ_DATABASE_ENV_FILE:-}" && -f /etc/hmwz/bot.env ]]; then
-    HMWZ_DATABASE_ENV_FILE=/etc/hmwz/bot.env
+if [[ -z "${HMWZ_TOKEN_FILE:-}" && -f "$token_config_dir/config" ]]; then
+    HMWZ_TOKEN_FILE="$token_config_dir/config"
+fi
+instance_env_dir="$(hmwz_instance_env_dir)"
+if [[ -z "${HMWZ_DATABASE_ENV_FILE:-}" && -f "$instance_env_dir/bot.env" ]]; then
+    HMWZ_DATABASE_ENV_FILE="$instance_env_dir/bot.env"
 fi
 
 if [[ -n "${HMWZ_TOKEN_FILE:-}" ]]; then

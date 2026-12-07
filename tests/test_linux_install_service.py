@@ -18,11 +18,13 @@ import pytest
 )
 @pytest.mark.parametrize("with_token_file", [False, True])
 @pytest.mark.parametrize("with_database_file", [False, True])
+@pytest.mark.parametrize("instance", ["production", "test"])
 def test_generated_systemd_unit(
     tmp_path: Path,
     directory: str,
     with_token_file: bool,
     with_database_file: bool,
+    instance: str,
 ) -> None:
     project = tmp_path / directory
     scripts = project / "scripts" / "linux"
@@ -63,11 +65,12 @@ def test_generated_systemd_unit(
         PATH=f"{commands}:{env['PATH']}",
         HOME=str(tmp_path / "home"),
         XDG_CONFIG_HOME=str(tmp_path / "config"),
-        HMWZ_SERVICE_NAME="discordbot",
+        HMWZ_INSTANCE=instance,
         TEST_UNIT_FILE=str(unit_file),
     )
     env.pop("HMWZ_TOKEN_FILE", None)
     env.pop("HMWZ_DATABASE_ENV_FILE", None)
+    env["HMWZ_SERVICE_NAME"] = "discordbot" if instance == "production" else "test-bot"
     token_file = project / "token file.env"
     if with_token_file:
         token_file.write_text("WZ_BOT_TOKEN=test\n")

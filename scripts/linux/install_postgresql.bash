@@ -8,10 +8,24 @@ source "$SCRIPT_DIR/common.bash"
 hmwz_require_non_root
 hmwz_require_commands sudo
 
-db_name="$(hmwz_sql_identifier "${HMWZ_DB_NAME:-hmwz}")"
-migrate_role="$(hmwz_sql_identifier "${HMWZ_DB_MIGRATE_ROLE:-hmwz_migrate}")"
-bot_role="$(hmwz_sql_identifier "${HMWZ_DB_BOT_ROLE:-hmwz_bot}")"
-dashboard_role="$(hmwz_sql_identifier "${HMWZ_DB_DASHBOARD_ROLE:-hmwz_dashboard}")"
+instance="$(hmwz_instance_name)"
+safe_instance="${instance//[^A-Za-z0-9_]/_}"
+db_name_default=hmwz
+migrate_role_default=hmwz_migrate
+bot_role_default=hmwz_bot
+dashboard_role_default=hmwz_dashboard
+if [ "$instance" != production ]; then
+    db_name_default="hmwz_${safe_instance}"
+    migrate_role_default="hmwz_${safe_instance}_migrate"
+    bot_role_default="hmwz_${safe_instance}_bot"
+    dashboard_role_default="hmwz_${safe_instance}_dashboard"
+fi
+db_name="$(hmwz_sql_identifier "${HMWZ_DB_NAME:-$db_name_default}")"
+migrate_role="$(hmwz_sql_identifier \
+    "${HMWZ_DB_MIGRATE_ROLE:-$migrate_role_default}")"
+bot_role="$(hmwz_sql_identifier "${HMWZ_DB_BOT_ROLE:-$bot_role_default}")"
+dashboard_role="$(hmwz_sql_identifier \
+    "${HMWZ_DB_DASHBOARD_ROLE:-$dashboard_role_default}")"
 db_host="${HMWZ_DB_HOST:-127.0.0.1}"
 db_port="${HMWZ_DB_PORT:-5432}"
 
@@ -24,9 +38,10 @@ fi
 sudo systemctl enable --now postgresql
 sudo -u postgres pg_isready
 
-bot_env=/etc/hmwz/bot.env
-dashboard_env=/etc/hmwz/dashboard.env
-migration_env=/etc/hmwz/migration.env
+env_dir="$(hmwz_instance_env_dir)"
+bot_env="$env_dir/bot.env"
+dashboard_env="$env_dir/dashboard.env"
+migration_env="$env_dir/migration.env"
 HMWZ_DB_MIGRATE_PASSWORD="${HMWZ_DB_MIGRATE_PASSWORD:-$(
     hmwz_password_from_env_file "$migration_env" HMWZ_MIGRATION_DATABASE_URL
 )}"
@@ -78,7 +93,7 @@ GRANT USAGE ON SCHEMA public TO $migrate_role, $bot_role, $dashboard_role;
 ALTER SCHEMA public OWNER TO $migrate_role;
 SQL
 
-sudo mkdir -p /etc/hmwz
+sudo mkdir -p "$env_dir"
 sudo touch "$bot_env" "$dashboard_env" "$migration_env"
 sudo chown "$USER":"$(id -gn)" "$bot_env" "$dashboard_env" "$migration_env"
 sudo chmod 600 "$bot_env" "$dashboard_env" "$migration_env"
@@ -96,6 +111,8 @@ hmwz_set_env_value "$migration_env" HMWZ_MIGRATION_DATABASE_URL \
 hmwz_set_env_value "$bot_env" HMWZ_DB_BOT_ROLE "$bot_role"
 hmwz_set_env_value "$dashboard_env" HMWZ_DB_DASHBOARD_ROLE "$dashboard_role"
 hmwz_set_env_value "$dashboard_env" HMWZ_DB_MIGRATE_ROLE "$migrate_role"
+hmwz_set_env_value "$bot_env" HMWZ_INSTANCE "$instance"
+hmwz_set_env_value "$dashboard_env" HMWZ_INSTANCE "$instance"
 
 echo
 echo "PostgreSQL is ready."

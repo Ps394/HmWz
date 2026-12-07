@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 
 echo "=== HmWz installation ==="
+instance_name="${HMWZ_INSTANCE:-production}"
+export HMWZ_INSTANCE="$instance_name"
 bash "$SCRIPT_DIR/create_venv.bash"
 bash "$SCRIPT_DIR/install_dependencies.bash"
 bash "$SCRIPT_DIR/configure_token.bash"
@@ -45,4 +47,4 @@ if [ "$install_dashboard" = 1 ]; then
 fi
 
 echo
-echo "HmWz installation complete."
+echo "HmWz installation for instance '$instance_name' complete."
