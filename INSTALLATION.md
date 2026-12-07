@@ -42,6 +42,11 @@ Führe die Befehle im Projektverzeichnis aus. Die Skripte richten die virtuelle
 Umgebung und Abhängigkeiten ein, fragen optional den Bot-Token ab und können
 einen automatischen Start einrichten.
 
+Unter WSL muss das Repository in einem nativen Linux-Dateisystem liegen,
+beispielsweise unter `~/HmWz`. Pfade wie `/mnt/c/HmWz` oder `/mnt/d/HmWz`
+werden bewusst abgelehnt, weil `pip` dort auf DrvFS nicht zuverlässig mit
+Linux-Dateirechten und atomaren Ersetzungsvorgängen arbeiten kann.
+
 **Windows (PowerShell):**
 
 ```powershell
