@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/common.bash"
+
 if [ ! -t 0 ]; then
     echo "No interactive terminal; skipping optional bot-token configuration."
     exit 0
@@ -23,7 +26,9 @@ config_dir="$HOME/.config/hsbot"
 mkdir -p "$config_dir"
 chmod 700 "$config_dir"
 umask 077
-printf 'WZ_BOT_TOKEN=%s\n' "$token" > "$config_dir/config"
+touch "$config_dir/config"
+chmod 600 "$config_dir/config"
+hmwz_set_env_value "$config_dir/config" WZ_BOT_TOKEN "$token"
 chmod 600 "$config_dir/config"
 unset token
 

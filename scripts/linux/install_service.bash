@@ -67,6 +67,14 @@ service_home="$HOME"
 python_path="$PROJECT_DIR/venv/bin/python"
 entry_path="$PROJECT_DIR/src/bot.py"
 token_file_directive=
+database_file_directive=
+
+if [[ -z "${HMWZ_TOKEN_FILE:-}" && -f "${HOME:-}/.config/hsbot/config" ]]; then
+    HMWZ_TOKEN_FILE="$HOME/.config/hsbot/config"
+fi
+if [[ -z "${HMWZ_DATABASE_ENV_FILE:-}" && -f /etc/hmwz/bot.env ]]; then
+    HMWZ_DATABASE_ENV_FILE=/etc/hmwz/bot.env
+fi
 
 if [[ -n "${HMWZ_TOKEN_FILE:-}" ]]; then
     if [[ "$HMWZ_TOKEN_FILE" != /* || ! -f "$HMWZ_TOKEN_FILE" || ! -r "$HMWZ_TOKEN_FILE" ]]; then
@@ -75,6 +83,13 @@ if [[ -n "${HMWZ_TOKEN_FILE:-}" ]]; then
     fi
     token_file_directive="EnvironmentFile=$(systemd_path "$HMWZ_TOKEN_FILE")"
 fi
+if [[ -n "${HMWZ_DATABASE_ENV_FILE:-}" ]]; then
+    if [[ "$HMWZ_DATABASE_ENV_FILE" != /* || ! -f "$HMWZ_DATABASE_ENV_FILE" || ! -r "$HMWZ_DATABASE_ENV_FILE" ]]; then
+        echo "Error: HMWZ_DATABASE_ENV_FILE must be an absolute path to a readable file: $HMWZ_DATABASE_ENV_FILE" >&2
+        exit 1
+    fi
+    database_file_directive="EnvironmentFile=$(systemd_path "$HMWZ_DATABASE_ENV_FILE")"
+fi
 
 unit_file="$(mktemp)"
 trap 'rm -f "$unit_file"' EXIT
@@ -82,7 +97,7 @@ trap 'rm -f "$unit_file"' EXIT
 cat > "$unit_file" <<EOF
 [Unit]
 Description=HmWz Discord Bot
-After=network-online.target
+After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]
@@ -94,6 +109,9 @@ EOF
 
 if [[ -n "$token_file_directive" ]]; then
     printf '%s\n' "$token_file_directive" >> "$unit_file"
+fi
+if [[ -n "$database_file_directive" ]]; then
+    printf '%s\n' "$database_file_directive" >> "$unit_file"
 fi
 
 cat >> "$unit_file" <<EOF

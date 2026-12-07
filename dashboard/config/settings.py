@@ -113,7 +113,9 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "/static/"
-STATIC_ROOT = PROJECT_DIR / "dashboard-static"
+STATIC_ROOT = Path(
+    os.environ.get("HMWZ_STATIC_ROOT", str(PROJECT_DIR / "dashboard-static"))
+)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/admin/login/"
@@ -123,10 +125,16 @@ LOGOUT_REDIRECT_URL = "/admin/login/"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+COOKIE_SECURE = os.environ.get("DJANGO_COOKIE_SECURE", "1").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+SESSION_COOKIE_SECURE = COOKIE_SECURE
+CSRF_COOKIE_SECURE = COOKIE_SECURE
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 HMWZ_BOT_SERVICE = os.environ.get("HMWZ_BOT_SERVICE", "discordbot.service")
 HMWZ_BOT_PROJECT = Path(os.environ.get("HMWZ_BOT_PROJECT", str(PROJECT_DIR))).resolve()

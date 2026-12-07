@@ -63,6 +63,42 @@ Die Schritte können auch einzeln ausgeführt werden:
 | Token speichern | `.\scripts\win\configure_token.ps1` | `bash scripts/linux/configure_token.bash` |
 | Automatischen Start einrichten | `.\scripts\win\install_service.ps1` | `bash scripts/linux/install_service.bash` |
 
+Für die komplette Linux-Produktionsinstallation werden zusätzlich angeboten:
+
+| Schritt | Linux (Bash) |
+| --- | --- |
+| PostgreSQL, Rollen und geschützte Env-Dateien | `bash scripts/linux/install_postgresql.bash` |
+| SQLite-Daten nach PostgreSQL übernehmen | `bash scripts/linux/migrate_database.bash` |
+| Django, Gunicorn und Apache | `bash scripts/linux/install_dashboard.bash` |
+
+`install.bash` fragt auf einem interaktiven Terminal nach PostgreSQL, bestehender
+SQLite-Migration und dem Dashboard. Für eine nicht-interaktive Installation
+können die Schritte explizit aktiviert werden:
+
+```bash
+HMWZ_INSTALL_POSTGRESQL=1 \
+HMWZ_MIGRATE_SQLITE=1 \
+HMWZ_INSTALL_DASHBOARD=1 \
+bash scripts/linux/install.bash
+```
+
+Die Installationsskripte erzeugen sichere Datenbankpasswörter, wenn keine
+passenden Umgebungsvariablen angegeben wurden. Zugangsdaten werden in
+`/etc/hmwz/bot.env` beziehungsweise `/etc/hmwz/dashboard.env` mit Modus `0600`
+gespeichert. Die privilegierte Schema-URL liegt separat in
+`/etc/hmwz/migration.env` und wird nicht an Gunicorn übergeben. Die
+Bot-Serviceinstallation bindet die benötigte Env-Datei automatisch ein.
+Die Umstellung auf PostgreSQL erfolgt erst nach erfolgreicher SQLite-Migration
+über `HMWZ_DATABASE_BACKEND=postgresql` in `/etc/hmwz/bot.env`; dadurch bleibt
+`configuration.json` versionierbar und auf Servern ohne Migration unverändert.
+Apache bleibt standardmäßig neben bereits vorhandenen Sites aktiv. Für eine
+dedizierte Maschine kann `HMWZ_APACHE_DISABLE_DEFAULT=1` gesetzt werden, damit
+die Standardsite ersetzt wird. Die eigentliche Dashboard-Authentifizierung
+läuft immer über Django. Für HTTPS müssen `DJANGO_CSRF_TRUSTED_ORIGINS` und
+`DJANGO_COOKIE_SECURE=1` gesetzt werden. Wenn die Migration-Env nach einer
+ersten erfolgreichen Installation entfernt wurde, kann ein reines Deployment
+mit `HMWZ_SKIP_DJANGO_MIGRATIONS=1` erneut ausgeführt werden.
+
 Unter Windows registriert das Installationsskript eine
 Aufgabenplaner-Aufgabe für den aktuellen Benutzer, die bei dessen Anmeldung
 startet. Unter Linux wird ein systemd-Dienst eingerichtet und gestartet. Dafür
@@ -146,15 +182,16 @@ Produktionsmaschine eine Umgebungsvariable für den Bot-Dienst an:
 HMWZ_DATABASE_URL='postgresql://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz'
 ```
 
-Setze anschließend in `configuration.json`:
+Setze anschließend in der Env-Datei des Bot-Dienstes:
 
-```json
-"database": {
-    "backend": "postgresql",
-    "url_env": "HMWZ_DATABASE_URL",
-    "manage_schema": false
-}
+```ini
+HMWZ_DATABASE_URL=postgresql://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz
+HMWZ_DATABASE_BACKEND=postgresql
+HMWZ_DATABASE_MANAGE_SCHEMA=0
 ```
+
+Die Werte überschreiben die versionierten JSON-Standardwerte nur für diesen
+Systemdienst.
 
 Das Migrationsskript verlangt eine leere Zieldatenbank. Es kopiert Tabellen in
 Fremdschlüssel-Reihenfolge, installiert die für `COLLATE NOCASE` benötigte

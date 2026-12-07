@@ -3,12 +3,22 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+source "$SCRIPT_DIR/common.bash"
 cd "$PROJECT_DIR"
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Error: Python 3 is not installed." >&2
-    echo "Install Python 3 and its venv package with your distribution's package manager." >&2
-    exit 1
+hmwz_require_non_root
+
+python_ready() {
+    command -v python3 >/dev/null 2>&1 \
+        && python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 12))' \
+        && python3 -m venv --help >/dev/null 2>&1
+}
+
+if ! python_ready; then
+    hmwz_require_commands sudo
+    echo "Installing Python 3.12+ and virtual-environment support..."
+    sudo apt-get update
+    sudo apt-get install -y python3 python3-venv openssl
 fi
 
 if ! python3 -c 'import sys; print("Using Python {}.{}".format(*sys.version_info[:2])); raise SystemExit(sys.version_info < (3, 12))'; then

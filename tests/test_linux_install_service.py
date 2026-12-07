@@ -17,8 +17,12 @@ import pytest
     "directory", ["bot", "bot with spaces", "bot%specifier", "bot\npath", "bot\rpath"]
 )
 @pytest.mark.parametrize("with_token_file", [False, True])
+@pytest.mark.parametrize("with_database_file", [False, True])
 def test_generated_systemd_unit(
-    tmp_path: Path, directory: str, with_token_file: bool
+    tmp_path: Path,
+    directory: str,
+    with_token_file: bool,
+    with_database_file: bool,
 ) -> None:
     project = tmp_path / directory
     scripts = project / "scripts" / "linux"
@@ -63,10 +67,15 @@ def test_generated_systemd_unit(
         TEST_UNIT_FILE=str(unit_file),
     )
     env.pop("HMWZ_TOKEN_FILE", None)
+    env.pop("HMWZ_DATABASE_ENV_FILE", None)
     token_file = project / "token file.env"
     if with_token_file:
         token_file.write_text("WZ_BOT_TOKEN=test\n")
         env["HMWZ_TOKEN_FILE"] = str(token_file)
+    database_file = project / "database file.env"
+    if with_database_file:
+        database_file.write_text("HMWZ_DATABASE_URL=postgresql://test\n")
+        env["HMWZ_DATABASE_ENV_FILE"] = str(database_file)
 
     installation = subprocess.run(
         ["bash", str(scripts / "install_service.bash")],
@@ -85,8 +94,10 @@ def test_generated_systemd_unit(
     assert f"WorkingDirectory={str(project).replace('%', '%%')}\n" in unit
     if with_token_file:
         assert f"EnvironmentFile={str(token_file).replace('%', '%%')}\n" in unit
-    else:
+    elif not with_database_file:
         assert "EnvironmentFile=" not in unit
+    if with_database_file:
+        assert f"EnvironmentFile={str(database_file).replace('%', '%%')}\n" in unit
     result = subprocess.run(
         ["systemd-analyze", "verify", str(unit_file)],
         capture_output=True,

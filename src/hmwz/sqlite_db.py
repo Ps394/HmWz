@@ -780,7 +780,9 @@ def _translate_question_mark_parameters(query: str) -> str:
 
 def create_database(settings: dict[str, object]) -> DatabaseBackend:
     """Create the configured database backend."""
-    backend = str(settings.get("backend", "sqlite")).lower()
+    backend = os.environ.get(
+        "HMWZ_DATABASE_BACKEND", str(settings.get("backend", "sqlite"))
+    ).lower()
     if backend == "sqlite":
         folder = str(settings.get("folder", "data"))
         filename = str(settings.get("filename", "data.db"))
@@ -794,6 +796,10 @@ def create_database(settings: dict[str, object]) -> DatabaseBackend:
             )
         return PostgresDatabase(
             connection_string=connection_string,
-            manage_schema=bool(settings.get("manage_schema", True)),
+            manage_schema=os.environ.get(
+                "HMWZ_DATABASE_MANAGE_SCHEMA",
+                str(bool(settings.get("manage_schema", True))),
+            ).lower()
+            in {"1", "true", "yes"},
         )
     raise ValueError(f"Unsupported database backend: {backend}")
