@@ -79,6 +79,7 @@ def _read_schema(
 
 async def migrate(source: Path, connection_string: str) -> dict[str, int]:
     """Copy all application tables and verify row counts."""
+    source = source.expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(f"SQLite database does not exist: {source}")
 
