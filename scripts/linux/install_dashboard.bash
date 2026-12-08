@@ -22,6 +22,7 @@ requested_csrf_origins="${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
 requested_cookie_secure="${DJANGO_COOKIE_SECURE:-}"
 requested_secret_key="${DJANGO_SECRET_KEY:-}"
 requested_dashboard_port="${HMWZ_DASHBOARD_PORT:-}"
+requested_tailscale_config="${HMWZ_CONFIGURE_TAILSCALE:-}"
 if [ ! -f "$environment_file" ]; then
     echo "Error: Dashboard environment file is missing: $environment_file" >&2
     echo "Run install_postgresql.bash first." >&2
@@ -263,6 +264,10 @@ cat > "$apache_file" <<EOF
     ServerName $server_name
 $server_alias_line
     ProxyPreserveHost On
+    RewriteEngine On
+    RewriteCond %{HTTP:Upgrade} =websocket [NC]
+    RewriteCond %{HTTP:Connection} upgrade [NC]
+    RewriteRule ^/pgadmin/(.*) ws://127.0.0.1:$pgadmin_port/$1 [P,L]
     ProxyPass /static/ !
     ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/ retry=0
     ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/
@@ -271,7 +276,7 @@ $server_alias_line
     </Location>
     ProxyPass / http://127.0.0.1:$dashboard_port/
     ProxyPassReverse / http://127.0.0.1:$dashboard_port/
-    RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"
+    RequestHeader setifempty X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"
     Alias /static/ $static_root/
 
     <Directory $static_root>
@@ -299,7 +304,7 @@ sudoers_name="hmwz-${instance}-dashboard"
 sudo install -m 0440 "$sudoers_file" "/etc/sudoers.d/$sudoers_name"
 rm -f "$sudoers_file"
 sudo visudo -cf "/etc/sudoers.d/$sudoers_name"
-sudo a2enmod proxy proxy_http proxy_wstunnel headers
+sudo a2enmod proxy proxy_http proxy_wstunnel headers rewrite
 sudo a2ensite "$apache_site"
 if [ "${HMWZ_APACHE_DISABLE_DEFAULT:-1}" = 1 ]; then
     sudo a2dissite 000-default || true
@@ -311,6 +316,32 @@ sudo systemctl restart "$service_name" "$backup_service_name"
 sudo systemctl reload apache2 || sudo systemctl restart apache2
 sudo systemctl is-active --quiet "$service_name"
 sudo systemctl is-active --quiet "$backup_service_name"
+
+tailscale_configuration="$requested_tailscale_config"
+if command -v tailscale >/dev/null 2>&1; then
+    tailscale_status="$(sudo tailscale serve status 2>/dev/null || true)"
+    if [[ -z "$tailscale_configuration" ]] \
+        && grep -Eq '127\.0\.0\.1|localhost' <<< "$tailscale_status" \
+        && grep -q ":$dashboard_port" <<< "$tailscale_status" \
+        && [ -t 0 ]; then
+        read -r -p \
+            "Tailscale currently exposes Gunicorn directly. Route Tailscale through Apache so /pgadmin/ works? (Y/n): " \
+            tailscale_response
+        if [[ -z "$tailscale_response" || "$tailscale_response" =~ ^[Yy]$ ]]; then
+            tailscale_configuration=1
+        else
+            tailscale_configuration=0
+        fi
+    fi
+    if [ "${tailscale_configuration:-0}" = 1 ]; then
+        sudo tailscale serve --bg --yes --https=443 \
+            http://127.0.0.1:80
+        echo "Tailscale HTTPS is routed through Apache on local port 80."
+    fi
+elif [ "${tailscale_configuration:-0}" = 1 ]; then
+    echo "Error: HMWZ_CONFIGURE_TAILSCALE=1 requires the tailscale CLI." >&2
+    exit 1
+fi
 
 wait_for_http() {
     local url="$1"
