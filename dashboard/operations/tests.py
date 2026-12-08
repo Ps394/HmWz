@@ -105,6 +105,7 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "Log Export")
         self.assertContains(response, "Abmelden")
         self.assertContains(response, 'id="backupProgress"')
+        self.assertContains(response, "/static/hmwz.png")
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
 
@@ -143,6 +144,7 @@ class ServiceActionTests(TestCase):
         self.assertRedirects(redirect_response, "/login/?next=/")
         self.assertContains(login_response, "Dashboard Anmeldung")
         self.assertContains(login_response, 'class="login-card"')
+        self.assertContains(login_response, "/static/hmwz.png")
 
     @patch(
         "operations.views.BackupJob.objects.filter",

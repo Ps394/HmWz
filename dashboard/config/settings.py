@@ -116,6 +116,7 @@ STATIC_URL = "/static/"
 STATIC_ROOT = Path(
     os.environ.get("HMWZ_STATIC_ROOT", str(PROJECT_DIR / "dashboard-static"))
 )
+STATICFILES_DIRS = [PROJECT_DIR / "assets"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/login/"
