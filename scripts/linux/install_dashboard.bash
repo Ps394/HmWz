@@ -153,6 +153,7 @@ set +a
 
 if [ "$install_pgadmin" = 1 ]; then
     HMWZ_PGADMIN_PORT="$pgadmin_port" \
+        PGADMIN_SETUP_DATABASE_URL="${migration_url:-$dashboard_url}" \
         bash "$SCRIPT_DIR/install_pgadmin.bash"
     hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "1"
 fi
