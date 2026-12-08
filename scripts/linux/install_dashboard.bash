@@ -138,7 +138,7 @@ hmwz_set_env_value "$environment_file" DJANGO_COOKIE_SECURE "$cookie_secure"
 hmwz_set_env_value "$environment_file" DJANGO_DEBUG "0"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_SERVICE "$bot_service"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_PROJECT "$PROJECT_DIR"
-hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/bot.log"
+hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/logs/bot.log"
 hmwz_set_env_value "$environment_file" HMWZ_DASHBOARD_PORT "$dashboard_port"
 hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_PORT "$pgadmin_port"
 hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_URL "/pgadmin/"
@@ -155,6 +155,33 @@ if [ "$install_pgadmin" = 1 ]; then
     HMWZ_PGADMIN_PORT="$pgadmin_port" \
         bash "$SCRIPT_DIR/install_pgadmin.bash"
     hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "1"
+fi
+
+pgadmin_static_dir=
+pgadmin_static_rules=
+if [ "$install_pgadmin" = 1 ]; then
+    pgadmin_static_dir="$(
+        "$PROJECT_DIR/pgadmin4-venv/bin/python" - <<'PY'
+from importlib.util import find_spec
+from pathlib import Path
+
+spec = find_spec("pgadmin4.pgadmin")
+if spec is None or not spec.submodule_search_locations:
+    raise SystemExit("pgAdmin package path is unavailable")
+print(Path(next(iter(spec.submodule_search_locations))) / "static")
+PY
+    )"
+    if [ ! -d "$pgadmin_static_dir" ]; then
+        echo "Error: pgAdmin static directory is unavailable: $pgadmin_static_dir" >&2
+        exit 1
+    fi
+    pgadmin_static_rules="    ProxyPass /pgadmin/static/ !
+    Alias /pgadmin/static/ $pgadmin_static_dir/
+
+    <Directory $pgadmin_static_dir>
+        Options -Indexes
+        Require all granted
+    </Directory>"
 fi
 
 cd "$PROJECT_DIR"
@@ -272,6 +299,7 @@ $server_alias_line
     RewriteCond %{REQUEST_URI} !^/pgadmin(?:/|$) [NC]
     RewriteRule ^/?(.*)$ http://127.0.0.1:$pgadmin_port/\$1 [P,L]
     ProxyPass /static/ !
+$pgadmin_static_rules
     ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/ retry=0
     ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/
     <Location /pgadmin/>
@@ -285,7 +313,6 @@ $server_alias_line
     <Directory $static_root>
         Require all granted
     </Directory>
-
     ErrorLog \${APACHE_LOG_DIR}/${service_name}-error.log
     CustomLog \${APACHE_LOG_DIR}/${service_name}-access.log combined
 </VirtualHost>

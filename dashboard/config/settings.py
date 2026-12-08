@@ -140,7 +140,7 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 HMWZ_BOT_SERVICE = os.environ.get("HMWZ_BOT_SERVICE", "discordbot.service")
 HMWZ_BOT_PROJECT = Path(os.environ.get("HMWZ_BOT_PROJECT", str(PROJECT_DIR))).resolve()
 HMWZ_BOT_LOG = Path(
-    os.environ.get("HMWZ_BOT_LOG", str(HMWZ_BOT_PROJECT / "bot.log"))
+    os.environ.get("HMWZ_BOT_LOG", str(HMWZ_BOT_PROJECT / "logs" / "bot.log"))
 ).resolve()
 HMWZ_BOT_DATABASE = Path(
     os.environ.get("HMWZ_BOT_DATABASE", str(HMWZ_BOT_PROJECT / "data" / "data.db"))

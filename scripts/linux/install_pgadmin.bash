@@ -38,8 +38,25 @@ if [ ! -x "$venv_dir/bin/python" ]; then
     "$PROJECT_DIR/venv/bin/python" -m venv "$venv_dir"
 fi
 "$venv_dir/bin/python" -m pip install --upgrade \
-    'pgadmin4>=9.0,<10.0' \
+    'pgadmin4==9.18' \
     'gunicorn>=23,<24'
+
+"$venv_dir/bin/python" - <<'PY'
+from importlib.util import find_spec
+from pathlib import Path
+
+spec = find_spec("pgadmin4.pgadmin")
+if spec is None or not spec.submodule_search_locations:
+    raise SystemExit("pgAdmin package path is unavailable")
+static = Path(next(iter(spec.submodule_search_locations))) / "static"
+required = (
+    static / "js" / "generated" / "style.css",
+    static / "js" / "generated" / "vendor.main.js",
+)
+missing = [str(path) for path in required if not path.is_file()]
+if missing:
+    raise SystemExit("pgAdmin frontend assets are incomplete: " + ", ".join(missing))
+PY
 
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 /var/lib/pgadmin
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0750 /var/log/pgadmin
