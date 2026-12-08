@@ -267,10 +267,10 @@ $server_alias_line
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
     RewriteCond %{HTTP:Connection} upgrade [NC]
-    RewriteRule ^/?pgadmin/(.*) ws://127.0.0.1:$pgadmin_port/$1 [P,L]
+    RewriteRule ^/?pgadmin/(.*) ws://127.0.0.1:$pgadmin_port/\$1 [P,L]
     RewriteCond %{HTTP_REFERER} /pgadmin(?:/|$) [NC]
     RewriteCond %{REQUEST_URI} !^/pgadmin(?:/|$) [NC]
-    RewriteRule ^/?(.*)$ http://127.0.0.1:$pgadmin_port/$1 [P,L]
+    RewriteRule ^/?(.*)$ http://127.0.0.1:$pgadmin_port/\$1 [P,L]
     ProxyPass /static/ !
     ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/ retry=0
     ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/
