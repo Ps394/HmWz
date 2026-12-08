@@ -195,11 +195,19 @@ def _backup_summary(job: BackupJob | None) -> dict[str, Any] | None:
     return summary
 
 
-def _latest_backup_summary() -> dict[str, dict[str, Any] | None]:
-    return {
-        kind: _backup_summary(BackupJob.objects.filter(kind=kind).first())
-        for kind in BackupJob.Kind.values
-    }
+def _latest_backup_summary() -> tuple[dict[str, dict[str, Any] | None], str | None]:
+    try:
+        exports = {
+            kind: _backup_summary(BackupJob.objects.filter(kind=kind).first())
+            for kind in BackupJob.Kind.values
+        }
+    except DatabaseError as error:
+        return (
+            {kind: None for kind in BackupJob.Kind.values},
+            "Backup-Tabellen sind nicht verfügbar. Django-Migrationen müssen noch ausgeführt werden."
+            f" ({error.__class__.__name__})",
+        )
+    return exports, None
 
 
 @staff_member_required
@@ -222,7 +230,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
             payload["service"]["can_control"] and _can_control(request)
         )
         payload["can_maintain"] = _can_control(request)
-        payload["exports"] = _latest_backup_summary()
+        payload["exports"], payload["export_error"] = _latest_backup_summary()
         return _json_response(payload)
     if request.method != "POST":
         return _json_response(
@@ -332,14 +340,23 @@ def start_backup(request: HttpRequest, kind: str) -> JsonResponse:
             {"ok": False, "message": "Unbekannter Exporttyp."},
             status=400,
         )
-    active_job = (
-        BackupJob.objects.filter(
-            kind=kind,
-            status__in=(BackupJob.Status.QUEUED, BackupJob.Status.RUNNING),
+    try:
+        active_job = (
+            BackupJob.objects.filter(
+                kind=kind,
+                status__in=(BackupJob.Status.QUEUED, BackupJob.Status.RUNNING),
+            )
+            .order_by("-created_at")
+            .first()
         )
-        .order_by("-created_at")
-        .first()
-    )
+    except DatabaseError:
+        return _json_response(
+            {
+                "ok": False,
+                "message": "Backup ist nicht verfügbar. Bitte Django-Migrationen ausführen.",
+            },
+            status=503,
+        )
     if active_job is not None:
         return _json_response(
             {
@@ -365,6 +382,14 @@ def start_backup(request: HttpRequest, kind: str) -> JsonResponse:
                 "message": "Ein Export dieses Typs läuft bereits.",
                 "job": _backup_summary(active_job),
             }
+        )
+    except DatabaseError:
+        return _json_response(
+            {
+                "ok": False,
+                "message": "Backup ist nicht verfügbar. Bitte Django-Migrationen ausführen.",
+            },
+            status=503,
         )
     return _json_response(
         {

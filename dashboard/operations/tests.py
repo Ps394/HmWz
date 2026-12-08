@@ -12,6 +12,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.management import call_command
+from django.db import ProgrammingError
 from django.test import TestCase
 from django.test.utils import override_settings
 
@@ -102,6 +103,7 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "Bot Backup")
         self.assertContains(response, "DB Export")
         self.assertContains(response, "Log Export")
+        self.assertContains(response, 'id="backupProgress"')
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
 
@@ -124,6 +126,31 @@ class ServiceActionTests(TestCase):
 
         self.assertFalse(response.json()["service"]["can_control"])
         self.assertTrue(response.json()["can_maintain"])
+
+    @patch(
+        "operations.views.BackupJob.objects.filter",
+        side_effect=ProgrammingError('relation "operations_backupjob" does not exist'),
+    )
+    @patch("operations.views.dashboard_payload")
+    def test_dashboard_api_survives_missing_backup_migration(
+        self,
+        payload_mock,
+        _filter_mock,
+    ) -> None:
+        payload_mock.return_value = {
+            "timestamp": "2026-01-01T12:00:00+00:00",
+            "service": {
+                "name": "discordbot.service",
+                "status": "active",
+                "can_control": True,
+            },
+        }
+
+        response = self.client.get("/dashboard_api.php")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["exports"]["full"])
+        self.assertIn("nicht verfügbar", response.json()["export_error"])
 
 
 class BackupTests(TestCase):
@@ -155,6 +182,19 @@ class BackupTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertFalse(BackupJob.objects.exists())
+
+    @patch(
+        "operations.views.BackupJob.objects.filter",
+        side_effect=ProgrammingError('relation "operations_backupjob" does not exist'),
+    )
+    def test_start_backup_reports_missing_migration(
+        self,
+        _filter_mock,
+    ) -> None:
+        response = self.client.post("/exports/full/start/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Migrationen", response.json()["message"])
 
     def test_completed_backup_is_streamed_as_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

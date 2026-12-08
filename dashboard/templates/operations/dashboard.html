@@ -204,6 +204,26 @@
     .metric-value { text-align: right; font-weight: 700; }
     .muted-value { color: var(--muted); font-weight: 400; }
     .download-ready[hidden] { display: none; }
+    .backup-progress {
+      margin-top: 8px;
+      height: 10px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .backup-progress[hidden] { display: none; }
+    .backup-progress-fill {
+      width: 34%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent), #a8f4d1, var(--accent));
+      background-size: 200% 100%;
+      animation: backup-progress 1.4s linear infinite;
+    }
+    @keyframes backup-progress {
+      from { transform: translateX(-110%); }
+      to { transform: translateX(320%); }
+    }
 
     pre {
       margin: 0;
@@ -296,7 +316,10 @@
           <div class="title">Kontrollpanel · {{ bot_service_name }}</div>
           <div id="serviceStatusMain" class="percent">Status: -</div>
           <div id="serviceMessage" class="service-message">Service-Steuerung wird gepruft...</div>
-          <div id="backupStatus" class="service-message">Keine Exportaufträge.</div>
+          <div id="backupStatus" class="service-message" aria-live="polite">Keine Exportaufträge.</div>
+          <div id="backupProgress" class="backup-progress" role="progressbar" aria-label="Exportfortschritt" hidden>
+            <div class="backup-progress-fill"></div>
+          </div>
         </div>
         <div class="control-buttons">
           <button id="startService" class="btn ok" type="button">Service starten</button>
@@ -474,8 +497,9 @@
       if (!enabled) {
         byId("serviceMessage").textContent = "Keine Berechtigung fur Start/Stop (sudo fehlt).";
       }
+    }
 
-      function exportLabel(status) {
+    function exportLabel(status) {
         const labels = {
           queued: "wartet",
           running: "wird erstellt",
@@ -483,9 +507,9 @@
           failed: "fehlgeschlagen"
         };
         return labels[status] || "unbekannt";
-      }
+    }
 
-      function renderExport(job, buttonId, linkId, label) {
+    function renderExport(job, buttonId, linkId, label) {
         const button = byId(buttonId);
         const link = byId(linkId);
         if (!job) {
@@ -504,11 +528,12 @@
           message += " " + job.error;
         }
         return message;
-      }
+    }
 
-      async function startExport(url, label) {
+    async function startExport(url, label) {
         try {
           byId("backupStatus").textContent = label + " wird angefordert...";
+          byId("backupProgress").hidden = false;
           const res = await fetch(url, {
             method: "POST",
             headers: {
@@ -523,8 +548,8 @@
           await refresh();
         } catch (err) {
           byId("backupStatus").textContent = label + " fehlgeschlagen: " + (err && err.message ? err.message : String(err));
+          byId("backupProgress").hidden = true;
         }
-      }
     }
 
     async function serviceAction(action) {
@@ -657,7 +682,20 @@
           renderExport(exports.full, "startBotBackup", "downloadBotBackup", "Bot Backup"),
           renderExport(exports.database, "startDatabaseExport", "downloadDatabaseExport", "DB Export")
         ].filter(Boolean);
-        byId("backupStatus").textContent = exportMessages.join("\n") || "Keine Exportaufträge.";
+        const activeExports = Object.values(exports).filter(
+          job => job && (job.status === "queued" || job.status === "running")
+        );
+        byId("backupProgress").hidden = activeExports.length === 0;
+        if (data.export_error) {
+          byId("backupStatus").textContent = data.export_error;
+          byId("startBotBackup").disabled = true;
+          byId("startDatabaseExport").disabled = true;
+          byId("startBotBackup").dataset.disabled = "true";
+          byId("startDatabaseExport").dataset.disabled = "true";
+          byId("backupProgress").hidden = true;
+        } else {
+          byId("backupStatus").textContent = exportMessages.join("\n") || "Keine Exportaufträge.";
+        }
       } catch (err) {
         byId("updated").textContent = "Fehler beim Laden: " + (err && err.message ? err.message : String(err));
       }
