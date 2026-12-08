@@ -495,7 +495,13 @@
         byId(id).disabled = !canMaintain;
       }
       if (!enabled) {
-        byId("serviceMessage").textContent = "Keine Berechtigung fur Start/Stop (sudo fehlt).";
+        if (canMaintain) {
+          byId("serviceMessage").textContent =
+            "Service-Steuerung nicht verfügbar: NOPASSWD-sudoers-Regel für systemctl fehlt oder ist ungültig.";
+        } else {
+          byId("serviceMessage").textContent =
+            "Keine Django-Berechtigung für Serviceaktionen (operations.can_control_bot_service).";
+        }
       }
     }
 
