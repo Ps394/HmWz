@@ -107,7 +107,7 @@ done
 dashboard_port="${HMWZ_DASHBOARD_PORT:-8000}"
 if ! curl --fail --silent --show-error --output /dev/null \
     -H "Host: $host" \
-    "http://127.0.0.1:$dashboard_port/admin/login/"; then
+    "http://127.0.0.1:$dashboard_port/login/"; then
     echo "Verification failed: Gunicorn does not serve the Django login." >&2
     sudo journalctl -u "$dashboard_service" -n 50 --no-pager >&2 || true
     exit 1
@@ -115,7 +115,7 @@ fi
 
 if ! curl --fail --silent --show-error --output /dev/null \
     -H "Host: $host" \
-    http://127.0.0.1/admin/login/; then
+    http://127.0.0.1/login/; then
     echo "Verification failed: Apache does not proxy the Django login." >&2
     sudo journalctl -u apache2 -n 50 --no-pager >&2 || true
     exit 1

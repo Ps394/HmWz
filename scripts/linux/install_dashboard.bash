@@ -311,12 +311,38 @@ sudo systemctl restart "$service_name" "$backup_service_name"
 sudo systemctl reload apache2 || sudo systemctl restart apache2
 sudo systemctl is-active --quiet "$service_name"
 sudo systemctl is-active --quiet "$backup_service_name"
-curl --fail --silent --show-error --output /dev/null \
-    -H "Host: $server_name" \
-    "http://127.0.0.1:$dashboard_port/login/"
-curl --fail --silent --show-error --output /dev/null \
-    -H "Host: $server_name" \
-    http://127.0.0.1/login/
+
+wait_for_http() {
+    local url="$1"
+    local label="$2"
+    local systemd_service="$3"
+    local attempt
+    for attempt in {1..30}; do
+        if curl --fail --silent --show-error --output /dev/null \
+            -H "Host: $server_name" "$url"; then
+            return 0
+        fi
+        if ! sudo systemctl is-active --quiet "$systemd_service"; then
+            echo "Error: $systemd_service is not active while waiting for $label." >&2
+            sudo systemctl status "$systemd_service" --no-pager >&2 || true
+            sudo journalctl -u "$systemd_service" -n 80 --no-pager >&2 || true
+            return 1
+        fi
+        sleep 1
+    done
+    echo "Error: Timed out waiting for $label at $url." >&2
+    sudo journalctl -u "$systemd_service" -n 80 --no-pager >&2 || true
+    return 1
+}
+
+wait_for_http \
+    "http://127.0.0.1:$dashboard_port/login/" \
+    "Django Gunicorn" \
+    "$service_name"
+wait_for_http \
+    "http://127.0.0.1/login/" \
+    "Apache Dashboard proxy" \
+    apache2
 if [ "$install_pgadmin" = 1 ]; then
     pgadmin_backend_status="$(
         curl --silent --output /dev/null --write-out '%{http_code}' \
