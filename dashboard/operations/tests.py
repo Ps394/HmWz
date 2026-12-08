@@ -146,6 +146,22 @@ class ServiceActionTests(TestCase):
         self.assertContains(login_response, 'class="login-card"')
         self.assertContains(login_response, "/static/hmwz.png")
 
+    @override_settings(HMWZ_PGADMIN_ENABLED=True, HMWZ_PGADMIN_URL="/pgadmin/")
+    def test_superuser_dashboard_links_pgadmin(self) -> None:
+        self.user.is_superuser = True
+        self.user.save(update_fields=("is_superuser",))
+
+        response = self.client.get("/")
+
+        self.assertContains(response, 'href="/pgadmin/"')
+        self.assertContains(response, "pgAdmin 4")
+
+    @override_settings(HMWZ_PGADMIN_ENABLED=True, HMWZ_PGADMIN_URL="/pgadmin/")
+    def test_pgadmin_link_is_hidden_from_regular_staff(self) -> None:
+        response = self.client.get("/")
+
+        self.assertNotContains(response, 'href="/pgadmin/"')
+
     @patch(
         "operations.views.BackupJob.objects.filter",
         side_effect=ProgrammingError('relation "operations_backupjob" does not exist'),
@@ -258,6 +274,7 @@ class BackupTests(TestCase):
             (project / "src" / "bot.py").write_text("bot", encoding="utf-8")
             (project / ".git").mkdir()
             (project / "venv").mkdir()
+            (project / "pgadmin4-venv").mkdir()
             (project / "logs").mkdir()
             (project / "logs" / "bot.log").write_text("secret", encoding="utf-8")
             job = BackupJob.objects.create(
@@ -279,6 +296,7 @@ class BackupTests(TestCase):
             self.assertIn("manifest.json", names)
             self.assertFalse(any("/.git/" in name for name in names))
             self.assertFalse(any("/venv/" in name for name in names))
+            self.assertFalse(any("pgadmin4-venv" in name for name in names))
             self.assertFalse(any("/logs/" in name for name in names))
 
     def test_database_export_contains_sqlite_schema_and_data(self) -> None:

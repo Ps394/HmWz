@@ -156,3 +156,9 @@ HMWZ_BACKUP_MIN_FREE_MIB = max(
     0,
     int(os.environ.get("HMWZ_BACKUP_MIN_FREE_MIB", "256")),
 )
+HMWZ_PGADMIN_ENABLED = os.environ.get("HMWZ_PGADMIN_ENABLED", "0").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+HMWZ_PGADMIN_URL = os.environ.get("HMWZ_PGADMIN_URL", "/pgadmin/")

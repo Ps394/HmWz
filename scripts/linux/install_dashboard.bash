@@ -85,6 +85,7 @@ cookie_secure="${DJANGO_COOKIE_SECURE:-$cookie_secure_default}"
 dashboard_service_default=hmwz-dashboard
 bot_service_default=discordbot.service
 dashboard_port_default=8000
+pgadmin_port_default=5050
 if [ "$instance" != production ]; then
     dashboard_service_default="${instance}-dashboard"
     bot_service_default="${instance}-bot.service"
@@ -96,10 +97,19 @@ import sys
 print(8100 + int(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:8], 16) % 900)
 PY
     )"
+    pgadmin_port_default="$(
+python3 - "$instance" <<'PY'
+import hashlib
+import sys
+
+print(5200 + int(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:8], 16) % 800)
+PY
+    )"
 fi
 service_name="$(hmwz_normalize_dashboard_service_name \
     "${HMWZ_DASHBOARD_SERVICE:-$dashboard_service_default}")"
 dashboard_port="${HMWZ_DASHBOARD_PORT:-$dashboard_port_default}"
+pgadmin_port="${HMWZ_PGADMIN_PORT:-$pgadmin_port_default}"
 if [[ ! "$dashboard_port" =~ ^[0-9]+$ ]] \
     || [ "$dashboard_port" -lt 1024 ] \
     || [ "$dashboard_port" -gt 65535 ]; then
@@ -109,6 +119,12 @@ fi
 bot_service_input="${HMWZ_SERVICE_NAME:-$bot_service_default}"
 bot_service="$(hmwz_normalize_dashboard_service_name "${bot_service_input%.service}")"
 bot_service="$bot_service.service"
+install_pgadmin="${HMWZ_INSTALL_PGADMIN:-${HMWZ_PGADMIN_ENABLED:-}}"
+if [[ -z "$install_pgadmin" && -t 0 ]]; then
+    read -r -p "Install official pgAdmin 4 web interface? (y/N): " pgadmin_response
+    [[ "$pgadmin_response" =~ ^[Yy]$ ]] && install_pgadmin=1 || install_pgadmin=0
+fi
+install_pgadmin="${install_pgadmin:-0}"
 static_root="/var/www/hmwz-dashboard/static"
 if [ "$instance" != production ]; then
     static_root="/var/www/hmwz-${instance}/static"
@@ -123,6 +139,9 @@ hmwz_set_env_value "$environment_file" HMWZ_BOT_SERVICE "$bot_service"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_PROJECT "$PROJECT_DIR"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/bot.log"
 hmwz_set_env_value "$environment_file" HMWZ_DASHBOARD_PORT "$dashboard_port"
+hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_PORT "$pgadmin_port"
+hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_URL "/pgadmin/"
+hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "0"
 hmwz_set_env_value "$environment_file" HMWZ_STATIC_ROOT \
     "$static_root"
 
@@ -130,6 +149,12 @@ set -a
 # shellcheck disable=SC1090
 source "$environment_file"
 set +a
+
+if [ "$install_pgadmin" = 1 ]; then
+    HMWZ_PGADMIN_PORT="$pgadmin_port" \
+        bash "$SCRIPT_DIR/install_pgadmin.bash"
+    hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "1"
+fi
 
 cd "$PROJECT_DIR"
 sudo install -d -m 0750 -o "$(id -un)" -g www-data \
@@ -239,6 +264,11 @@ cat > "$apache_file" <<EOF
 $server_alias_line
     ProxyPreserveHost On
     ProxyPass /static/ !
+    ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/pgadmin/ retry=0
+    ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/pgadmin/
+    <Location /pgadmin/>
+        RequestHeader set X-Script-Name "/pgadmin"
+    </Location>
     ProxyPass / http://127.0.0.1:$dashboard_port/
     ProxyPassReverse / http://127.0.0.1:$dashboard_port/
     RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"
@@ -269,15 +299,15 @@ sudoers_name="hmwz-${instance}-dashboard"
 sudo install -m 0440 "$sudoers_file" "/etc/sudoers.d/$sudoers_name"
 rm -f "$sudoers_file"
 sudo visudo -cf "/etc/sudoers.d/$sudoers_name"
-sudo a2enmod proxy proxy_http headers
+sudo a2enmod proxy proxy_http proxy_wstunnel headers
 sudo a2ensite "$apache_site"
 if [ "${HMWZ_APACHE_DISABLE_DEFAULT:-1}" = 1 ]; then
     sudo a2dissite 000-default || true
 fi
 sudo apache2ctl configtest
 sudo systemctl daemon-reload
-sudo systemctl enable --now "$service_name"
-sudo systemctl enable --now "$backup_service_name"
+sudo systemctl enable "$service_name" "$backup_service_name"
+sudo systemctl restart "$service_name" "$backup_service_name"
 sudo systemctl reload apache2 || sudo systemctl restart apache2
 sudo systemctl is-active --quiet "$service_name"
 sudo systemctl is-active --quiet "$backup_service_name"

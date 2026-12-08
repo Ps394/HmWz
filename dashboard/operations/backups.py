@@ -32,6 +32,7 @@ EXCLUDED_NAMES = frozenset(
         "data",
         "logs",
         "node_modules",
+        "pgadmin4-venv",
         "venv",
         "__pycache__",
     }

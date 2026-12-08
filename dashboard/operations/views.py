@@ -217,7 +217,14 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "operations/dashboard.html",
-        {"bot_service_name": settings.HMWZ_BOT_SERVICE},
+        {
+            "bot_service_name": settings.HMWZ_BOT_SERVICE,
+            "pgadmin_url": (
+                settings.HMWZ_PGADMIN_URL
+                if settings.HMWZ_PGADMIN_ENABLED and request.user.is_superuser
+                else ""
+            ),
+        },
     )
 
 

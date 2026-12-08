@@ -414,3 +414,15 @@ Anzahl aufzubewahrender Exporte und die erforderliche freie Kapazität können
 `HMWZ_BACKUP_MIN_FREE_MIB` gesetzt werden. Der reguläre Backupinhalt enthält
 weder `venv`, `.git`, Caches noch Logs; Logs stehen über einen separaten
 Download im Dashboard zur Verfügung.
+
+Optional installiert der Dashboard-Installer außerdem pgAdmin 4 in einem
+eigenen Python-Virtualenv und als lokalen Gunicorn-Dienst. Dafür wird bei einer
+interaktiven Installation nachgefragt oder `HMWZ_INSTALL_PGADMIN=1` gesetzt.
+Beim ersten Start müssen `PGADMIN_SETUP_EMAIL` und
+`PGADMIN_SETUP_PASSWORD` gesetzt oder interaktiv eingegeben werden. Der
+pgAdmin-Port bleibt an `127.0.0.1` gebunden; Apache veröffentlicht pgAdmin unter
+`/pgadmin/`. Im HmWz-Dashboard ist der Link nur für Django-Superuser sichtbar.
+
+Die pgAdmin-Login-Daten sind von den Django-Benutzern getrennt.
+`pgadmin4-venv/`, `/var/lib/pgadmin` und `/var/log/pgadmin` werden nicht in das
+reguläre HmWz-Backup aufgenommen.

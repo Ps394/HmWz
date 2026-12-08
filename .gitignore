@@ -15,6 +15,7 @@ dist/
 
 .venv
 venv/
+pgadmin4-venv/
 env/
 
 .env
