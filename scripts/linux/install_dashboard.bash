@@ -17,6 +17,11 @@ instance="$(hmwz_instance_name)"
 env_dir="$(hmwz_instance_env_dir)"
 environment_file="${HMWZ_DASHBOARD_ENV_FILE:-$env_dir/dashboard.env}"
 migration_file="${HMWZ_MIGRATION_ENV_FILE:-$env_dir/migration.env}"
+requested_allowed_hosts="${DJANGO_ALLOWED_HOSTS:-}"
+requested_csrf_origins="${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
+requested_cookie_secure="${DJANGO_COOKIE_SECURE:-}"
+requested_secret_key="${DJANGO_SECRET_KEY:-}"
+requested_dashboard_port="${HMWZ_DASHBOARD_PORT:-}"
 if [ ! -f "$environment_file" ]; then
     echo "Error: Dashboard environment file is missing: $environment_file" >&2
     echo "Run install_postgresql.bash first." >&2
@@ -39,6 +44,12 @@ if [ -f "$migration_file" ]; then
     source "$migration_file"
 fi
 set +a
+
+DJANGO_ALLOWED_HOSTS="${requested_allowed_hosts:-${DJANGO_ALLOWED_HOSTS:-}}"
+DJANGO_CSRF_TRUSTED_ORIGINS="${requested_csrf_origins:-${DJANGO_CSRF_TRUSTED_ORIGINS:-}}"
+DJANGO_COOKIE_SECURE="${requested_cookie_secure:-${DJANGO_COOKIE_SECURE:-}}"
+DJANGO_SECRET_KEY="${requested_secret_key:-${DJANGO_SECRET_KEY:-}}"
+HMWZ_DASHBOARD_PORT="${requested_dashboard_port:-${HMWZ_DASHBOARD_PORT:-}}"
 
 dashboard_url="${DJANGO_DATABASE_URL:-}"
 migration_url="${HMWZ_MIGRATION_DATABASE_URL:-}"

@@ -9,7 +9,7 @@ instance="$(hmwz_instance_name)"
 env_dir="$(hmwz_instance_env_dir)"
 dashboard_service=
 bot_service=
-host=localhost
+host=
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -69,6 +69,10 @@ set -a
 # shellcheck disable=SC1090
 source "$dashboard_env"
 set +a
+
+if [[ -z "$host" ]]; then
+    host="$(printf '%s' "${DJANGO_ALLOWED_HOSTS:-localhost}" | cut -d, -f1)"
+fi
 
 if [[ -z "${DJANGO_DATABASE_URL:-}" ]]; then
     echo "Verification failed: DJANGO_DATABASE_URL is missing." >&2
