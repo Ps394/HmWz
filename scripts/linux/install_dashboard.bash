@@ -54,11 +54,17 @@ fi
 
 secret_key="${DJANGO_SECRET_KEY:-$(hmwz_random_secret 48)}"
 allowed_hosts="$(hmwz_read_secret DJANGO_ALLOWED_HOSTS \
-    "Allowed dashboard hostnames (comma-separated) [localhost,127.0.0.1]: ")"
+    "Dashboard hostnames separated by commas [localhost,127.0.0.1]: ")"
 allowed_hosts="${allowed_hosts:-localhost,127.0.0.1}"
+allowed_hosts="$(hmwz_normalize_host_list "$allowed_hosts")"
 server_name="$(printf '%s' "${allowed_hosts%%,*}" | xargs)"
 csrf_origins="$(hmwz_read_secret DJANGO_CSRF_TRUSTED_ORIGINS \
-    "Trusted dashboard origins, including scheme (comma-separated, optional): ")"
+    "Trusted dashboard origins including scheme, separated by commas [auto]: ")"
+if [[ -z "$csrf_origins" ]]; then
+    csrf_origins="$(hmwz_url_origin_list "$allowed_hosts")"
+else
+    csrf_origins="$(hmwz_normalize_origin_list "$csrf_origins")"
+fi
 if [[ "$csrf_origins" =~ ^https:// ]]; then
     cookie_secure_default=1
 else
@@ -169,6 +175,8 @@ Environment=HOME=$HOME
 EnvironmentFile=$environment_file
 WorkingDirectory=$PROJECT_DIR/dashboard
 ExecStart=$PROJECT_DIR/venv/bin/gunicorn --workers 2 --bind 127.0.0.1:$dashboard_port config.wsgi:application
+ExecReload=/bin/kill -s HUP \$MAINPID
+TimeoutStopSec=30
 UMask=0007
 Restart=on-failure
 RestartSec=5
@@ -177,9 +185,23 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+server_aliases=()
+IFS=',' read -ra allowed_host_values <<< "$allowed_hosts"
+for allowed_host in "${allowed_host_values[@]}"; do
+    allowed_host="$(printf '%s' "$allowed_host" | xargs)"
+    if [[ -n "$allowed_host" && "$allowed_host" != "$server_name" ]]; then
+        server_aliases+=("$allowed_host")
+    fi
+done
+server_alias_line=
+if [ "${#server_aliases[@]}" -gt 0 ]; then
+    server_alias_line="ServerAlias ${server_aliases[*]}"
+fi
+
 cat > "$apache_file" <<EOF
 <VirtualHost *:80>
     ServerName $server_name
+$server_alias_line
     ProxyPreserveHost On
     ProxyPass /static/ !
     ProxyPass / http://127.0.0.1:$dashboard_port/
@@ -191,8 +213,8 @@ cat > "$apache_file" <<EOF
         Require all granted
     </Directory>
 
-    ErrorLog \${APACHE_LOG_DIR}/hmwz-dashboard-error.log
-    CustomLog \${APACHE_LOG_DIR}/hmwz-dashboard-access.log combined
+    ErrorLog \${APACHE_LOG_DIR}/${service_name}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${service_name}-access.log combined
 </VirtualHost>
 EOF
 
@@ -204,6 +226,7 @@ cat > "$sudoers_file" <<EOF
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl start $bot_service
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl stop $bot_service
 $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart $bot_service
+$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl is-active $bot_service
 EOF
 sudoers_name="hmwz-${instance}-dashboard"
 sudo install -m 0440 "$sudoers_file" "/etc/sudoers.d/$sudoers_name"
@@ -211,7 +234,7 @@ rm -f "$sudoers_file"
 sudo visudo -cf "/etc/sudoers.d/$sudoers_name"
 sudo a2enmod proxy proxy_http headers
 sudo a2ensite "$apache_site"
-if [ "${HMWZ_APACHE_DISABLE_DEFAULT:-0}" = 1 ]; then
+if [ "${HMWZ_APACHE_DISABLE_DEFAULT:-1}" = 1 ]; then
     sudo a2dissite 000-default || true
 fi
 sudo apache2ctl configtest
@@ -222,6 +245,9 @@ sudo systemctl is-active --quiet "$service_name"
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
     "http://127.0.0.1:$dashboard_port/admin/login/"
+curl --fail --silent --show-error --output /dev/null \
+    -H "Host: $server_name" \
+    http://127.0.0.1/admin/login/
 
 has_superuser="$(
     DJANGO_DATABASE_URL="$dashboard_url" \
@@ -237,3 +263,9 @@ echo
 echo "Django dashboard service $service_name is installed."
 echo "Apache site $apache_site is enabled on backend port $dashboard_port."
 echo "The dashboard environment must remain chmod 600; the port is local-only."
+
+bash "$SCRIPT_DIR/verify_installation.bash" \
+    --instance "$instance" \
+    --dashboard-service "$service_name" \
+    --bot-service "$bot_service" \
+    --host "$server_name"

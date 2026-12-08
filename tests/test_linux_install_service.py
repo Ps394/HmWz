@@ -10,6 +10,63 @@ import pytest
 
 
 @pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
+)
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("localhost,127.0.0.1", "localhost,127.0.0.1"),
+        (
+            " https://dashboard.example/ , http://localhost:8080 ",
+            "dashboard.example,localhost",
+        ),
+    ],
+)
+def test_normalize_host_list(source: str, expected: str) -> None:
+    script = (
+        Path(__file__).resolve().parents[1] / "scripts" / "linux" / "common.bash"
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; hmwz_normalize_host_list "$2"',
+            "bash",
+            str(script),
+            source,
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
+)
+def test_http_origins_are_generated_from_hosts() -> None:
+    script = (
+        Path(__file__).resolve().parents[1] / "scripts" / "linux" / "common.bash"
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; hmwz_url_origin_list "localhost,dashboard.local"',
+            "bash",
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "http://localhost,http://dashboard.local"
+
+
+@pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("systemd-analyze") is None,
     reason="Requires Bash and systemd-analyze",
 )
@@ -30,7 +87,7 @@ def test_generated_systemd_unit(
     scripts = project / "scripts" / "linux"
     scripts.mkdir(parents=True)
     source = Path(__file__).resolve().parents[1] / "scripts" / "linux"
-    for name in ("install_service.bash", "service_config.bash"):
+    for name in ("common.bash", "install_service.bash", "service_config.bash"):
         shutil.copy2(source / name, scripts / name)
     python = project / "venv" / "bin" / "python"
     python.parent.mkdir(parents=True)

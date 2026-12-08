@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-HMWZ_DEFAULT_SERVICE_NAME="discordbot-test"
+HMWZ_DEFAULT_SERVICE_NAME="discordbot"
 
 hmwz_service_config_file() {
     local config_home="${XDG_CONFIG_HOME:-${HOME:-}}"

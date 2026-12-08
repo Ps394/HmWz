@@ -89,6 +89,59 @@ print(unquote(urlparse(sys.argv[1]).password or ""))
 PY
 }
 
+hmwz_normalize_host_list() {
+    local raw="$1"
+    local item
+    local normalized=()
+    IFS=',' read -ra items <<< "$raw"
+    for item in "${items[@]}"; do
+        item="$(printf '%s' "$item" | xargs)"
+        item="${item#http://}"
+        item="${item#https://}"
+        item="${item%%/*}"
+        item="${item%%:*}"
+        if [[ -n "$item" ]] && [[ ! " ${normalized[*]} " =~ " ${item} " ]]; then
+            normalized+=("$item")
+        fi
+    done
+    local IFS=,
+    printf '%s' "${normalized[*]}"
+}
+
+hmwz_url_origin_list() {
+    local hosts="$1"
+    local host
+    local origins=()
+    IFS=',' read -ra values <<< "$hosts"
+    for host in "${values[@]}"; do
+        host="$(printf '%s' "$host" | xargs)"
+        if [[ -n "$host" ]]; then
+            origins+=("http://$host")
+        fi
+    done
+    local IFS=,
+    printf '%s' "${origins[*]}"
+}
+
+hmwz_normalize_origin_list() {
+    local raw="$1"
+    local item
+    local normalized=()
+    IFS=',' read -ra items <<< "$raw"
+    for item in "${items[@]}"; do
+        item="$(printf '%s' "$item" | xargs)"
+        if [[ -n "$item" && "$item" != http://* && "$item" != https://* ]]; then
+            item="http://$item"
+        fi
+        item="${item%/}"
+        if [[ -n "$item" ]] && [[ ! " ${normalized[*]} " =~ " ${item} " ]]; then
+            normalized+=("$item")
+        fi
+    done
+    local IFS=,
+    printf '%s' "${normalized[*]}"
+}
+
 hmwz_read_secret() {
     local variable="$1"
     local prompt="$2"

@@ -94,12 +94,14 @@ gespeichert. Die privilegierte Schema-URL liegt separat in
 `/etc/hmwz/migration.env` und wird nicht an Gunicorn übergeben. Die
 Bot-Serviceinstallation bindet die benötigte Env-Datei automatisch ein.
 Die Umstellung auf PostgreSQL erfolgt erst nach erfolgreicher SQLite-Migration
-über `HMWZ_DATABASE_BACKEND=postgresql` in `/etc/hmwz/bot.env`; dadurch bleibt
+über `HMWZ_DATABASE_BACKEND=postgresql` in `/etc/hmwz/bot.env`. Dadurch bleibt
 `configuration.json` versionierbar und auf Servern ohne Migration unverändert.
-Apache bleibt standardmäßig neben bereits vorhandenen Sites aktiv. Für eine
-dedizierte Maschine kann `HMWZ_APACHE_DISABLE_DEFAULT=1` gesetzt werden, damit
-die Standardsite ersetzt wird. Die eigentliche Dashboard-Authentifizierung
-läuft immer über Django. Für HTTPS müssen `DJANGO_CSRF_TRUSTED_ORIGINS` und
+Der Installer deaktiviert die Apache-Standardsite automatisch. Dadurch wird
+vermieden, dass `localhost` weiterhin die Begrüßungsseite statt des Dashboards
+liefert. Für eine bewusst zusätzlich betriebene Apache-Anwendung kann
+`HMWZ_APACHE_DISABLE_DEFAULT=0` gesetzt werden. Die eigentliche
+Dashboard-Authentifizierung läuft immer über Django. Für HTTPS müssen
+`DJANGO_CSRF_TRUSTED_ORIGINS` und
 `DJANGO_COOKIE_SECURE=1` gesetzt werden. Wenn die Migration-Env nach einer
 ersten erfolgreichen Installation entfernt wurde, kann ein reines Deployment
 mit `HMWZ_SKIP_DJANGO_MIGRATIONS=1` erneut ausgeführt werden.
@@ -135,8 +137,47 @@ Instanznamen berechnet und kann mit `HMWZ_DASHBOARD_PORT` überschrieben werden.
 Die SQLite-Quelldatei kann pro Instanz mit `HMWZ_SQLITE_DATABASE` festgelegt
 werden. Service-Name und Discord-Token werden unter
 `~/.config/hsbot/<instanz>/` getrennt. Verwende für einen Testbot einen eigenen
-Projekt-Checkout und Discord-Token; Produktions- und Testinstanz dürfen niemals
+Projekt-Checkout und Discord-Token. Produktions- und Testinstanz dürfen niemals
 dieselbe Datenbank verwenden.
+
+Der Dashboard-Installer übernimmt außerdem die Apache-Konfiguration. Extern
+wird immer Port 80 verwendet. Der interne Gunicorn-Port bleibt ausschließlich
+an `127.0.0.1` gebunden. Deshalb erscheint in der öffentlichen Adresse kein
+Port.
+
+Die Hostnamen werden beim Prompt ohne Protokoll und Port angegeben. Mehrere
+Hostnamen werden durch Kommas getrennt:
+
+```text
+dashboard.local,localhost,127.0.0.1
+```
+
+Bei HTTPS werden vertrauenswürdige Origins mit Protokoll angegeben:
+
+```text
+https://dashboard.example
+```
+
+Das Installationsskript normalisiert URL-Eingaben und ergänzt lokale
+HTTP-Origins automatisch. Nach der Installation wird geprüft,
+ob PostgreSQL erreichbar ist, beide systemd-Dienste aktiv sind, Gunicorn direkt
+antwortet, Apache den Request ohne zusätzlichen Port weiterleitet und das
+Bot-Log lesbar ist. Fehlende Teile brechen die Installation mit einer konkreten
+Meldung ab.
+
+Der Verifikationslauf kann später separat wiederholt werden:
+
+```bash
+HMWZ_INSTANCE=production \
+bash scripts/linux/verify_installation.bash
+```
+
+Für eine Testinstanz:
+
+```bash
+HMWZ_INSTANCE=test \
+bash scripts/linux/verify_installation.bash
+```
 
 Unter Windows registriert das Installationsskript eine
 Aufgabenplaner-Aufgabe für den aktuellen Benutzer, die bei dessen Anmeldung
@@ -286,7 +327,7 @@ und die Tests.
 Das Dashboard liegt in `dashboard/` und verwendet dieselbe PostgreSQL-Datenbank
 wie der Bot. Bestehende Bot-Tabellen sind in Django als `managed = False`
 abgebildet. Das Dashboard führt daher keine Schemaänderungen an Bot-Tabellen
-durch; nur seine Authentifizierungs-, Sitzungs- und Audit-Tabellen werden über
+durch. Nur seine Authentifizierungs-, Sitzungs- und Audit-Tabellen werden über
 Django-Migrationen verwaltet.
 
 Für lokale Entwicklung:
@@ -355,5 +396,5 @@ Anschließend wird Gunicorn auf `127.0.0.1` oder einem Unix-Socket betrieben
 und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält
 ausschließlich die URL der Laufzeitrolle `hmwz_dashboard`. Serviceaktionen
 werden als feste systemd-Befehle und mit dem Django-Recht
-`operations.can_control_bot_service` geschützt; die Aktionen werden in einem
+`operations.can_control_bot_service` geschützt. Die Aktionen werden in einem
 unveränderlichen Audit-Log festgehalten.
