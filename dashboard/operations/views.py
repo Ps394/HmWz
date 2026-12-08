@@ -210,7 +210,7 @@ def _latest_backup_summary() -> tuple[dict[str, dict[str, Any] | None], str | No
     return exports, None
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def dashboard(request: HttpRequest) -> HttpResponse:
     """Render the monitoring dashboard."""
@@ -221,7 +221,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     )
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 def dashboard_api(request: HttpRequest) -> JsonResponse:
     """Return monitoring data or execute one dashboard action."""
     if request.method == "GET":
@@ -275,7 +275,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
     )
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 def data_list(request: HttpRequest, dataset: str) -> HttpResponse:
     """Render bounded read-only records for a composite-key bot table."""
     configuration = DATASETS.get(dataset)
@@ -308,7 +308,7 @@ def data_list(request: HttpRequest, dataset: str) -> HttpResponse:
     )
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_POST
 def service_action(request: HttpRequest, action: str) -> HttpResponse:
     """Execute and audit one permitted bot-service action."""
@@ -326,7 +326,7 @@ def service_action(request: HttpRequest, action: str) -> HttpResponse:
     return redirect("operations:dashboard")
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_POST
 def start_backup(request: HttpRequest, kind: str) -> JsonResponse:
     """Queue one full or database backup without blocking a web worker."""
@@ -440,14 +440,14 @@ def _backup_file_response(job: BackupJob) -> HttpResponse:
     return response
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def download_backup_job(request: HttpRequest, job_id: object) -> HttpResponse:
     """Download one completed asynchronous export."""
     return _backup_file_response(get_object_or_404(BackupJob, pk=job_id))
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def download_database(request: HttpRequest) -> HttpResponse:
     """Compatibility route for the latest completed database export."""
@@ -464,7 +464,7 @@ def download_database(request: HttpRequest) -> HttpResponse:
     return _backup_file_response(job)
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def download_service_backup(request: HttpRequest) -> HttpResponse:
     """Compatibility route for the latest completed full backup."""
@@ -481,7 +481,7 @@ def download_service_backup(request: HttpRequest) -> HttpResponse:
     return _backup_file_response(job)
 
 
-@staff_member_required
+@staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def download_logs(request: HttpRequest) -> HttpResponse:
     """Download the current bot log without blocking on an archive job."""

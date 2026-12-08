@@ -1,5 +1,6 @@
 """URLs for operational dashboard views."""
 
+from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import views
@@ -7,6 +8,16 @@ from . import views
 app_name = "operations"
 
 urlpatterns = [
+    path(
+        "login/",
+        auth_views.LoginView.as_view(template_name="operations/login.html"),
+        name="login",
+    ),
+    path(
+        "logout/",
+        auth_views.LogoutView.as_view(),
+        name="logout",
+    ),
     path("", views.dashboard, name="dashboard"),
     path("data/<str:dataset>/", views.data_list, name="data-list"),
     path("service/<str:action>/", views.service_action, name="service-action"),

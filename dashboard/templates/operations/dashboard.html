@@ -59,6 +59,17 @@
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .header-tools { align-items: flex-end; display: flex; flex-direction: column; gap: 4px; }
     .header-tools .btn { min-height: 42px; }
+    .user-tools { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+    .logout-form { margin: 0; }
+    .logout-button {
+      padding: 5px 8px;
+      color: var(--muted);
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid rgba(183, 210, 229, 0.55);
+      font: inherit;
+      cursor: pointer;
+    }
 
     .btn {
       text-decoration: none;
@@ -305,6 +316,13 @@
         <h1>HmWz</h1>
       </div>
       <div class="header-tools">
+        <div class="user-tools">
+          <span>{{ user.username }}</span>
+          <form class="logout-form" method="post" action="{% url 'operations:logout' %}">
+            {% csrf_token %}
+            <button class="logout-button" type="submit">Abmelden</button>
+          </form>
+        </div>
         <button id="refreshNow" class="btn secondary" type="button">Jetzt aktualisieren</button>
         <div id="updated" class="sub">Aktualisiere...</div>
       </div>

@@ -103,6 +103,7 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "Bot Backup")
         self.assertContains(response, "DB Export")
         self.assertContains(response, "Log Export")
+        self.assertContains(response, "Abmelden")
         self.assertContains(response, 'id="backupProgress"')
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
@@ -126,6 +127,22 @@ class ServiceActionTests(TestCase):
 
         self.assertFalse(response.json()["service"]["can_control"])
         self.assertTrue(response.json()["can_maintain"])
+
+    def test_dashboard_logout_ends_session(self) -> None:
+        response = self.client.post("/logout/")
+
+        self.assertRedirects(response, "/login/")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_anonymous_dashboard_redirects_to_styled_login(self) -> None:
+        self.client.logout()
+
+        redirect_response = self.client.get("/")
+        login_response = self.client.get("/login/")
+
+        self.assertRedirects(redirect_response, "/login/?next=/")
+        self.assertContains(login_response, "Dashboard Anmeldung")
+        self.assertContains(login_response, 'class="login-card"')
 
     @patch(
         "operations.views.BackupJob.objects.filter",

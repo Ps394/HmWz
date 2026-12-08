@@ -283,10 +283,10 @@ sudo systemctl is-active --quiet "$service_name"
 sudo systemctl is-active --quiet "$backup_service_name"
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
-    "http://127.0.0.1:$dashboard_port/admin/login/"
+    "http://127.0.0.1:$dashboard_port/login/"
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
-    http://127.0.0.1/admin/login/
+    http://127.0.0.1/login/
 
 has_superuser="$(
     DJANGO_DATABASE_URL="$dashboard_url" \
