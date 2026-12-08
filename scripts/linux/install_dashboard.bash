@@ -318,13 +318,27 @@ curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
     http://127.0.0.1/login/
 if [ "$install_pgadmin" = 1 ]; then
+    pgadmin_backend_status="$(
+        curl --silent --output /dev/null --write-out '%{http_code}' \
+            "http://127.0.0.1:$pgadmin_port/" || true
+    )"
+    if [[ "$pgadmin_backend_status" != 200 \
+        && "$pgadmin_backend_status" != 302 ]]; then
+        echo "Error: pgAdmin backend on port $pgadmin_port returned HTTP $pgadmin_backend_status." >&2
+        exit 1
+    fi
     pgadmin_status="$(
         curl --silent --output /dev/null --write-out '%{http_code}' \
             -H "Host: $server_name" \
+            -H "X-Script-Name: /pgadmin" \
             http://127.0.0.1/pgadmin/ || true
     )"
     if [[ "$pgadmin_status" != 200 && "$pgadmin_status" != 302 ]]; then
-        echo "Error: pgAdmin verification returned HTTP $pgadmin_status." >&2
+        echo "Error: pgAdmin Apache proxy verification returned HTTP $pgadmin_status." >&2
+        curl --silent --show-error -I \
+            -H "Host: $server_name" \
+            -H "X-Script-Name: /pgadmin" \
+            http://127.0.0.1/pgadmin/ >&2 || true
         exit 1
     fi
 fi
