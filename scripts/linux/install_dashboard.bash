@@ -264,8 +264,8 @@ cat > "$apache_file" <<EOF
 $server_alias_line
     ProxyPreserveHost On
     ProxyPass /static/ !
-    ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/pgadmin/ retry=0
-    ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/pgadmin/
+    ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/ retry=0
+    ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/
     <Location /pgadmin/>
         RequestHeader set X-Script-Name "/pgadmin"
     </Location>
@@ -317,6 +317,17 @@ curl --fail --silent --show-error --output /dev/null \
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
     http://127.0.0.1/login/
+if [ "$install_pgadmin" = 1 ]; then
+    pgadmin_status="$(
+        curl --silent --output /dev/null --write-out '%{http_code}' \
+            -H "Host: $server_name" \
+            http://127.0.0.1/pgadmin/ || true
+    )"
+    if [[ "$pgadmin_status" != 200 && "$pgadmin_status" != 302 ]]; then
+        echo "Error: pgAdmin verification returned HTTP $pgadmin_status." >&2
+        exit 1
+    fi
+fi
 
 has_superuser="$(
     DJANGO_DATABASE_URL="$dashboard_url" \
