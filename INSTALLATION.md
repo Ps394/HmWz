@@ -328,7 +328,8 @@ Das Dashboard liegt in `dashboard/` und verwendet dieselbe PostgreSQL-Datenbank
 wie der Bot. Bestehende Bot-Tabellen sind in Django als `managed = False`
 abgebildet. Das Dashboard führt daher keine Schemaänderungen an Bot-Tabellen
 durch. Nur seine Authentifizierungs-, Sitzungs- und Audit-Tabellen werden über
-Django-Migrationen verwaltet.
+Django-Migrationen verwaltet. Persistente Backupaufträge werden ebenfalls in einer
+Django-Tabelle verwaltet.
 
 Für lokale Entwicklung:
 
@@ -398,3 +399,18 @@ ausschließlich die URL der Laufzeitrolle `hmwz_dashboard`. Serviceaktionen
 werden als feste systemd-Befehle und mit dem Django-Recht
 `operations.can_control_bot_service` geschützt. Die Aktionen werden in einem
 unveränderlichen Audit-Log festgehalten.
+
+Der Installer startet zusätzlich einen systemd-Backup-Worker. Er verarbeitet
+Bot- und Datenbankexporte außerhalb des Gunicorn-Webprozesses, sodass lange
+PostgreSQL-Dumps oder Archivierungsläufe keinen Dashboard-Request blockieren:
+
+```bash
+./venv/bin/python dashboard/manage.py process_backups
+```
+
+Backups werden standardmäßig unter `backups/` abgelegt. Das Verzeichnis, die
+Anzahl aufzubewahrender Exporte und die erforderliche freie Kapazität können
+über `HMWZ_BACKUP_ROOT`, `HMWZ_BACKUP_RETENTION` und
+`HMWZ_BACKUP_MIN_FREE_MIB` gesetzt werden. Der reguläre Backupinhalt enthält
+weder `venv`, `.git`, Caches noch Logs; Logs stehen über einen separaten
+Download im Dashboard zur Verfügung.

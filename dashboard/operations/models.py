@@ -75,6 +75,13 @@ class BackupJob(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("kind",),
+                condition=models.Q(status__in=("queued", "running")),
+                name="one_active_backup_per_kind",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.id}: {self.status}"

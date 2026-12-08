@@ -68,6 +68,15 @@ class Migration(migrations.Migration):
                     ),
                 ),
             ],
-            options={"ordering": ("-created_at",)},
+            options={
+                "ordering": ("-created_at",),
+                "constraints": [
+                    models.UniqueConstraint(
+                        condition=models.Q(status__in=("queued", "running")),
+                        fields=("kind",),
+                        name="one_active_backup_per_kind",
+                    )
+                ],
+            },
         ),
     ]

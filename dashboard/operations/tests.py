@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tarfile
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -103,6 +105,26 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
 
+    @patch("operations.views.dashboard_payload")
+    def test_dashboard_keeps_exports_enabled_without_systemd_control(
+        self,
+        payload_mock,
+    ) -> None:
+        self._allow_service_control()
+        payload_mock.return_value = {
+            "timestamp": "2026-01-01T12:00:00+00:00",
+            "service": {
+                "name": "discordbot.service",
+                "status": "unknown",
+                "can_control": False,
+            },
+        }
+
+        response = self.client.get("/dashboard_api.php")
+
+        self.assertFalse(response.json()["service"]["can_control"])
+        self.assertTrue(response.json()["can_maintain"])
+
 
 class BackupTests(TestCase):
     """Validate asynchronous backup creation and downloads."""
@@ -125,6 +147,14 @@ class BackupTests(TestCase):
         self.assertEqual(duplicate.status_code, 200)
         self.assertEqual(BackupJob.objects.filter(kind=BackupJob.Kind.FULL).count(), 1)
         self.assertEqual(BackupJob.objects.get().status, BackupJob.Status.QUEUED)
+
+    def test_start_backup_requires_control_permission(self) -> None:
+        self.user.user_permissions.clear()
+
+        response = self.client.post("/exports/full/start/")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(BackupJob.objects.exists())
 
     def test_completed_backup_is_streamed_as_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -191,6 +221,30 @@ class BackupTests(TestCase):
             self.assertFalse(any("/.git/" in name for name in names))
             self.assertFalse(any("/venv/" in name for name in names))
             self.assertFalse(any("/logs/" in name for name in names))
+
+    def test_database_export_contains_sqlite_schema_and_data(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite3"
+            with closing(sqlite3.connect(source)) as database:
+                database.execute("CREATE TABLE example (value TEXT NOT NULL)")
+                database.execute("INSERT INTO example VALUES (?)", ("content",))
+                database.commit()
+            job = BackupJob.objects.create(
+                kind=BackupJob.Kind.DATABASE,
+                user=self.user,
+            )
+
+            with override_settings(
+                HMWZ_BOT_DATABASE=source,
+                HMWZ_BACKUP_ROOT=root / "backups",
+                HMWZ_BACKUP_MIN_FREE_MIB=0,
+            ):
+                export_path = create_backup(job.uuid)
+
+            with closing(sqlite3.connect(export_path)) as database:
+                values = database.execute("SELECT value FROM example").fetchall()
+            self.assertEqual(values, [("content",)])
 
     def test_worker_marks_job_completed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

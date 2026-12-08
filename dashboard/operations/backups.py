@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import tarfile
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -67,8 +68,8 @@ def _create_sqlite_dump(destination: Path) -> dict[str, Any]:
         source_path = Path(connection.settings_dict["NAME"])
     if not source_path.is_file():
         raise FileNotFoundError("SQLite-Datenbank wurde nicht gefunden.")
-    with sqlite3.connect(source_path) as source:
-        with sqlite3.connect(destination) as target:
+    with closing(sqlite3.connect(source_path)) as source:
+        with closing(sqlite3.connect(destination)) as target:
             source.backup(target)
     return {
         "engine": "sqlite",

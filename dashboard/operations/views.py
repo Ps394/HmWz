@@ -11,7 +11,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
-from django.db import DatabaseError
+from django.db import DatabaseError, IntegrityError
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -221,6 +221,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
         payload["service"]["can_control"] = bool(
             payload["service"]["can_control"] and _can_control(request)
         )
+        payload["can_maintain"] = _can_control(request)
         payload["exports"] = _latest_backup_summary()
         return _json_response(payload)
     if request.method != "POST":
@@ -246,6 +247,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
                 "ok": result.succeeded,
                 "message": result.output,
                 "service": _service_summary(can_control=True),
+                "can_maintain": True,
             }
         )
 
@@ -260,6 +262,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
             "ok": result.succeeded,
             "message": result.output,
             "service": _service_summary(can_control=True),
+            "can_maintain": True,
         }
     )
 
@@ -345,11 +348,24 @@ def start_backup(request: HttpRequest, kind: str) -> JsonResponse:
                 "job": _backup_summary(active_job),
             }
         )
-    job = BackupJob.objects.create(
-        kind=kind,
-        user=request.user,
-        source_ip=_source_ip(request),
-    )
+    try:
+        job = BackupJob.objects.create(
+            kind=kind,
+            user=request.user,
+            source_ip=_source_ip(request),
+        )
+    except IntegrityError:
+        active_job = BackupJob.objects.get(
+            kind=kind,
+            status__in=(BackupJob.Status.QUEUED, BackupJob.Status.RUNNING),
+        )
+        return _json_response(
+            {
+                "ok": True,
+                "message": "Ein Export dieses Typs läuft bereits.",
+                "job": _backup_summary(active_job),
+            }
+        )
     return _json_response(
         {
             "ok": True,
@@ -450,7 +466,13 @@ def download_logs(request: HttpRequest) -> HttpResponse:
         if log_path.is_file():
             log_file: Any = log_path.open("rb")
         else:
-            _, _, lines = read_log_lines()
+            _, permission, lines = read_log_lines()
+            if permission == "denied":
+                return HttpResponse(
+                    "Logs sind nicht verfügbar.",
+                    status=404,
+                    content_type="text/plain; charset=utf-8",
+                )
             log_file = io.BytesIO(
                 ("\n".join(lines) + "\n").encode("utf-8", errors="replace")
             )

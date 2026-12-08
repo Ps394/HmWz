@@ -320,7 +320,7 @@
         <div class="bar"><div id="cpuBar" class="fill"></div></div>
         <div class="metric-list">
           <div class="metric-row">
-            <span class="metric-label">Raspberry Pi Temperatur</span>
+            <span class="metric-label">CPU Temperatur</span>
             <span id="tempCelsius" class="metric-value">- °C</span>
           </div>
         </div>
@@ -462,14 +462,14 @@
       }
     }
 
-    function setServiceControlsEnabled(enabled) {
+    function setServiceControlsEnabled(enabled, canMaintain = enabled) {
       byId("startService").disabled = !enabled;
       byId("restartService").disabled = !enabled;
       byId("stopService").disabled = !enabled;
-      byId("updateBot").disabled = !enabled;
+      byId("updateBot").disabled = !canMaintain;
       for (const id of ["startBotBackup", "startDatabaseExport"]) {
-        byId(id).dataset.disabled = String(!enabled);
-        byId(id).disabled = !enabled;
+        byId(id).dataset.disabled = String(!canMaintain);
+        byId(id).disabled = !canMaintain;
       }
       if (!enabled) {
         byId("serviceMessage").textContent = "Keine Berechtigung fur Start/Stop (sudo fehlt).";
@@ -545,7 +545,10 @@
         }
         const data = await res.json();
         applyServiceStatus(data.service && data.service.status);
-        setServiceControlsEnabled(Boolean(data.service && data.service.can_control));
+        setServiceControlsEnabled(
+          Boolean(data.service && data.service.can_control),
+          Boolean(data.can_maintain)
+        );
         byId("serviceMessage").textContent = data.message || "Aktion abgeschlossen.";
         await refresh();
       } catch (err) {
@@ -571,7 +574,10 @@
         }
         const data = await res.json();
         applyServiceStatus(data.service && data.service.status);
-        setServiceControlsEnabled(Boolean(data.service && data.service.can_control));
+        setServiceControlsEnabled(
+          Boolean(data.service && data.service.can_control),
+          Boolean(data.can_maintain)
+        );
         byId("serviceMessage").textContent = data.message || "Wartungsaktion abgeschlossen.";
         await refresh();
       } catch (err) {
@@ -638,7 +644,10 @@
         }
 
         applyServiceStatus(data.service && data.service.status);
-        setServiceControlsEnabled(Boolean(data.service && data.service.can_control));
+        setServiceControlsEnabled(
+          Boolean(data.service && data.service.can_control),
+          Boolean(data.can_maintain)
+        );
 
         byId("logSource").textContent = "Quelle: " + (data.logs.source || "-");
         byId("logs").innerHTML = renderLogs(data.logs.lines);
