@@ -21,6 +21,7 @@ class _PgAdminApplication:
         start_response: Callable[..., Any],
     ) -> Iterable[bytes]:
         environ["SCRIPT_NAME"] = self._script_name
+        environ["HTTP_X_SCRIPT_NAME"] = self._script_name
         return self._wrapped(environ, start_response)
 
 
