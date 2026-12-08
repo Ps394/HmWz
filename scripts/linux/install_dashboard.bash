@@ -367,6 +367,15 @@ if [ "$install_pgadmin" = 1 ]; then
             http://127.0.0.1/pgadmin/ >&2 || true
         exit 1
     fi
+    pgadmin_redirect="$(
+        curl --silent --output /dev/null --write-out '%{redirect_url}' \
+            -H "Host: $server_name" \
+            http://127.0.0.1/pgadmin/ || true
+    )"
+    if [[ -n "$pgadmin_redirect" && "$pgadmin_redirect" != */pgadmin/* ]]; then
+        echo "Error: pgAdmin redirects outside /pgadmin/: $pgadmin_redirect" >&2
+        exit 1
+    fi
 fi
 
 has_superuser="$(

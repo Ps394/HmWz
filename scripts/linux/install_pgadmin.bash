@@ -92,8 +92,8 @@ User=$(id -un)
 Group=$(id -gn)
 Environment=HOME=$HOME
 EnvironmentFile=$environment_file
-WorkingDirectory=$PROJECT_DIR
-ExecStart=$venv_dir/bin/gunicorn --bind 127.0.0.1:$pgadmin_port --workers 1 --threads 8 --timeout 120 pgadmin4.pgAdmin4:app
+WorkingDirectory=$PROJECT_DIR/dashboard
+ExecStart=$venv_dir/bin/gunicorn --bind 127.0.0.1:$pgadmin_port --workers 1 --threads 8 --timeout 120 pgadmin_wsgi:application
 UMask=0077
 Restart=on-failure
 RestartSec=5
