@@ -258,6 +258,7 @@
     .log-line { display: block; white-space: pre-wrap; padding: 1px 0; }
     .log-time { color: #9cc7e2; }
     .log-level { font-weight: 700; margin: 0 6px; }
+    .log-level.debug { color: #8ecbff; }
     .log-level.info { color: #7de6b9; }
     .log-level.warning { color: #ffd87c; }
     .log-level.error, .log-level.critical, .log-level.exception { color: #ff9a9a; }
@@ -440,26 +441,30 @@
     }
 
     function renderLogLine(line) {
-      const safe = escapeHtml(line || "");
-      const re = /^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\s+([A-Z]+)\s*(.*)$/;
-      const m = safe.match(re);
+      const raw = String(line || "").replace(/\u001b\[[0-9;]*m/g, "");
+      const re = /^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[,.]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)(\s+.*?)\b(DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|EXCEPTION)\b(.*)$/i;
+      const m = raw.match(re);
       if (!m) {
-        return '<span class="log-line"><span class="log-text">' + safe + "</span></span>";
+        return '<span class="log-line"><span class="log-text">' + escapeHtml(raw) + "</span></span>";
       }
 
-      const time = m[1];
-      const levelRaw = (m[2] || "").toLowerCase();
-      const level = escapeHtml(m[2] || "");
-      const rest = m[3] || "";
+      const time = escapeHtml(m[1]);
+      const prefix = escapeHtml(m[2] || "");
+      const levelRaw = (m[3] || "").toUpperCase();
+      const level = escapeHtml(m[3] || "");
+      const rest = escapeHtml(m[4] || "");
       let levelClass = "info";
-      if (levelRaw === "warn" || levelRaw === "warning") {
+      if (levelRaw === "DEBUG") {
+        levelClass = "debug";
+      } else if (levelRaw === "WARN" || levelRaw === "WARNING") {
         levelClass = "warning";
-      } else if (levelRaw === "error" || levelRaw === "critical" || levelRaw === "exception") {
-        levelClass = levelRaw;
+      } else if (levelRaw === "ERROR" || levelRaw === "CRITICAL" || levelRaw === "EXCEPTION") {
+        levelClass = levelRaw.toLowerCase();
       }
 
       return '<span class="log-line">'
         + '<span class="log-time">' + time + '</span>'
+        + '<span class="log-text">' + prefix + '</span>'
         + '<span class="log-level ' + levelClass + '">' + level + '</span>'
         + '<span class="log-text">' + rest + '</span>'
         + '</span>';
