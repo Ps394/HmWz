@@ -141,3 +141,6 @@ HMWZ_BOT_PROJECT = Path(os.environ.get("HMWZ_BOT_PROJECT", str(PROJECT_DIR))).re
 HMWZ_BOT_LOG = Path(
     os.environ.get("HMWZ_BOT_LOG", str(HMWZ_BOT_PROJECT / "bot.log"))
 ).resolve()
+HMWZ_BOT_DATABASE = Path(
+    os.environ.get("HMWZ_BOT_DATABASE", str(HMWZ_BOT_PROJECT / "data" / "data.db"))
+).resolve()
