@@ -262,6 +262,7 @@
     .log-level.info { color: #7de6b9; }
     .log-level.warning { color: #ffd87c; }
     .log-level.error, .log-level.critical, .log-level.exception { color: #ff9a9a; }
+    .log-module { color: #d49cff; font-weight: 700; }
     .log-text { color: #eaf6ff; }
 
     @keyframes rise {
@@ -452,7 +453,14 @@
       const prefix = escapeHtml(m[2] || "");
       const levelRaw = (m[3] || "").toUpperCase();
       const level = escapeHtml(m[3] || "");
-      const rest = escapeHtml(m[4] || "");
+      const restRaw = m[4] || "";
+      const moduleMatch = restRaw.match(/^(\s*)([A-Za-z0-9_.-]+):(\s*)(.*)$/);
+      const module = moduleMatch
+        ? '<span class="log-text">' + escapeHtml(moduleMatch[1]) + '</span>'
+          + '<span class="log-module">' + escapeHtml(moduleMatch[2]) + ':</span>'
+          + '<span class="log-text">' + escapeHtml(moduleMatch[3]) + '</span>'
+          + '<span class="log-text">' + escapeHtml(moduleMatch[4]) + '</span>'
+        : '<span class="log-text">' + escapeHtml(restRaw) + '</span>';
       let levelClass = "info";
       if (levelRaw === "DEBUG") {
         levelClass = "debug";
@@ -466,7 +474,7 @@
         + '<span class="log-time">' + time + '</span>'
         + '<span class="log-text">' + prefix + '</span>'
         + '<span class="log-level ' + levelClass + '">' + level + '</span>'
-        + '<span class="log-text">' + rest + '</span>'
+        + module
         + '</span>';
     }
 
