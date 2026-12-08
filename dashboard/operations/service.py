@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -221,6 +222,24 @@ def _read_ssd_temperature() -> dict[str, Any]:
     }
 
 
+def _read_process_ram(pid: int) -> dict[str, Any]:
+    try:
+        rss_bytes = int(psutil.Process(pid).memory_info().rss)
+    except (psutil.Error, OSError):
+        return {
+            "pid": pid,
+            "rss_bytes": None,
+            "rss_human": None,
+            "available": False,
+        }
+    return {
+        "pid": pid,
+        "rss_bytes": rss_bytes,
+        "rss_human": _format_bytes(rss_bytes),
+        "available": True,
+    }
+
+
 def _read_service_ram() -> dict[str, Any]:
     pid: int | None = None
     try:
@@ -240,16 +259,7 @@ def _read_service_ram() -> dict[str, Any]:
         pass
 
     if pid and pid > 0:
-        try:
-            rss_bytes = int(psutil.Process(pid).memory_info().rss)
-            return {
-                "pid": pid,
-                "rss_bytes": rss_bytes,
-                "rss_human": _format_bytes(rss_bytes),
-                "available": True,
-            }
-        except (psutil.Error, OSError):
-            pass
+        return _read_process_ram(pid)
     return {
         "pid": pid,
         "rss_bytes": None,
@@ -313,6 +323,8 @@ def dashboard_payload() -> dict[str, Any]:
             "total_bytes": int(memory.total),
             "used_human": _format_bytes(memory_used),
             "total_human": _format_bytes(int(memory.total)),
+            "available_bytes": int(memory.available),
+            "available_human": _format_bytes(int(memory.available)),
         },
         "disk": {
             "percent": round(_clamp_percent(disk.percent), 1),
@@ -335,6 +347,7 @@ def dashboard_payload() -> dict[str, Any]:
         },
         "ssd_temperature": _read_ssd_temperature(),
         "service_ram": _read_service_ram(),
+        "dashboard_ram": _read_process_ram(os.getpid()),
         "logs": {
             "source": log_source,
             "permission": log_permission,

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
-import tarfile
-import tempfile
+from pathlib import Path
 from typing import Any
 
 from django.conf import settings
@@ -13,7 +13,8 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
@@ -31,11 +32,12 @@ from core.models import (
     WzRole,
 )
 
-from .models import ServiceAction
+from .models import BackupJob, ServiceAction
 from .service import (
     CommandResult,
     can_control_service,
     dashboard_payload,
+    read_log_lines,
     run_service_action,
     service_status,
     update_bot_code,
@@ -172,6 +174,34 @@ def _json_response(
     return response
 
 
+def _backup_summary(job: BackupJob | None) -> dict[str, Any] | None:
+    if job is None:
+        return None
+    summary: dict[str, Any] = {
+        "id": str(job.id),
+        "kind": job.kind,
+        "status": job.status,
+        "created_at": job.created_at.isoformat(),
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+        "error": job.error,
+        "download_url": None,
+    }
+    if job.status == BackupJob.Status.COMPLETED:
+        summary["download_url"] = reverse(
+            "operations:download-backup-job",
+            kwargs={"job_id": job.id},
+        )
+    return summary
+
+
+def _latest_backup_summary() -> dict[str, dict[str, Any] | None]:
+    return {
+        kind: _backup_summary(BackupJob.objects.filter(kind=kind).first())
+        for kind in BackupJob.Kind.values
+    }
+
+
 @staff_member_required
 @require_GET
 def dashboard(request: HttpRequest) -> HttpResponse:
@@ -191,6 +221,7 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
         payload["service"]["can_control"] = bool(
             payload["service"]["can_control"] and _can_control(request)
         )
+        payload["exports"] = _latest_backup_summary()
         return _json_response(payload)
     if request.method != "POST":
         return _json_response(
@@ -285,76 +316,155 @@ def service_action(request: HttpRequest, action: str) -> HttpResponse:
 
 
 @staff_member_required
-@require_GET
-def download_database(request: HttpRequest) -> HttpResponse:
-    """Download the configured bot database."""
-    database_path = settings.HMWZ_BOT_DATABASE
-    if not database_path.is_file():
-        return HttpResponse(
-            "Datenbankdatei nicht verfügbar.",
-            status=404,
-            content_type="text/plain; charset=utf-8",
+@require_POST
+def start_backup(request: HttpRequest, kind: str) -> JsonResponse:
+    """Queue one full or database backup without blocking a web worker."""
+    if not _can_control(request):
+        return _json_response(
+            {"ok": False, "message": "Keine Berechtigung für diese Aktion."},
+            status=403,
         )
-    try:
-        database = database_path.open("rb")
-    except OSError:
-        return HttpResponse(
-            "Datenbankdatei nicht verfügbar.",
-            status=404,
-            content_type="text/plain; charset=utf-8",
+    if kind not in BackupJob.Kind.values:
+        return _json_response(
+            {"ok": False, "message": "Unbekannter Exporttyp."},
+            status=400,
         )
-    timestamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
-    response = FileResponse(
-        database,
-        as_attachment=True,
-        filename=f"data_{timestamp}.db",
-        content_type="application/octet-stream",
+    active_job = (
+        BackupJob.objects.filter(
+            kind=kind,
+            status__in=(BackupJob.Status.QUEUED, BackupJob.Status.RUNNING),
+        )
+        .order_by("-created_at")
+        .first()
     )
+    if active_job is not None:
+        return _json_response(
+            {
+                "ok": True,
+                "message": "Ein Export dieses Typs läuft bereits.",
+                "job": _backup_summary(active_job),
+            }
+        )
+    job = BackupJob.objects.create(
+        kind=kind,
+        user=request.user,
+        source_ip=_source_ip(request),
+    )
+    return _json_response(
+        {
+            "ok": True,
+            "message": "Export wurde in die Warteschlange gestellt.",
+            "job": _backup_summary(job),
+        },
+        status=202,
+    )
+
+
+def _backup_file_response(job: BackupJob) -> HttpResponse:
+    archive = job.archive
+    if job.status != BackupJob.Status.COMPLETED or archive is None:
+        return HttpResponse(
+            "Export ist noch nicht verfügbar.",
+            status=409,
+            content_type="text/plain; charset=utf-8",
+        )
+    backup_root = settings.HMWZ_BACKUP_ROOT.resolve()
+    try:
+        resolved_archive = archive.resolve(strict=True)
+    except FileNotFoundError:
+        return HttpResponse(
+            "Exportdatei ist nicht mehr verfügbar.",
+            status=404,
+            content_type="text/plain; charset=utf-8",
+        )
+    if not resolved_archive.is_relative_to(backup_root):
+        return HttpResponse(
+            "Exportpfad ist nicht erlaubt.",
+            status=403,
+            content_type="text/plain; charset=utf-8",
+        )
+    content_type = (
+        "application/gzip"
+        if resolved_archive.name.endswith(".tar.gz")
+        else "application/octet-stream"
+    )
+    response = FileResponse(
+        resolved_archive.open("rb"),
+        as_attachment=True,
+        filename=resolved_archive.name,
+        content_type=content_type,
+    )
+    response["Content-Length"] = str(resolved_archive.stat().st_size)
     response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
 
 
 @staff_member_required
 @require_GET
-def download_service_backup(request: HttpRequest) -> HttpResponse:
-    """Create and download a gzip archive of the configured bot project."""
-    project = settings.HMWZ_BOT_PROJECT
-    if not project.is_dir():
+def download_backup_job(request: HttpRequest, job_id: object) -> HttpResponse:
+    """Download one completed asynchronous export."""
+    return _backup_file_response(get_object_or_404(BackupJob, pk=job_id))
+
+
+@staff_member_required
+@require_GET
+def download_database(request: HttpRequest) -> HttpResponse:
+    """Compatibility route for the latest completed database export."""
+    job = BackupJob.objects.filter(
+        kind=BackupJob.Kind.DATABASE,
+        status=BackupJob.Status.COMPLETED,
+    ).first()
+    if job is None:
         return HttpResponse(
-            "Service-Ordner nicht verfügbar.",
+            "Noch kein Datenbank-Export verfügbar.",
             status=404,
             content_type="text/plain; charset=utf-8",
         )
+    return _backup_file_response(job)
 
-    archive_file = tempfile.TemporaryFile()
-    try:
-        with tarfile.open(fileobj=archive_file, mode="w:gz") as archive:
-            archive.add(project, arcname=".")
-    except (OSError, tarfile.TarError) as error:
-        archive_file.close()
+
+@staff_member_required
+@require_GET
+def download_service_backup(request: HttpRequest) -> HttpResponse:
+    """Compatibility route for the latest completed full backup."""
+    job = BackupJob.objects.filter(
+        kind=BackupJob.Kind.FULL,
+        status=BackupJob.Status.COMPLETED,
+    ).first()
+    if job is None:
         return HttpResponse(
-            f"Backup konnte nicht erstellt werden.\n{error}",
-            status=500,
+            "Noch kein Bot-Backup verfügbar.",
+            status=404,
             content_type="text/plain; charset=utf-8",
         )
-    archive_file.seek(0, 2)
-    archive_size = archive_file.tell()
-    archive_file.seek(0)
-    if archive_size <= 20:
-        archive_file.close()
-        return HttpResponse(
-            "Backup konnte nicht erstellt werden.",
-            status=500,
-            content_type="text/plain; charset=utf-8",
-        )
+    return _backup_file_response(job)
 
+
+@staff_member_required
+@require_GET
+def download_logs(request: HttpRequest) -> HttpResponse:
+    """Download the current bot log without blocking on an archive job."""
+    log_path: Path = settings.HMWZ_BOT_LOG
     timestamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
+    try:
+        if log_path.is_file():
+            log_file: Any = log_path.open("rb")
+        else:
+            _, _, lines = read_log_lines()
+            log_file = io.BytesIO(
+                ("\n".join(lines) + "\n").encode("utf-8", errors="replace")
+            )
+    except OSError as error:
+        return HttpResponse(
+            f"Logs konnten nicht exportiert werden: {error}",
+            status=503,
+            content_type="text/plain; charset=utf-8",
+        )
     response = FileResponse(
-        archive_file,
+        log_file,
         as_attachment=True,
-        filename=f"{project.name}_backup_{timestamp}.tar.gz",
-        content_type="application/gzip",
+        filename=f"HmDcBot_logs_{timestamp}.log",
+        content_type="text/plain; charset=utf-8",
     )
-    response["Content-Length"] = str(archive_size)
     response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response

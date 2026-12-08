@@ -169,8 +169,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
 SQL
 
 unit_file="$(mktemp)"
+backup_unit_file="$(mktemp)"
 apache_file="$(mktemp)"
-trap 'rm -f "$unit_file" "$apache_file"' EXIT
+trap 'rm -f "$unit_file" "$backup_unit_file" "$apache_file"' EXIT
 
 cat > "$unit_file" <<EOF
 [Unit]
@@ -190,6 +191,29 @@ ExecReload=/bin/kill -s HUP \$MAINPID
 TimeoutStopSec=30
 UMask=0007
 Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+backup_service_name="${service_name}-backup"
+cat > "$backup_unit_file" <<EOF
+[Unit]
+Description=HmWz Dashboard Backup Worker
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$(id -un)
+Group=$(id -gn)
+Environment=HOME=$HOME
+EnvironmentFile=$environment_file
+WorkingDirectory=$PROJECT_DIR/dashboard
+ExecStart=$PROJECT_DIR/venv/bin/python manage.py process_backups
+UMask=0007
+Restart=always
 RestartSec=5
 
 [Install]
@@ -230,6 +254,8 @@ $server_alias_line
 EOF
 
 sudo install -m 0644 "$unit_file" "/etc/systemd/system/$service_name.service"
+sudo install -m 0644 "$backup_unit_file" \
+    "/etc/systemd/system/$backup_service_name.service"
 apache_site="$service_name"
 sudo install -m 0644 "$apache_file" "/etc/apache2/sites-available/$apache_site.conf"
 sudoers_file="$(mktemp)"
@@ -251,8 +277,10 @@ fi
 sudo apache2ctl configtest
 sudo systemctl daemon-reload
 sudo systemctl enable --now "$service_name"
+sudo systemctl enable --now "$backup_service_name"
 sudo systemctl reload apache2 || sudo systemctl restart apache2
 sudo systemctl is-active --quiet "$service_name"
+sudo systemctl is-active --quiet "$backup_service_name"
 curl --fail --silent --show-error --output /dev/null \
     -H "Host: $server_name" \
     "http://127.0.0.1:$dashboard_port/admin/login/"

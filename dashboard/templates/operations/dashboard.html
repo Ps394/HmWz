@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>System Dashboard</title>
+  <title>HmWz Dashboard</title>
   <style>
     :root {
       --bg-1: #0a1c2b;
@@ -57,6 +57,8 @@
     }
 
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .header-tools { align-items: flex-end; display: flex; flex-direction: column; gap: 4px; }
+    .header-tools .btn { min-height: 42px; }
 
     .btn {
       text-decoration: none;
@@ -111,19 +113,26 @@
       align-items: center;
     }
 
-    .service-main { min-width: 0; }
+    .service-main { flex: 1; min-width: 320px; }
     .service-main .percent { font-size: clamp(1.1rem, 2vw, 1.6rem); }
 
     .service-message {
       font-size: 0.9rem;
       color: var(--muted);
-      margin-top: 6px;
+      margin-top: 8px;
+      max-height: 104px;
+      overflow-y: auto;
+      padding: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 9px;
+      background: rgba(0, 0, 0, 0.18);
+      white-space: pre-wrap;
     }
 
     .control-buttons {
-      display: flex;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(150px, 1fr));
       gap: 8px;
-      flex-wrap: wrap;
       justify-content: flex-end;
     }
 
@@ -173,6 +182,28 @@
     .state { font-weight: 700; color: var(--ok); }
     .state.inactive, .state.failed { color: var(--danger); }
     .source { margin-bottom: 10px; color: var(--muted); font-size: 0.9rem; }
+    .section-heading {
+      grid-column: span 12;
+      margin: 8px 0 -2px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .metric-list { display: grid; gap: 10px; margin-top: 14px; }
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .metric-row:first-child { padding-top: 0; border-top: 0; }
+    .metric-label { color: var(--muted); }
+    .metric-value { text-align: right; font-weight: 700; }
+    .muted-value { color: var(--muted); font-weight: 400; }
+    .download-ready[hidden] { display: none; }
 
     pre {
       margin: 0;
@@ -226,11 +257,14 @@
         grid-template-columns: 1fr 1fr;
         gap: 8px;
       }
+      .header-tools { width: 100%; align-items: stretch; }
+      .header-tools .sub { text-align: center; }
       .btn { width: 100%; text-align: center; }
       h1 { letter-spacing: 0.02em; }
       .sub { font-size: 0.86rem; }
       .card { grid-column: span 12; }
       .service-card { flex-direction: column; align-items: stretch; }
+      .service-main { min-width: 0; }
       .control-buttons {
         justify-content: stretch;
         display: grid;
@@ -248,63 +282,88 @@
   <div class="wrap">
     <div class="top">
       <div>
-        <h1>System Dashboard</h1>
-        <div id="updated" class="sub">Aktualisiere...</div>
+        <h1>HmWz</h1>
       </div>
-      <div class="actions">
+      <div class="header-tools">
         <button id="refreshNow" class="btn secondary" type="button">Jetzt aktualisieren</button>
+        <div id="updated" class="sub">Aktualisiere...</div>
       </div>
     </div>
 
     <div class="grid">
       <section class="card service-card">
         <div class="service-main">
-          <div class="title">{{ bot_service_name }}</div>
+          <div class="title">Kontrollpanel · {{ bot_service_name }}</div>
           <div id="serviceStatusMain" class="percent">Status: -</div>
           <div id="serviceMessage" class="service-message">Service-Steuerung wird gepruft...</div>
-          <div id="serviceRam" class="service-message">RAM (Prozess): -</div>
+          <div id="backupStatus" class="service-message">Keine Exportaufträge.</div>
         </div>
         <div class="control-buttons">
           <button id="startService" class="btn ok" type="button">Service starten</button>
+          <button id="restartService" class="btn secondary" type="button">Service neustarten</button>
           <button id="stopService" class="btn warn" type="button">Service stoppen</button>
           <button id="updateBot" class="btn secondary" type="button">Botcode Updaten</button>
-          <a class="btn secondary" href="{% url 'operations:download-database' %}">Database Download</a>
-          <a class="btn secondary" href="{% url 'operations:download-service-backup' %}">HmDcBot Backup</a>
+          <button id="startBotBackup" class="btn secondary" type="button">Bot Backup</button>
+          <button id="startDatabaseExport" class="btn secondary" type="button">DB Export</button>
+          <a class="btn secondary download-ready" id="downloadBotBackup" hidden>Bot Backup herunterladen</a>
+          <a class="btn secondary download-ready" id="downloadDatabaseExport" hidden>DB Export herunterladen</a>
+          <a class="btn secondary" href="{% url 'operations:download-logs' %}">Log Export</a>
         </div>
       </section>
 
+      <div class="section-heading">Systemleistung</div>
+
       <section class="card">
-        <div class="title">Prozessorlast</div>
+        <div class="title">Prozessor</div>
         <div id="cpuPercent" class="percent">- %</div>
         <div id="cpuMeta" class="meta">-</div>
         <div class="bar"><div id="cpuBar" class="fill"></div></div>
-      </section>
-
-      <section class="card">
-        <div class="title">RAM Auslastung</div>
-        <div id="ramPercent" class="percent">- %</div>
-        <div id="ramMeta" class="meta">-</div>
-        <div class="bar"><div id="ramBar" class="fill"></div></div>
-      </section>
-
-      <section class="card">
-        <div class="title">Speicher Auslastung</div>
-        <div id="diskPercent" class="percent">- %</div>
-        <div id="diskMeta" class="meta">-</div>
-        <div class="bar"><div id="diskBar" class="fill"></div></div>
-        <div class="service">Dateisystem: <span id="diskPathLabel" class="state">/</span></div>
-      </section>
-
-      <section class="card" style="grid-column: span 6;">
-        <div class="title">Raspberry Pi Temperatur</div>
-        <div id="tempCelsius" class="percent">- °C</div>
+        <div class="metric-list">
+          <div class="metric-row">
+            <span class="metric-label">Raspberry Pi Temperatur</span>
+            <span id="tempCelsius" class="metric-value">- °C</span>
+          </div>
+        </div>
         <div id="tempMeta" class="meta">Status: unbekannt</div>
         <div class="bar"><div id="tempBar" class="fill"></div></div>
       </section>
 
-      <section class="card" style="grid-column: span 6;">
-        <div class="title">SSD Temperatur (USB /dev/sda)</div>
-        <div id="ssdTempCelsius" class="percent">- °C</div>
+      <section class="card">
+        <div class="title">Arbeitsspeicher</div>
+        <div id="ramPercent" class="percent">- %</div>
+        <div id="ramMeta" class="meta">-</div>
+        <div class="bar"><div id="ramBar" class="fill"></div></div>
+        <div class="metric-list">
+          <div class="metric-row">
+            <span class="metric-label">Verfügbar</span>
+            <span id="ramAvailable" class="metric-value">-</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">Bot</span>
+            <span id="serviceRam" class="metric-value">-</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">Dashboard</span>
+            <span id="dashboardRam" class="metric-value">-</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="title">Speicher</div>
+        <div id="diskPercent" class="percent">- %</div>
+        <div id="diskMeta" class="meta">-</div>
+        <div class="bar"><div id="diskBar" class="fill"></div></div>
+        <div class="metric-list">
+          <div class="metric-row">
+            <span class="metric-label">Dateisystem</span>
+            <span id="diskPathLabel" class="metric-value">/</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">SSD Temperatur</span>
+            <span id="ssdTempCelsius" class="metric-value">- °C</span>
+          </div>
+        </div>
         <div id="ssdTempMeta" class="meta">Status: unbekannt</div>
         <div class="bar"><div id="ssdTempBar" class="fill"></div></div>
       </section>
@@ -319,6 +378,8 @@
 
   <script>
     const apiUrl = "{% url 'operations:dashboard-api' %}";
+    const fullBackupUrl = "{% url 'operations:start-backup' 'full' %}";
+    const databaseExportUrl = "{% url 'operations:start-backup' 'database' %}";
     const csrfToken = document.querySelector("#csrf-form input[name=csrfmiddlewaretoken]").value;
 
     function byId(id) {
@@ -403,9 +464,66 @@
 
     function setServiceControlsEnabled(enabled) {
       byId("startService").disabled = !enabled;
+      byId("restartService").disabled = !enabled;
       byId("stopService").disabled = !enabled;
+      byId("updateBot").disabled = !enabled;
+      for (const id of ["startBotBackup", "startDatabaseExport"]) {
+        byId(id).dataset.disabled = String(!enabled);
+        byId(id).disabled = !enabled;
+      }
       if (!enabled) {
         byId("serviceMessage").textContent = "Keine Berechtigung fur Start/Stop (sudo fehlt).";
+      }
+
+      function exportLabel(status) {
+        const labels = {
+          queued: "wartet",
+          running: "wird erstellt",
+          completed: "ist fertig",
+          failed: "fehlgeschlagen"
+        };
+        return labels[status] || "unbekannt";
+      }
+
+      function renderExport(job, buttonId, linkId, label) {
+        const button = byId(buttonId);
+        const link = byId(linkId);
+        if (!job) {
+          button.disabled = button.dataset.disabled === "true";
+          link.hidden = true;
+          return null;
+        }
+        const active = job.status === "queued" || job.status === "running";
+        button.disabled = active || button.dataset.disabled === "true";
+        link.hidden = job.status !== "completed" || !job.download_url;
+        if (!link.hidden) {
+          link.href = job.download_url;
+        }
+        let message = label + ": " + exportLabel(job.status) + ".";
+        if (job.status === "failed" && job.error) {
+          message += " " + job.error;
+        }
+        return message;
+      }
+
+      async function startExport(url, label) {
+        try {
+          byId("backupStatus").textContent = label + " wird angefordert...";
+          const res = await fetch(url, {
+            method: "POST",
+            headers: {
+              "X-CSRFToken": csrfToken
+            }
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.message || "HTTP " + res.status);
+          }
+          byId("backupStatus").textContent = data.message || label + " wurde gestartet.";
+          await refresh();
+        } catch (err) {
+          byId("backupStatus").textContent = label + " fehlgeschlagen: " + (err && err.message ? err.message : String(err));
+        }
       }
     }
 
@@ -477,6 +595,7 @@
 
         byId("ramPercent").textContent = (data.ram.percent ?? 0).toFixed(1) + " %";
         byId("ramMeta").textContent = data.ram.used_human + " / " + data.ram.total_human;
+        byId("ramAvailable").textContent = data.ram.available_human || "-";
         setBar("ramBar", data.ram.percent);
 
         byId("diskPercent").textContent = (data.disk.percent ?? 0).toFixed(1) + " %";
@@ -506,9 +625,16 @@
 
         const svcRam = data.service_ram || {};
         if (svcRam.available) {
-          byId("serviceRam").textContent = "RAM (Prozess): " + svcRam.rss_human + (svcRam.pid ? " (PID\u00a0" + svcRam.pid + ")" : "");
+          byId("serviceRam").textContent = svcRam.rss_human + (svcRam.pid ? " · PID\u00a0" + svcRam.pid : "");
         } else {
-          byId("serviceRam").textContent = "RAM (Prozess): nicht verfügbar";
+          byId("serviceRam").textContent = "nicht verfügbar";
+        }
+
+        const dashboardRam = data.dashboard_ram || {};
+        if (dashboardRam.available) {
+          byId("dashboardRam").textContent = dashboardRam.rss_human + (dashboardRam.pid ? " · PID\u00a0" + dashboardRam.pid : "");
+        } else {
+          byId("dashboardRam").textContent = "nicht verfügbar";
         }
 
         applyServiceStatus(data.service && data.service.status);
@@ -516,6 +642,13 @@
 
         byId("logSource").textContent = "Quelle: " + (data.logs.source || "-");
         byId("logs").innerHTML = renderLogs(data.logs.lines);
+
+        const exports = data.exports || {};
+        const exportMessages = [
+          renderExport(exports.full, "startBotBackup", "downloadBotBackup", "Bot Backup"),
+          renderExport(exports.database, "startDatabaseExport", "downloadDatabaseExport", "DB Export")
+        ].filter(Boolean);
+        byId("backupStatus").textContent = exportMessages.join("\n") || "Keine Exportaufträge.";
       } catch (err) {
         byId("updated").textContent = "Fehler beim Laden: " + (err && err.message ? err.message : String(err));
       }
@@ -528,11 +661,20 @@
     byId("startService").addEventListener("click", function () {
       serviceAction("start");
     });
+    byId("restartService").addEventListener("click", function () {
+      serviceAction("restart");
+    });
     byId("stopService").addEventListener("click", function () {
       serviceAction("stop");
     });
     byId("updateBot").addEventListener("click", function () {
       maintenanceAction("update_bot", "Botcode Updaten");
+    });
+    byId("startBotBackup").addEventListener("click", function () {
+      startExport(fullBackupUrl, "Bot Backup");
+    });
+    byId("startDatabaseExport").addEventListener("click", function () {
+      startExport(databaseExportUrl, "DB Export");
     });
   </script>
 </body>

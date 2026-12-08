@@ -1,33 +1,37 @@
-"""Focused tests for controlled dashboard operations."""
+"""Focused tests for the operational dashboard."""
 
 from __future__ import annotations
 
-import io
 import tarfile
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from django.contrib.auth.models import Permission
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.management import call_command
 from django.test import TestCase
 from django.test.utils import override_settings
 
-from .models import ServiceAction
+from .backups import create_backup
+from .models import BackupJob, ServiceAction
 from .service import CommandResult, run_service_action
 
 
 class ServiceActionTests(TestCase):
-    """Validate authorization and audit behavior."""
+    """Validate dashboard controls and authorization."""
 
     def setUp(self) -> None:
-        """Create a staff user without service-control permission."""
         self.user = get_user_model().objects.create_user(
             username="operator",
             password="temporary-test-password",
             is_staff=True,
         )
         self.client.force_login(self.user)
+
+    def _allow_service_control(self) -> None:
+        permission = Permission.objects.get(codename="can_control_bot_service")
+        self.user.user_permissions.add(permission)
 
     def test_non_allowlisted_action_does_not_invoke_systemctl(self) -> None:
         with patch("operations.service.subprocess.run") as command:
@@ -37,10 +41,7 @@ class ServiceActionTests(TestCase):
         command.assert_not_called()
 
     def test_service_action_requires_explicit_permission(self) -> None:
-        response = self.client.post(
-            "/service/restart/",
-            {},
-        )
+        response = self.client.post("/service/restart/", {})
 
         self.assertEqual(response.status_code, 403)
         self.assertFalse(ServiceAction.objects.exists())
@@ -71,9 +72,8 @@ class ServiceActionTests(TestCase):
         action_mock,
         summary_mock,
     ) -> None:
-        permission = Permission.objects.get(codename="can_control_bot_service")
-        self.user.user_permissions.add(permission)
-        action_mock.return_value = CommandResult(True, "START erfolgreich.")
+        self._allow_service_control()
+        action_mock.return_value = CommandResult(True, "RESTART erfolgreich.")
         summary_mock.return_value = {
             "name": "discordbot.service",
             "status": "active",
@@ -82,63 +82,156 @@ class ServiceActionTests(TestCase):
 
         response = self.client.post(
             "/dashboard_api.php",
-            {"service_action": "start"},
+            {"service_action": "restart"},
         )
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["ok"])
-        action_mock.assert_called_once_with("start")
+        action_mock.assert_called_once_with("restart")
         audit = ServiceAction.objects.get()
-        self.assertEqual((audit.action, audit.succeeded), ("start", True))
+        self.assertEqual((audit.action, audit.succeeded), ("restart", True))
 
-    def test_dashboard_omits_adminer(self) -> None:
+    def test_dashboard_contains_restructured_controls_and_metrics(self) -> None:
         response = self.client.get("/")
 
-        self.assertContains(response, "System Dashboard")
+        self.assertContains(response, "<h1>HmWz</h1>", html=True)
         self.assertNotContains(response, "Adminer")
-        self.assertContains(response, "Jetzt aktualisieren")
+        self.assertContains(response, "Service neustarten")
+        self.assertContains(response, "Bot Backup")
+        self.assertContains(response, "DB Export")
+        self.assertContains(response, "Log Export")
+        self.assertContains(response, "Dashboard")
+        self.assertContains(response, "SSD Temperatur")
 
 
-class DownloadTests(TestCase):
-    """Validate dashboard download compatibility."""
+class BackupTests(TestCase):
+    """Validate asynchronous backup creation and downloads."""
 
     def setUp(self) -> None:
         self.user = get_user_model().objects.create_user(
-            username="download-operator",
+            username="backup-operator",
+            password="temporary-test-password",
+            is_staff=True,
+        )
+        self.client.force_login(self.user)
+        permission = Permission.objects.get(codename="can_control_bot_service")
+        self.user.user_permissions.add(permission)
+
+    def test_start_backup_queues_job_and_prevents_duplicates(self) -> None:
+        response = self.client.post("/exports/full/start/")
+        duplicate = self.client.post("/exports/full/start/")
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(BackupJob.objects.filter(kind=BackupJob.Kind.FULL).count(), 1)
+        self.assertEqual(BackupJob.objects.get().status, BackupJob.Status.QUEUED)
+
+    def test_completed_backup_is_streamed_as_attachment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "HmDcBot_backup.tar.gz"
+            archive.write_bytes(b"backup-content")
+            job = BackupJob.objects.create(
+                kind=BackupJob.Kind.FULL,
+                status=BackupJob.Status.COMPLETED,
+                archive_path=str(archive),
+                user=self.user,
+            )
+
+            with override_settings(HMWZ_BACKUP_ROOT=root):
+                response = self.client.get(f"/exports/{job.id}/download/")
+
+            content = b"".join(response.streaming_content)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(content, b"backup-content")
+            self.assertIn("attachment;", response["Content-Disposition"])
+
+    @patch("operations.backups._create_database_dump")
+    def test_full_backup_separates_database_and_excludes_runtime_files(
+        self,
+        dump_mock,
+    ) -> None:
+        def write_dump(destination: Path) -> dict[str, str]:
+            destination.write_bytes(b"database")
+            return {
+                "engine": "sqlite",
+                "file": destination.name,
+                "format": "sqlite3",
+            }
+
+        dump_mock.side_effect = write_dump
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            backup_root = root / "backups"
+            project.mkdir()
+            (project / "src").mkdir()
+            (project / "src" / "bot.py").write_text("bot", encoding="utf-8")
+            (project / ".git").mkdir()
+            (project / "venv").mkdir()
+            (project / "logs").mkdir()
+            (project / "logs" / "bot.log").write_text("secret", encoding="utf-8")
+            job = BackupJob.objects.create(
+                kind=BackupJob.Kind.FULL,
+                user=self.user,
+            )
+
+            with override_settings(
+                HMWZ_BOT_PROJECT=project,
+                HMWZ_BACKUP_ROOT=backup_root,
+                HMWZ_BACKUP_MIN_FREE_MIB=0,
+            ):
+                archive_path = create_backup(job.uuid)
+
+            with tarfile.open(archive_path, mode="r:gz") as archive:
+                names = archive.getnames()
+            self.assertIn("application/src/bot.py", names)
+            self.assertIn("database/hmwz.sqlite3", names)
+            self.assertIn("manifest.json", names)
+            self.assertFalse(any("/.git/" in name for name in names))
+            self.assertFalse(any("/venv/" in name for name in names))
+            self.assertFalse(any("/logs/" in name for name in names))
+
+    def test_worker_marks_job_completed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / "backup.dump"
+            artifact.write_bytes(b"backup")
+            job = BackupJob.objects.create(
+                kind=BackupJob.Kind.DATABASE,
+                user=self.user,
+            )
+
+            with patch(
+                "operations.management.commands.process_backups.create_backup",
+                return_value=artifact,
+            ):
+                call_command("process_backups", once=True)
+
+            job.refresh_from_db()
+            self.assertEqual(job.status, BackupJob.Status.COMPLETED)
+            self.assertEqual(Path(job.archive_path), artifact)
+
+
+class LogDownloadTests(TestCase):
+    """Validate the separate operational log export."""
+
+    def setUp(self) -> None:
+        self.user = get_user_model().objects.create_user(
+            username="log-operator",
             password="temporary-test-password",
             is_staff=True,
         )
         self.client.force_login(self.user)
 
-    def test_database_download_streams_configured_file(self) -> None:
+    def test_log_download_streams_current_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "data.db"
-            database.write_bytes(b"database-content")
+            log_path = Path(directory) / "bot.log"
+            log_path.write_bytes(b"log-content")
 
-            with override_settings(HMWZ_BOT_DATABASE=database):
-                response = self.client.get("/download_db.php")
+            with override_settings(HMWZ_BOT_LOG=log_path):
+                response = self.client.get("/download_logs.php")
 
             content = b"".join(response.streaming_content)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(content, b"database-content")
-            self.assertIn("attachment;", response["Content-Disposition"])
-
-    def test_service_backup_contains_project_contents(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory) / "HmDcBot"
-            project.mkdir()
-            (project / "marker.txt").write_text("backup", encoding="utf-8")
-
-            with override_settings(HMWZ_BOT_PROJECT=project):
-                response = self.client.get("/download_service_backup.php")
-
-            archive_content = b"".join(response.streaming_content)
-            with tarfile.open(
-                fileobj=io.BytesIO(archive_content), mode="r:gz"
-            ) as archive:
-                marker = archive.extractfile("./marker.txt")
-                self.assertIsNotNone(marker)
-                if marker is not None:
-                    self.assertEqual(marker.read(), b"backup")
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("application/gzip", response["Content-Type"])
+            self.assertEqual(content, b"log-content")
+            self.assertIn("HmDcBot_logs_", response["Content-Disposition"])

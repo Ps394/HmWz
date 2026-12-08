@@ -144,3 +144,14 @@ HMWZ_BOT_LOG = Path(
 HMWZ_BOT_DATABASE = Path(
     os.environ.get("HMWZ_BOT_DATABASE", str(HMWZ_BOT_PROJECT / "data" / "data.db"))
 ).resolve()
+HMWZ_BACKUP_ROOT = Path(
+    os.environ.get("HMWZ_BACKUP_ROOT", str(PROJECT_DIR / "backups"))
+).resolve()
+HMWZ_BACKUP_RETENTION = max(
+    1,
+    int(os.environ.get("HMWZ_BACKUP_RETENTION", "10")),
+)
+HMWZ_BACKUP_MIN_FREE_MIB = max(
+    0,
+    int(os.environ.get("HMWZ_BACKUP_MIN_FREE_MIB", "256")),
+)
