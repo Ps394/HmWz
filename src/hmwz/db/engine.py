@@ -55,6 +55,8 @@ def database_url(settings: dict[str, object], *, async_driver: bool = True) -> U
         and url.drivername in {"postgres", "postgresql", "postgresql+psycopg2"}
     ):
         url = url.set(drivername="postgresql+psycopg")
+    if backend == "sqlite" and url.database and url.database != ":memory:":
+        Path(url.database).expanduser().parent.mkdir(parents=True, exist_ok=True)
     return url
 
 

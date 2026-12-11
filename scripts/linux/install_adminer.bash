@@ -9,8 +9,10 @@ hmwz_require_commands sudo systemctl
 
 instance="$(hmwz_instance_name)"
 environment_file="${HMWZ_ADMINER_ENV_FILE:-$(hmwz_instance_env_dir)/adminer.env}"
+wrapper_dir="${HMWZ_ADMINER_STATE_DIR:-/var/lib/hmwz-adminer/$instance}"
 service_name="${HMWZ_ADMINER_SERVICE:-hmwz-adminer}"
 port="${HMWZ_ADMINER_PORT:-5050}"
+adminer_username="${HMWZ_ADMINER_USERNAME:-admin}"
 if [ "$instance" != production ]; then
     service_name="${HMWZ_ADMINER_SERVICE:-${instance}-adminer}"
     if [[ -z "${HMWZ_ADMINER_PORT:-}" ]]; then
@@ -47,7 +49,54 @@ if [[ -z "$adminer_entry" ]]; then
     echo "Error: The Adminer PHP entry point was not installed." >&2
     exit 1
 fi
-adminer_root="$(dirname "$adminer_entry")"
+
+password_hash="$(
+    hmwz_password_from_env_file "$environment_file" HMWZ_ADMINER_PASSWORD_HASH
+)"
+if [[ -z "$password_hash" ]]; then
+    password="$(hmwz_read_secret HMWZ_ADMINER_PASSWORD \
+        "Adminer password (empty generates one): ")"
+    generated_password=0
+    if [[ -z "$password" ]]; then
+        password="$(hmwz_random_secret)"
+        generated_password=1
+    fi
+    password_hash="$(
+        printf '%s' "$password" | sha256sum | cut -d' ' -f1
+    )"
+else
+    generated_password=0
+fi
+
+sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0700 "$wrapper_dir"
+wrapper="$(mktemp)"
+cat > "$wrapper" <<PHP
+<?php
+declare(strict_types=1);
+
+function adminer_object(): Adminer {
+    return new class extends Adminer {
+        public function login(\$login, \$password): bool {
+            \$driver = (string) (\$_POST["auth"]["driver"] ?? "");
+            if (\$driver !== "sqlite") {
+                return true;
+            }
+            \$expected_login = (string) getenv("HMWZ_ADMINER_USERNAME");
+            \$expected_hash = (string) getenv("HMWZ_ADMINER_PASSWORD_HASH");
+            return hash_equals(\$expected_login, (string) \$login)
+                && hash_equals(
+                    \$expected_hash,
+                    hash("sha256", (string) \$password)
+                );
+        }
+    };
+}
+
+require "$adminer_entry";
+PHP
+sudo install -o "$(id -un)" -g "$(id -gn)" -m 0600 \
+    "$wrapper" "$wrapper_dir/index.php"
+rm -f "$wrapper"
 
 legacy_service="${HMWZ_PGADMIN_SERVICE:-hmwz-pgadmin}"
 if [ "$instance" != production ]; then
@@ -62,6 +111,8 @@ sudo mkdir -p "$(dirname "$environment_file")"
 sudo touch "$environment_file"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PORT "$port"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_URL "/adminer/"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_USERNAME "$adminer_username"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PASSWORD_HASH "$password_hash"
 sudo chown "$USER":"$(id -gn)" "$environment_file"
 sudo chmod 600 "$environment_file"
 
@@ -78,8 +129,8 @@ Type=simple
 User=$(id -un)
 Group=$(id -gn)
 EnvironmentFile=$environment_file
-WorkingDirectory=$adminer_root
-ExecStart=/usr/bin/php -S 127.0.0.1:$port -t $adminer_root $adminer_entry
+WorkingDirectory=$wrapper_dir
+ExecStart=/usr/bin/php -S 127.0.0.1:$port -t $wrapper_dir $wrapper_dir/index.php
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -96,4 +147,11 @@ sudo systemctl restart "$service_name"
 sudo systemctl is-active --quiet "$service_name"
 
 echo "Adminer is active as $service_name on 127.0.0.1:$port."
-echo "Adminer stores no database credentials; log in explicitly."
+echo "Adminer username: $adminer_username"
+if [ "$generated_password" = 1 ]; then
+    echo "Generated Adminer password: $password"
+    echo "Store it now; rerunning the installer preserves only its hash."
+else
+    echo "The existing Adminer password is unchanged."
+fi
+echo "This Adminer login protects the web interface, not SQLite itself."

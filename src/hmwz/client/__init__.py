@@ -63,9 +63,10 @@ class Client(discord.Client):
         Prepare persistence, translations, commands, and background monitoring.
         """
         if self._database.manages_schema:
-            await prepare_fresh_database(
-                self._database.async_engine, self._database.url
-            )
+            if self._database.engine == "sqlite":
+                await prepare_fresh_database(
+                    self._database.async_engine, self._database.url
+                )
             if not await self._database.is_alembic_managed():
                 raise RuntimeError(
                     "Existing databases must be migrated and stamped with Alembic."

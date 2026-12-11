@@ -28,7 +28,38 @@ def test_dashboard_installer_uses_adminer_and_isolated_database() -> None:
     assert "EnvironmentFile=$backup_environment_file" in installer
     assert "install_pgadmin" not in installer
     assert "HMWZ_DB_DASHBOARD_ROLE" not in postgresql
-    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES" not in postgresql
+    assert "ON ALL TABLES IN SCHEMA public TO $backup_role" in postgresql
+
+
+def test_postgresql_installer_applies_schema_with_migration_role() -> None:
+    installer = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "install_postgresql.bash"
+    ).read_text(encoding="utf-8")
+    orchestrator = (
+        Path(__file__).resolve().parents[1] / "scripts" / "linux" / "install.bash"
+    ).read_text(encoding="utf-8")
+
+    assert "venv/bin/python -m alembic upgrade head" in installer
+    assert 'HMWZ_DATABASE_URL="postgresql://${migrate_role}:' in installer
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES" in installer
+    assert 'HMWZ_SKIP_INITIAL_SCHEMA="$migrate_after_install"' in orchestrator
+
+
+def test_adminer_requires_web_login_for_sqlite() -> None:
+    installer = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "install_adminer.bash"
+    ).read_text(encoding="utf-8")
+
+    assert '$_POST["auth"]["driver"]' in installer
+    assert 'if (\\$driver !== "sqlite")' in installer
+    assert 'hash("sha256", (string) \\$password)' in installer
+    assert "HMWZ_ADMINER_PASSWORD_HASH" in installer
 
 
 @pytest.mark.skipif(

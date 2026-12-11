@@ -28,15 +28,20 @@ else
 fi
 
 if [ "$install_postgresql" = 1 ]; then
-    bash "$SCRIPT_DIR/install_postgresql.bash"
+    migrate_after_install=0
     if [ -t 0 ] \
         && [ -f "$SCRIPT_DIR/migrate_database.bash" ] \
         && [ -f "$PROJECT_DIR/data/data.db" ]; then
         read -r -p "Migrate existing data/data.db now? (y/N): " migrate_response
         if [[ "$migrate_response" =~ ^[Yy]$ ]]; then
-            bash "$SCRIPT_DIR/migrate_database.bash"
+            migrate_after_install=1
         fi
     elif [ "${HMWZ_MIGRATE_SQLITE:-0}" = 1 ]; then
+        migrate_after_install=1
+    fi
+    HMWZ_SKIP_INITIAL_SCHEMA="$migrate_after_install" \
+        bash "$SCRIPT_DIR/install_postgresql.bash"
+    if [ "$migrate_after_install" = 1 ]; then
         bash "$SCRIPT_DIR/migrate_database.bash"
     fi
 fi

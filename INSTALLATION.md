@@ -394,5 +394,9 @@ Optional installiert der Dashboard-Installer Adminer. Dafür wird interaktiv
 gefragt oder `HMWZ_INSTALL_ADMINER=1` gesetzt. Adminer läuft nur auf
 `127.0.0.1`; Apache veröffentlicht es unter `/adminer/`. Die Oberfläche
 unterstützt PostgreSQL und SQLite und speichert keine Datenbank-Zugangsdaten.
-Die Anmeldung erfolgt ausdrücklich mit der gewünschten Datenbankverbindung.
-Der Link im Dashboard ist nur für Django-Superuser sichtbar.
+PostgreSQL verwendet den jeweiligen DB-Benutzer direkt. Für SQLite prüft
+Adminer zusätzlich `HMWZ_ADMINER_USERNAME` und den bei der Installation erzeugten
+`HMWZ_ADMINER_PASSWORD`; im Anmeldeformular wird anschließend `SQLite 3`
+gewählt und der absolute Pfad zur Bot-Datenbank angegeben. Dieser Login schützt
+die Weboberfläche. Die SQLite-Datei selbst besitzt weiterhin keinen internen
+Passwortschutz. Der Link im Dashboard ist nur für Django-Superuser sichtbar.

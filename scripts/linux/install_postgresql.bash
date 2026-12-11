@@ -96,8 +96,14 @@ sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$db_name" <<SQL
 GRANT CONNECT ON DATABASE $db_name TO $bot_role, $backup_role;
 GRANT USAGE ON SCHEMA public TO $migrate_role, $bot_role, $backup_role;
 ALTER SCHEMA public OWNER TO $migrate_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $bot_role;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $bot_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO $backup_role;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $backup_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO $bot_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
+    GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO $bot_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
     GRANT SELECT ON TABLES TO $backup_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
@@ -136,6 +142,19 @@ hmwz_set_env_value "$backup_env" HMWZ_DB_MIGRATE_ROLE "$migrate_role"
 hmwz_set_env_value "$bot_env" HMWZ_INSTANCE "$instance"
 hmwz_set_env_value "$dashboard_env" HMWZ_INSTANCE "$instance"
 hmwz_set_env_value "$backup_env" HMWZ_INSTANCE "$instance"
+
+if [ "${HMWZ_SKIP_INITIAL_SCHEMA:-0}" != 1 ]; then
+    cd "$PROJECT_DIR"
+    PYTHONPATH="$PROJECT_DIR/src" \
+    HMWZ_DATABASE_URL="postgresql://${migrate_role}:$(hmwz_urlencode "$migrate_password")@${db_host}:${db_port}/${db_name}" \
+        venv/bin/python -m alembic upgrade head
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$db_name" <<SQL
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $bot_role;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $bot_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO $backup_role;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $backup_role;
+SQL
+fi
 
 echo
 echo "PostgreSQL is ready."

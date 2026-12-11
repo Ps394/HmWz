@@ -204,6 +204,25 @@ def test_database_url_prefers_environment(
     assert url.database == (tmp_path / "chosen.db").as_posix()
 
 
+def test_database_url_creates_parent_for_configured_sqlite_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DB_URL", raising=False)
+    monkeypatch.delenv("HMWZ_DATABASE_URL", raising=False)
+    path = tmp_path / "nested" / "data.db"
+
+    url = database_url(
+        {
+            "url": "sqlite+aiosqlite:///nested/data.db",
+            "url_env": "HMWZ_DATABASE_URL",
+        }
+    )
+
+    assert url.database == "nested/data.db"
+    assert path.parent.is_dir()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("commit_changes", [True, False])
 async def test_transaction_commits_or_rolls_back(

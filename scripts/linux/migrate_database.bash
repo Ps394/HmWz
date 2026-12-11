@@ -91,6 +91,10 @@ HMWZ_DATABASE_URL="$HMWZ_MIGRATION_DATABASE_URL" \
 hmwz_set_env_value "$bot_environment_file" HMWZ_DATABASE_BACKEND postgresql
 hmwz_set_env_value "$bot_environment_file" HMWZ_DATABASE_MANAGE_SCHEMA 0
 
+PYTHONPATH="$PROJECT_DIR/src" \
+HMWZ_DATABASE_URL="$HMWZ_MIGRATION_DATABASE_URL" \
+    venv/bin/python -m alembic stamp head
+
 sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$db_name" <<SQL
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $bot_role;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $bot_role;
