@@ -57,7 +57,7 @@ ASGI_APPLICATION = "config.asgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [BASE_DIR / "templates"],
+        "DIRS": [BASE_DIR / "templates", PROJECT_DIR / "assets"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [

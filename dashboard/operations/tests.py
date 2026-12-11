@@ -164,6 +164,8 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "Abmelden")
         self.assertContains(response, 'id="backupProgress"')
         self.assertContains(response, "/static/hmwz.png")
+        self.assertContains(response, "<style>")
+        self.assertContains(response, "--accent: #6eeeff;")
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
 
@@ -203,6 +205,8 @@ class ServiceActionTests(TestCase):
         self.assertContains(login_response, "Dashboard Anmeldung")
         self.assertContains(login_response, 'class="login-card"')
         self.assertContains(login_response, "/static/hmwz.png")
+        self.assertContains(login_response, "<style>")
+        self.assertContains(login_response, "--accent: #6eeeff;")
 
     def test_dashboard_has_no_bot_database_data_endpoint(self) -> None:
         response = self.client.get("/data/registrations/")
