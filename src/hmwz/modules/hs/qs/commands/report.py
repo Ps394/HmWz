@@ -6,7 +6,7 @@ import logging
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.errors import DatabaseError
 from discord import app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
@@ -68,7 +68,7 @@ async def report_dialog(
             return
         try:
             accounts = await module.access.game_accounts_for(player.id)
-        except sqlite_db.DatabaseError:
+        except DatabaseError:
             _logger.exception(
                 "Failed to load Qs reporting accounts for member %s.", player.id
             )

@@ -40,6 +40,7 @@ def _default_config() -> dict:
             "backend": "sqlite",
             "folder": "data",
             "filename": "data.db",
+            "url": "sqlite+aiosqlite:///data/data.db",
             "url_env": "HMWZ_DATABASE_URL",
             "manage_schema": True,
         },

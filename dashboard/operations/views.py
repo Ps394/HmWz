@@ -18,20 +18,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from core.models import (
-    DonationChannel,
-    DonationType,
-    GameAccount,
-    QsBase,
-    QsEvent,
-    QsPhase,
-    RegistrationMember,
-    RegistrationRole,
-    RegistrationSettings,
-    WzChannel,
-    WzRole,
-)
-
 from .models import BackupJob, ServiceAction
 from .service import (
     CommandResult,
@@ -42,87 +28,6 @@ from .service import (
     service_status,
     update_bot_code,
 )
-
-DATASETS = {
-    "registrations": {
-        "title": "Anmeldungen",
-        "model": RegistrationMember,
-        "fields": (
-            "guild",
-            "channel",
-            "member",
-            "member_display_name",
-            "alias",
-            "role",
-            "role_name",
-            "timestamp",
-        ),
-    },
-    "registration-settings": {
-        "title": "Anmeldekonfigurationen",
-        "model": RegistrationSettings,
-        "fields": ("guild", "channel", "title", "description", "show_lock_emojis"),
-    },
-    "registration-roles": {
-        "title": "Anmelderollen",
-        "model": RegistrationRole,
-        "fields": ("guild", "channel", "role", "permanent", "score"),
-    },
-    "game-accounts": {
-        "title": "Spielaccounts",
-        "model": GameAccount,
-        "fields": ("guild", "member", "account"),
-    },
-    "donation-channels": {
-        "title": "Spendenkanäle",
-        "model": DonationChannel,
-        "fields": (
-            "guild",
-            "channel",
-            "title",
-            "current_cycle",
-            "donations_enabled",
-        ),
-    },
-    "donation-types": {
-        "title": "Spendenarten",
-        "model": DonationType,
-        "fields": ("guild", "channel", "name", "kind", "unit"),
-    },
-    "qs-events": {
-        "title": "QS-Ereignisse",
-        "model": QsEvent,
-        "fields": ("guild", "channel", "date", "timezone", "role", "state"),
-    },
-    "qs-phases": {
-        "title": "QS-Phasen",
-        "model": QsPhase,
-        "fields": ("guild", "channel", "phase", "starts_at", "duration_hours"),
-    },
-    "qs-bases": {
-        "title": "QS-Basisberichte",
-        "model": QsBase,
-        "fields": (
-            "guild",
-            "channel",
-            "phase",
-            "member",
-            "account",
-            "display_name",
-        ),
-    },
-    "wz-channels": {
-        "title": "WZ-Kanäle",
-        "model": WzChannel,
-        "fields": ("guild", "channel"),
-    },
-    "wz-roles": {
-        "title": "WZ-Rollen",
-        "model": WzRole,
-        "fields": ("guild", "role"),
-    },
-}
-
 
 def _source_ip(request: HttpRequest) -> str | None:
     """Return the immediate client address for audit records."""
@@ -219,9 +124,9 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "operations/dashboard.html",
         {
             "bot_service_name": settings.HMWZ_BOT_SERVICE,
-            "pgadmin_url": (
-                settings.HMWZ_PGADMIN_URL
-                if settings.HMWZ_PGADMIN_ENABLED and request.user.is_superuser
+            "adminer_url": (
+                settings.HMWZ_ADMINER_URL
+                if settings.HMWZ_ADMINER_ENABLED and request.user.is_superuser
                 else ""
             ),
         },
@@ -279,39 +184,6 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
             "service": _service_summary(can_control=True),
             "can_maintain": True,
         }
-    )
-
-
-@staff_member_required(login_url=settings.LOGIN_URL)
-def data_list(request: HttpRequest, dataset: str) -> HttpResponse:
-    """Render bounded read-only records for a composite-key bot table."""
-    configuration = DATASETS.get(dataset)
-    if configuration is None:
-        return redirect("operations:dashboard")
-    model = configuration["model"]
-    fields = configuration["fields"]
-    try:
-        rendered_rows = list(model.objects.values_list(*fields)[:500])
-    except DatabaseError as error:
-        return render(
-            request,
-            "operations/data_list.html",
-            {
-                "title": configuration["title"],
-                "fields": fields,
-                "rows": [],
-                "database_error": str(error),
-            },
-        )
-    return render(
-        request,
-        "operations/data_list.html",
-        {
-            "title": configuration["title"],
-            "fields": fields,
-            "rows": rendered_rows,
-            "database_error": None,
-        },
     )
 
 

@@ -7,9 +7,12 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import discord
+from sqlalchemy.exc import SQLAlchemyError
 
-
-from hmwz import events, sqlite_db
+from hmwz import events
+from hmwz.db.errors import DatabaseError
+from hmwz.db.runtime import DatabaseBackend
+from hmwz.db.session import transaction
 from hmwz.ui.messages import send_initial_response
 from hmwz.i18n import t
 from hmwz.modules.module import Module
@@ -52,7 +55,7 @@ class DonationModule(
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.DatabaseBackend):
+        if not isinstance(self.database, DatabaseBackend):
             raise RuntimeError("Donation module requires a database.")
         self.donations = DonationRepository(self.database)
         self._snapshot_exporter = DonationSnapshotExporter(
@@ -102,6 +105,8 @@ class DonationModule(
 
     async def sync(self, startup: bool = False) -> bool:
         """Ensure the donation schema exists."""
+        if await self.donations.database.is_alembic_managed():
+            return True
         if not self.donations.database.manages_schema:
             return True
         return await self.donations.ensure_schema()
@@ -169,7 +174,11 @@ class DonationModule(
                 _logger.error("%s Donation module has no database.", self.guild.name)
                 return False
             try:
-                async with database.transaction() as connection:
+                if getattr(database, "session_factory", None) is not None:
+                    context = transaction(database.session_factory)
+                else:
+                    context = getattr(database, "transaction")()
+                async with context as connection:
                     configured = await self.donations.configure_channel(
                         connection=connection,
                         guild=self.guild,
@@ -197,7 +206,7 @@ class DonationModule(
                     )
                     if not configured_type:
                         raise RuntimeError("Failed to configure donation type.")
-            except (sqlite_db.DatabaseError, RuntimeError):
+            except (DatabaseError, SQLAlchemyError, RuntimeError):
                 _logger.exception(
                     "%s Failed to configure donation channel %s.",
                     self.guild.name,

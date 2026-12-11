@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.repository import SessionRepository
 from hmwz.ui.messages import edit_message, send_message
 from hmwz.utils.loaders import fetch_channel, fetch_message
 
@@ -40,7 +40,7 @@ class DiscordJsonSnapshotExporter:
         if channel is None:
             _logger.error(
                 "%s Snapshot destination channel %s is unavailable.",
-                sqlite_db.Base.log_prefix(self.guild),
+                SessionRepository.log_prefix(self.guild),
                 snapshot.destination_channel_id,
             )
             return False
@@ -52,7 +52,7 @@ class DiscordJsonSnapshotExporter:
         ):
             _logger.error(
                 "%s Snapshot destination channel %s does not support messages.",
-                sqlite_db.Base.log_prefix(self.guild),
+                SessionRepository.log_prefix(self.guild),
                 snapshot.destination_channel_id,
             )
             return False
@@ -74,7 +74,7 @@ class DiscordJsonSnapshotExporter:
             if message is None:
                 _logger.error(
                     "%s Failed to send snapshot %s to channel %s.",
-                    sqlite_db.Base.log_prefix(self.guild),
+                    SessionRepository.log_prefix(self.guild),
                     snapshot.filename,
                     snapshot.destination_channel_id,
                 )
@@ -86,7 +86,7 @@ class DiscordJsonSnapshotExporter:
                 if not isinstance(source_channel_id, int):
                     _logger.error(
                         "%s Startup snapshot %s has no valid source channel ID.",
-                        sqlite_db.Base.log_prefix(self.guild),
+                        SessionRepository.log_prefix(self.guild),
                         snapshot.filename,
                     )
                     return False
@@ -100,7 +100,7 @@ class DiscordJsonSnapshotExporter:
         except discord.HTTPException:
             _logger.exception(
                 "%s Failed to send snapshot %s to channel %s.",
-                sqlite_db.Base.log_prefix(self.guild),
+                SessionRepository.log_prefix(self.guild),
                 snapshot.filename,
                 snapshot.destination_channel_id,
             )

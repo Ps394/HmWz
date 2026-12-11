@@ -1,0 +1,43 @@
+"""Import all ORM models so Alembic can discover the complete metadata."""
+
+from .core import (
+    Donation,
+    DonationChannel,
+    DonationType,
+    HsQsBase,
+    HsQsEvent,
+    HsQsMember,
+    HsQsPhase,
+    HsWzChannel,
+    HsWzRole,
+    MemberGameAccount,
+    Overview,
+    RegistrationEventChannel,
+    RegistrationMember,
+    RegistrationMessage,
+    RegistrationRole,
+    RegistrationSettings,
+    RegistrationSnapshotMessage,
+    Server,
+)
+
+__all__ = [
+    "Donation",
+    "DonationChannel",
+    "DonationType",
+    "HsQsBase",
+    "HsQsEvent",
+    "HsQsMember",
+    "HsQsPhase",
+    "HsWzChannel",
+    "HsWzRole",
+    "MemberGameAccount",
+    "Overview",
+    "RegistrationEventChannel",
+    "RegistrationMember",
+    "RegistrationMessage",
+    "RegistrationRole",
+    "RegistrationSettings",
+    "RegistrationSnapshotMessage",
+    "Server",
+]

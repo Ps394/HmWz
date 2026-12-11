@@ -1,27 +1,37 @@
-"""Persistence for WZ roles, separate from registration roles."""
+"""ORM persistence for guild-wide WZ roles."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import sqlite3
+from typing import cast
 
 import discord
+from sqlalchemy import Table, delete, func, inspect, select
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import HsWzRole
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 from ..models import Role
 
 _logger = logging.getLogger(__name__)
 
 
-class RoleRepository(sqlite_db.Base):
-    """Store WZ roles per guild without accessing registration data."""
+class RoleRepository(SessionRepository):
+    """Store WZ roles per guild independently of registration data."""
 
     table_name = "HsWzRoles"
+    model_type = HsWzRole
+
+    def __init__(self, source: object) -> None:
+        super().__init__(source)
+        self._write_lock = asyncio.Lock()
 
     @property
     def table(self) -> str:
-        """Return the schema for guild-scoped WZ roles."""
+        """Return the legacy schema definition for compatibility with old tests."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
             Guild INTEGER NOT NULL,
@@ -32,51 +42,73 @@ class RoleRepository(sqlite_db.Base):
         """
 
     async def migrate_schema(self) -> bool:
-        """Remove obsolete permanence metadata while preserving role settings."""
-        if not await self.database.execute(self.table):
+        """Create the current model table and remove legacy permanence metadata."""
+        try:
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync: cast(Table, HsWzRole.__table__).create(
+                        sync, checkfirst=True
+                    )
+                )
+                columns = await connection.run_sync(
+                    lambda sync: {
+                        column["name"]
+                        for column in inspect(sync).get_columns(self.table_name)
+                    }
+                )
+                if "Permanent" in columns:
+                    await connection.exec_driver_sql(
+                        'ALTER TABLE "HsWzRoles" DROP COLUMN "Permanent"'
+                    )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("%s Failed to migrate WZ role schema.", self.log_prefix())
             return False
-        return await self.drop_columns(("Permanent",))
 
     async def get(self, *, guild: discord.Guild) -> tuple[Role, ...] | None:
         """Return the guild's configured WZ roles."""
-        rows = await self.database.fetch_all(
-            f"SELECT Role FROM {self.table_name} WHERE Guild = ? ORDER BY Role",
-            (guild.id,),
-        )
-        return (
-            tuple(
-                Role(
-                    guild_id=guild.id,
-                    role=row["Role"],
-                )
-                for row in rows
+        try:
+            async with self.session_factory() as session:
+                values = (
+                    await session.scalars(
+                        select(HsWzRole.role)
+                        .where(HsWzRole.guild == guild.id)
+                        .order_by(HsWzRole.role)
+                    )
+                ).all()
+            return (
+                tuple(Role(guild_id=guild.id, role=value) for value in values) or None
             )
-            or None
-        )
+        except SQLAlchemyError:
+            _logger.exception("%s Failed to get WZ roles.", self.log_prefix(guild))
+            return None
 
     async def add(self, *, guild: discord.Guild, role: int) -> bool:
-        """Add a role without exceeding the guild's atomic 25-role limit."""
-        if not await self.database.execute(
-            f"""
-            INSERT OR IGNORE INTO {self.table_name} (Guild, Role)
-            SELECT ?, ?
-            WHERE (SELECT COUNT(*) FROM {self.table_name} WHERE Guild = ?) < ?
-            """,
-            (guild.id, role, guild.id, Role.MAX_PER_GUILD),
-        ):
-            return False
-        row = await self.database.fetch_one(
-            f"SELECT 1 FROM {self.table_name} WHERE Guild = ? AND Role = ?",
-            (guild.id, role),
-        )
-        if row is None:
-            _logger.warning(
-                "%s Cannot add WZ role %s: guild limit reached.",
-                self.log_prefix(guild),
-                role,
-            )
-            return False
-        return True
+        """Add a role without exceeding the guild's atomic role limit."""
+        async with self._write_lock:
+            try:
+                async with transaction(self.session_factory) as session:
+                    if await session.get(HsWzRole, (guild.id, role)) is not None:
+                        return True
+                    count = await session.scalar(
+                        select(func.count())
+                        .select_from(HsWzRole)
+                        .where(HsWzRole.guild == guild.id)
+                    )
+                    if (count or 0) >= Role.MAX_PER_GUILD:
+                        _logger.warning(
+                            "%s Cannot add WZ role %s: guild limit reached.",
+                            self.log_prefix(guild),
+                            role,
+                        )
+                        return False
+                    session.add(HsWzRole(guild=guild.id, role=role))
+                return True
+            except SQLAlchemyError:
+                _logger.exception(
+                    "%s Failed to add WZ role %s.", self.log_prefix(guild), role
+                )
+                return False
 
     async def remove(
         self,
@@ -85,19 +117,19 @@ class RoleRepository(sqlite_db.Base):
         role: int | None = None,
         roles: list[int] | None = None,
     ) -> bool:
-        """Remove selected WZ roles, or all WZ roles for a leaving guild."""
+        """Remove selected WZ roles, or all roles for a leaving guild."""
         if role is not None and roles is not None:
             raise ValueError("Specify either role or roles, not both.")
         if roles == []:
             return True
         selected = [role] if role is not None else roles
-        query = f"DELETE FROM {self.table_name} WHERE Guild = ?"
-        params: tuple[int, ...] = (guild.id,)
-        if selected is not None:
-            query += f" AND Role IN ({', '.join('?' for _ in selected)})"
-            params += tuple(selected)
         try:
-            return await self.database.execute(query, params)
-        except sqlite3.Error:
+            async with transaction(self.session_factory) as session:
+                statement = delete(HsWzRole).where(HsWzRole.guild == guild.id)
+                if selected is not None:
+                    statement = statement.where(HsWzRole.role.in_(selected))
+                await session.execute(statement)
+            return True
+        except SQLAlchemyError:
             _logger.exception("%s Failed to remove WZ roles.", self.log_prefix(guild))
             return False

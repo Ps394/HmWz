@@ -467,12 +467,18 @@ async def test_startup_syncs_emojis_before_registering_commands(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for target, name in (
-        (client._database, "execute"),
         (client._database, "remove_legacy_tables"),
+        (client._database, "is_alembic_managed"),
         (client._servers, "migrate_legacy_servers"),
         (client.CommandTree, "set_translator"),
     ):
         monkeypatch.setattr(target, name, AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        "hmwz.client.prepare_fresh_database", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        client._servers, "ensure_schema", AsyncMock(return_value=True)
+    )
     sync = AsyncMock(return_value=UploadResult())
     monkeypatch.setattr(client.emoji_uploader, "sync", sync)
 

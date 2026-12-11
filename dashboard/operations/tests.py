@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import tarfile
 import tempfile
@@ -146,21 +147,26 @@ class ServiceActionTests(TestCase):
         self.assertContains(login_response, 'class="login-card"')
         self.assertContains(login_response, "/static/hmwz.png")
 
-    @override_settings(HMWZ_PGADMIN_ENABLED=True, HMWZ_PGADMIN_URL="/pgadmin/")
-    def test_superuser_dashboard_links_pgadmin(self) -> None:
+    def test_dashboard_has_no_bot_database_data_endpoint(self) -> None:
+        response = self.client.get("/data/registrations/")
+
+        self.assertEqual(response.status_code, 404)
+
+    @override_settings(HMWZ_ADMINER_ENABLED=True, HMWZ_ADMINER_URL="/adminer/")
+    def test_superuser_dashboard_links_adminer(self) -> None:
         self.user.is_superuser = True
         self.user.save(update_fields=("is_superuser",))
 
         response = self.client.get("/")
 
-        self.assertContains(response, 'href="/pgadmin/"')
-        self.assertContains(response, "pgAdmin 4")
+        self.assertContains(response, 'href="/adminer/"')
+        self.assertContains(response, "Adminer")
 
-    @override_settings(HMWZ_PGADMIN_ENABLED=True, HMWZ_PGADMIN_URL="/pgadmin/")
-    def test_pgadmin_link_is_hidden_from_regular_staff(self) -> None:
+    @override_settings(HMWZ_ADMINER_ENABLED=True, HMWZ_ADMINER_URL="/adminer/")
+    def test_adminer_link_is_hidden_from_regular_staff(self) -> None:
         response = self.client.get("/")
 
-        self.assertNotContains(response, 'href="/pgadmin/"')
+        self.assertNotContains(response, 'href="/adminer/"')
 
     @patch(
         "operations.views.BackupJob.objects.filter",
@@ -322,6 +328,54 @@ class BackupTests(TestCase):
             with closing(sqlite3.connect(export_path)) as database:
                 values = database.execute("SELECT value FROM example").fetchall()
             self.assertEqual(values, [("content",)])
+
+    @patch("operations.backups.subprocess.run")
+    def test_postgres_backup_uses_bot_url_not_django_database(
+        self, run_mock
+    ) -> None:
+        run_mock.return_value = type(
+            "Result",
+            (),
+            {"returncode": 0, "stderr": "", "stdout": ""},
+        )()
+        destination = Path(tempfile.gettempdir()) / "hmwz-test-postgres.dump"
+
+        from .backups import _create_postgres_dump
+
+        with override_settings(
+            HMWZ_BOT_DATABASE_URL=(
+                "postgresql+psycopg://backup:test@db.example:5433/hmwz"
+            )
+        ):
+            details = _create_postgres_dump(destination)
+
+        self.assertEqual(details["engine"], "postgresql")
+        command = run_mock.call_args.args[0]
+        self.assertIn("--host", command)
+        self.assertIn("db.example", command)
+        self.assertIn("--username", command)
+        self.assertIn("backup", command)
+        self.assertEqual(run_mock.call_args.kwargs["env"]["PGPASSWORD"], "test")
+
+    def test_dashboard_database_ignores_bot_database_url(self) -> None:
+        from config.settings import database_settings
+
+        with patch.dict(
+            os.environ,
+            {
+                "HMWZ_DATABASE_URL": (
+                    "postgresql+psycopg://bot:secret@db.example/hmwz"
+                ),
+                "HMWZ_DASHBOARD_DATABASE": "/tmp/hmwz-dashboard.sqlite3",
+            },
+            clear=True,
+        ):
+            database = database_settings()
+
+        self.assertEqual(database["ENGINE"], "django.db.backends.sqlite3")
+        self.assertEqual(
+            database["NAME"], Path("/tmp/hmwz-dashboard.sqlite3").resolve()
+        )
 
     def test_worker_marks_job_completed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -32,7 +32,7 @@ from hmwz.modules.module import Module
 from hmwz.modules.protocols import MessageModuleProtocol
 from hmwz.modules.registry import REGISTRY
 from hmwz.modules.snapshots import Snapshot
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.fixture

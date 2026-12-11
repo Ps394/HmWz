@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.errors import DatabaseError
 from discord.ext import tasks
 
 from hmwz.utils.interactions import log_guild
@@ -56,7 +56,7 @@ class QsNotifications:
         try:
             await self.tick(now, previous)
         except (
-            sqlite_db.DatabaseError,
+            DatabaseError,
             RuntimeError,
             discord.HTTPException,
             discord.RateLimited,

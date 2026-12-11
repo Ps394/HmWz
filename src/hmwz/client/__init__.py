@@ -8,8 +8,10 @@ from asyncio.log import logger
 
 import discord
 
-from hmwz import events, exceptions, modules, sqlite_db
+from hmwz import events, exceptions, modules
 from hmwz.configuration import config
+from hmwz.db.migrations import prepare_fresh_database
+from hmwz.db.runtime import create_runtime_database
 from hmwz.emojis import EmojiUploader
 from hmwz.i18n import CommandTranslator, t
 from hmwz.ui.messages import send_followup, send_initial_response
@@ -25,7 +27,6 @@ __all__ = [
     "events",
     "exceptions",
     "repositories",
-    "sqlite_db",
 ]
 
 
@@ -46,7 +47,7 @@ class Client(discord.Client):
         database_settings = config.get("database", {})
         if not isinstance(database_settings, dict):
             raise ValueError("Configuration key 'database' must be an object.")
-        self._database = sqlite_db.create_database(database_settings)
+        self._database = create_runtime_database(database_settings)
         self._servers: repositories.ServerRepository = repositories.ServerRepository(
             self._database
         )
@@ -62,8 +63,13 @@ class Client(discord.Client):
         Prepare persistence, translations, commands, and background monitoring.
         """
         if self._database.manages_schema:
-            if not await self._database.execute(self._servers.table):
-                raise RuntimeError("Failed to create the server database table.")
+            await prepare_fresh_database(
+                self._database.async_engine, self._database.url
+            )
+            if not await self._database.is_alembic_managed():
+                raise RuntimeError(
+                    "Existing databases must be migrated and stamped with Alembic."
+                )
             if not await self._servers.ensure_schema():
                 raise RuntimeError("Failed to migrate the server database schema.")
             if not await self._database.remove_legacy_tables():

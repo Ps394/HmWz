@@ -9,7 +9,7 @@ import pytest
 
 from hmwz.client.commands.set_timezone import SetTimezone, timezone_autocomplete
 from hmwz.client.repositories.server import ServerRepository
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 from hmwz.utils.timezones import DEFAULT_GUILD_TIMEZONE, validate_iana_timezone
 
 

@@ -1,45 +1,38 @@
-"""Persistence for Discord guild names."""
+"""ORM persistence for Discord guild metadata and timezones."""
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import cast
 
 import discord
+from sqlalchemy import MetaData, Table, delete, inspect, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import Server
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 from hmwz.utils.timezones import DEFAULT_GUILD_TIMEZONE, validate_iana_timezone
 
+_logger = logging.getLogger(__name__)
 
-class ServerRepository(sqlite_db.Base):
-    """
-    Store Discord guilds in the database.
 
-    The repository supports adding, updating, and removing guild records.
-    """
+class ServerRepository(SessionRepository):
+    """Store Discord guild names and configured IANA timezones."""
 
     table_name = "Servers"
-
-    def __init__(self, database: sqlite_db.DatabaseBackend):
-        super().__init__(database)
-        self.logger = logging.getLogger(__name__)
+    model_type = Server
 
     @dataclass(frozen=True)
     class TableCols:
-        """Column names used by the server table."""
-
         Guild: str = "Guild"
         Name: str = "Name"
         TimeZone: str = "TimeZone"
 
     @property
     def table(self) -> str:
-        """
-        Return the SQL statement that creates the server table.
-
-        Returns:
-            The table creation statement.
-        """
+        """Return the legacy schema definition for compatibility."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
             {self.TableCols.Guild} INTEGER PRIMARY KEY,
@@ -50,44 +43,57 @@ class ServerRepository(sqlite_db.Base):
         """
 
     async def ensure_schema(self) -> bool:
-        """Add the guild timezone column to databases created by older versions."""
-        return await self.ensure_columns(
-            (
-                (
-                    self.TableCols.TimeZone,
-                    f"TEXT NOT NULL DEFAULT '{DEFAULT_GUILD_TIMEZONE}'",
-                ),
-            )
-        )
+        """Create the table and add the timezone column to legacy schemas."""
+        try:
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync: cast(Table, Server.__table__).create(
+                        sync, checkfirst=True
+                    )
+                )
+                columns = await connection.run_sync(
+                    lambda sync: {
+                        column["name"]
+                        for column in inspect(sync).get_columns(self.table_name)
+                    }
+                )
+                if self.TableCols.TimeZone not in columns:
+                    await connection.exec_driver_sql(
+                        'ALTER TABLE "Servers" ADD COLUMN "TimeZone" '
+                        f"TEXT NOT NULL DEFAULT '{DEFAULT_GUILD_TIMEZONE}'"
+                    )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to ensure the server schema.")
+            return False
 
     async def get_timezone(self, guild_id: int) -> str:
-        """Return a guild's configured timezone or the shared default."""
-        row = await self.database.fetch_one(
-            f"SELECT {self.TableCols.TimeZone} FROM {self.table_name} "
-            f"WHERE {self.TableCols.Guild} = ?",
-            (guild_id,),
-        )
-        return (
-            row[self.TableCols.TimeZone] if row is not None else DEFAULT_GUILD_TIMEZONE
-        )
+        """Return a guild's timezone or the shared default."""
+        try:
+            async with self.session_factory() as session:
+                server = await session.get(Server, guild_id)
+            return server.timezone if server is not None else DEFAULT_GUILD_TIMEZONE
+        except SQLAlchemyError:
+            _logger.exception("Failed to read timezone for guild %s.", guild_id)
+            return DEFAULT_GUILD_TIMEZONE
 
     async def set_timezone(self, guild: discord.Guild, timezone_name: str) -> bool:
         """Persist a validated IANA timezone for a guild."""
         timezone_name = validate_iana_timezone(timezone_name)
         try:
-            return await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name}
-                    ({self.TableCols.Guild}, {self.TableCols.Name}, {self.TableCols.TimeZone})
-                VALUES (?, ?, ?)
-                ON CONFLICT({self.TableCols.Guild}) DO UPDATE SET
-                    {self.TableCols.Name} = excluded.{self.TableCols.Name},
-                    {self.TableCols.TimeZone} = excluded.{self.TableCols.TimeZone}
-                """,
-                (guild.id, guild.name, timezone_name),
-            )
-        except Exception:
-            self.logger.exception(
+            async with transaction(self.session_factory) as session:
+                server = await session.get(Server, guild.id)
+                if server is None:
+                    server = Server(
+                        guild=guild.id, name=guild.name, timezone=timezone_name
+                    )
+                    session.add(server)
+                else:
+                    server.name = guild.name
+                    server.timezone = timezone_name
+            return True
+        except SQLAlchemyError:
+            _logger.exception(
                 "%s Failed to save guild timezone %s.",
                 self.log_prefix(guild),
                 timezone_name,
@@ -95,74 +101,59 @@ class ServerRepository(sqlite_db.Base):
             return False
 
     async def add(self, *, guild: discord.Guild) -> bool:
-        """
-        Insert a guild or update its stored name.
-
-        Args:
-            guild: The guild to insert or update.
-
-        Returns:
-            Whether the database operation succeeded.
-        """
+        """Insert a guild or update its stored name."""
         try:
-            query = f"""
-                INSERT INTO {self.table_name} ({self.TableCols.Guild}, {self.TableCols.Name}) 
-                VALUES (?, ?) 
-                ON CONFLICT({self.TableCols.Guild}) DO UPDATE SET {self.TableCols.Name} = excluded.{self.TableCols.Name}
-            """
-            if not await self.database.execute(query, (guild.id, guild.name)):
-                return False
-            self.logger.debug(f"{self.log_prefix(guild)} Added/Updated server.")
+            async with transaction(self.session_factory) as session:
+                server = await session.get(Server, guild.id)
+                if server is None:
+                    session.add(Server(guild=guild.id, name=guild.name))
+                else:
+                    server.name = guild.name
+            _logger.debug("%s Added/updated server.", self.log_prefix(guild))
             return True
-        except Exception as e:
-            self.logger.exception(
-                f"{self.log_prefix(guild)} Failed to add/update server: {e}"
-            )
+        except SQLAlchemyError:
+            _logger.exception("%s Failed to add/update server.", self.log_prefix(guild))
             return False
 
     async def migrate_legacy_servers(self) -> bool:
-        """Copy rows from the legacy singular ``Server`` table, if it exists.
-
-        Returns:
-            Whether the migration completed successfully.
-        """
+        """Copy and remove rows from the legacy singular ``Server`` table."""
         try:
-            legacy_table = await self.database.fetch_one(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                ("Server",),
-            )
-            if legacy_table is None:
-                return True
-
-            copied = await self.database.execute(
-                f"""
-                INSERT OR IGNORE INTO {self.table_name} ({self.TableCols.Guild}, {self.TableCols.Name})
-                SELECT {self.TableCols.Guild}, {self.TableCols.Name}
-                FROM Server
-                """
-            )
-            if not copied:
-                return False
-            return await self.database.execute("DROP TABLE Server")
-        except Exception as e:
-            self.logger.exception(f"Failed to migrate legacy server rows: {e}")
+            async with self.engine.begin() as connection:
+                names = await connection.run_sync(
+                    lambda sync: inspect(sync).get_table_names()
+                )
+                if "Server" not in names:
+                    return True
+                legacy = await connection.run_sync(
+                    lambda sync: Table("Server", MetaData(), autoload_with=sync)
+                )
+                values = (
+                    await connection.execute(select(legacy.c.Guild, legacy.c.Name))
+                ).all()
+                for guild_id, name in values:
+                    existing = (
+                        await connection.execute(
+                            select(Server.__table__).where(Server.guild == guild_id)
+                        )
+                    ).first()
+                    if existing is None:
+                        await connection.execute(
+                            cast(Table, Server.__table__)
+                            .insert()
+                            .values(Guild=guild_id, Name=name)
+                        )
+                await connection.exec_driver_sql('DROP TABLE "Server"')
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to migrate legacy server rows.")
             return False
 
     async def remove(self, *, guild: discord.Guild) -> bool:
-        """
-        Remove a guild from the database.
-
-        Args:
-            guild: The guild to remove.
-
-        Returns:
-            Whether the database operation succeeded.
-        """
+        """Remove a guild and let configured foreign keys cascade."""
         try:
-            query = f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            return await self.database.execute(query, (guild.id,))
-        except Exception as e:
-            self.logger.exception(
-                f"{self.log_prefix(guild)} Failed to remove server: {e}"
-            )
+            async with transaction(self.session_factory) as session:
+                await session.execute(delete(Server).where(Server.guild == guild.id))
+            return True
+        except (IntegrityError, SQLAlchemyError):
+            _logger.exception("%s Failed to remove server.", self.log_prefix(guild))
             return False

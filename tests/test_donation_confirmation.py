@@ -22,7 +22,7 @@ from hmwz.modules.donation.type.credit.views import (
 )
 from hmwz.modules.donation.type.rush.pricing import validate_rush_target
 from hmwz.modules.donation.type.rush.views import DonationRushConfirmationView
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.fixture
@@ -220,7 +220,9 @@ def test_credit_overviews_do_not_show_times(
         module.guild, credit_type, (), DonationSummary(2, 0)
     )
     assert history.title == "2 Spenden"
-    assert all(embed.timestamp is None for embed in (overview, ranking, history))
+    assert overview.timestamp is not None
+    assert ranking.timestamp is None
+    assert history.timestamp is None
 
 
 @pytest.mark.parametrize("hours", [1, 24, 191, 192, 192.5, 216])

@@ -1,33 +1,37 @@
-"""Persistence for the guild-wide registration snapshot destination."""
+"""ORM persistence for the registration snapshot destination."""
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import cast
 
 import discord
+from sqlalchemy import MetaData, Table, delete, inspect, select
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationEventChannel
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class RegistrationSnapshotChannelRepository(sqlite_db.Base):
-    """Stores the guild-wide destination for registration event snapshots."""
+class RegistrationSnapshotChannelRepository(SessionRepository):
+    """Store each guild's registration snapshot destination channel."""
 
     table_name = "Registration_Snapshot_Channel"
     legacy_table_name = "Registration_Event_Channel"
+    model_type = RegistrationEventChannel
 
     @dataclass(frozen=True)
     class TableCols:
-        """Column names used by the snapshot destination table."""
-
         Guild: str = "Guild"
         Channel: str = "Channel"
 
     @property
     def table(self) -> str:
-        """Return the SQL statement that creates the destination table."""
+        """Return the legacy schema definition for compatibility."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
             {self.TableCols.Guild} INTEGER PRIMARY KEY,
@@ -36,29 +40,46 @@ class RegistrationSnapshotChannelRepository(sqlite_db.Base):
         """
 
     async def migrate_schema(self) -> bool:
-        """Rename the former snapshot destination table without losing records."""
+        """Absorb the former snapshot destination table."""
         try:
-            if not await self.database.execute(self.table):
-                return False
-            legacy_table = await self.database.fetch_one(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                (self.legacy_table_name,),
-            )
-            if legacy_table is None:
-                return True
-
-            async with self.database.connect() as connection:
-                await connection.execute("BEGIN IMMEDIATE")
-                await connection.execute(
-                    f"""
-                    INSERT OR IGNORE INTO {self.table_name} (Guild, Channel)
-                    SELECT Guild, Channel FROM {self.legacy_table_name}
-                    """
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync: cast(Table, RegistrationEventChannel.__table__).create(
+                        sync, checkfirst=True
+                    )
                 )
-                await connection.execute(f"DROP TABLE {self.legacy_table_name}")
-                await connection.commit()
+                names = await connection.run_sync(
+                    lambda sync: inspect(sync).get_table_names()
+                )
+                if self.legacy_table_name not in names:
+                    return True
+                legacy = await connection.run_sync(
+                    lambda sync: Table(
+                        self.legacy_table_name,
+                        MetaData(),
+                        autoload_with=sync,
+                    )
+                )
+                rows = (
+                    await connection.execute(select(legacy.c.Guild, legacy.c.Channel))
+                ).all()
+                existing = set(
+                    (await connection.execute(select(RegistrationEventChannel.guild)))
+                    .scalars()
+                    .all()
+                )
+                for guild_id, channel_id in rows:
+                    if guild_id not in existing:
+                        await connection.execute(
+                            cast(Table, RegistrationEventChannel.__table__)
+                            .insert()
+                            .values(Guild=guild_id, Channel=channel_id)
+                        )
+                await connection.exec_driver_sql(
+                    f'DROP TABLE "{self.legacy_table_name}"'
+                )
             return True
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to migrate the registration snapshot channel table.",
                 self.log_prefix(),
@@ -66,15 +87,12 @@ class RegistrationSnapshotChannelRepository(sqlite_db.Base):
             return False
 
     async def get(self, *, guild: discord.Guild) -> int | None:
-        """Return the configured snapshot destination channel ID, if any."""
+        """Return the configured destination channel identifier."""
         try:
-            row = await self.database.fetch_one(
-                f"SELECT {self.TableCols.Channel} FROM {self.table_name} "
-                f"WHERE {self.TableCols.Guild} = ?",
-                (guild.id,),
-            )
-            return row[self.TableCols.Channel] if row is not None else None
-        except Exception:
+            async with self.session_factory() as session:
+                row = await session.get(RegistrationEventChannel, guild.id)
+            return row.channel if row is not None else None
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to get the registration event channel.",
                 self.log_prefix(guild),
@@ -82,35 +100,38 @@ class RegistrationSnapshotChannelRepository(sqlite_db.Base):
             return None
 
     async def set(self, *, guild: discord.Guild, channel_id: int) -> bool:
-        """Set or replace the guild's snapshot destination channel."""
+        """Set or replace the guild's destination channel."""
         try:
-            return await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name} ({self.TableCols.Guild}, {self.TableCols.Channel})
-                VALUES (?, ?)
-                ON CONFLICT ({self.TableCols.Guild})
-                DO UPDATE SET {self.TableCols.Channel} = excluded.{self.TableCols.Channel}
-                """,
-                (guild.id, channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                row = await session.get(RegistrationEventChannel, guild.id)
+                if row is None:
+                    session.add(
+                        RegistrationEventChannel(guild=guild.id, channel=channel_id)
+                    )
+                else:
+                    row.channel = channel_id
+            return True
+        except SQLAlchemyError:
             _logger.exception(
-                "%s Failed to set the registration event channel %s.",
+                "%s Failed to set registration event channel %s.",
                 self.log_prefix(guild),
                 channel_id,
             )
             return False
 
     async def remove(self, *, guild: discord.Guild) -> bool:
-        """Remove the guild's configured snapshot destination."""
+        """Remove the guild's destination channel."""
         try:
-            return await self.database.execute(
-                f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?",
-                (guild.id,),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(RegistrationEventChannel).where(
+                        RegistrationEventChannel.guild == guild.id
+                    )
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
-                "%s Failed to remove the registration event channel.",
+                "%s Failed to remove registration event channel.",
                 self.log_prefix(guild),
             )
             return False
@@ -118,14 +139,15 @@ class RegistrationSnapshotChannelRepository(sqlite_db.Base):
     async def remove_channel(self, *, guild: discord.Guild, channel_id: int) -> bool:
         """Remove the destination only when it matches the supplied channel."""
         try:
-            return await self.database.execute(
-                f"""
-                DELETE FROM {self.table_name}
-                WHERE {self.TableCols.Guild} = ? AND {self.TableCols.Channel} = ?
-                """,
-                (guild.id, channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(RegistrationEventChannel).where(
+                        RegistrationEventChannel.guild == guild.id,
+                        RegistrationEventChannel.channel == channel_id,
+                    )
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove registration event channel %s.",
                 self.log_prefix(guild),

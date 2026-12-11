@@ -1,0 +1,2 @@
+HmWz database migrations. Run `alembic revision --autogenerate -m "description"`
+for schema changes and `alembic upgrade head` to apply them.

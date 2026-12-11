@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import typing
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import discord
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationMember
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class MemberRegistrationRepository(sqlite_db.Base):
+class MemberRegistrationRepository(SessionRepository):
     """Store member registrations scoped to a guild and channel."""
 
     table_name = "Registration_Members"
+    model_type = RegistrationMember
     legacy_table_name: str | None = "Registrations_Member"
     settings_table_name = "Registration_Settings"
-
-    def __init__(self, database: sqlite_db.DatabaseBackend):
-        super().__init__(database)
 
     @dataclass(frozen=True)
     class TableCols:
@@ -321,23 +322,22 @@ class MemberRegistrationRepository(sqlite_db.Base):
             if role is not None and roles:
                 raise ValueError("Cannot provide both role and roles filters.")
 
-            query = f"SELECT COUNT(*) FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: list[typing.Any] = [guild.id]
+            statement = (
+                select(func.count())
+                .select_from(RegistrationMember)
+                .where(RegistrationMember.guild == guild.id)
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationMember.channel == channel_id)
 
             if role is not None:
-                query += f" AND {self.TableCols.Role} = ?"
-                params.append(role)
+                statement = statement.where(RegistrationMember.role == role)
             elif roles:
-                placeholders = ",".join("?" for _ in roles)
-                query += f" AND {self.TableCols.Role} IN ({placeholders})"
-                params.extend(roles)
+                statement = statement.where(RegistrationMember.role.in_(roles))
 
-            row = await self.database.fetch_one(query, tuple(params))
-            return row[0] if row else 0
-        except Exception as e:
+            async with self.session_factory() as session:
+                return (await session.scalar(statement)) or 0
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to count WZ registrations: {e}"
             )
@@ -376,51 +376,40 @@ class MemberRegistrationRepository(sqlite_db.Base):
             if role is not None and roles:
                 raise ValueError("Cannot provide both role and roles filters.")
 
-            query = f"SELECT * FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: list[typing.Any] = [guild.id]
+            statement = select(RegistrationMember).where(
+                RegistrationMember.guild == guild.id
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationMember.channel == channel_id)
 
             if member is not None:
-                query += f" AND {self.TableCols.Member} = ?"
-                params.append(member)
+                statement = statement.where(RegistrationMember.member == member)
                 if account is not None:
-                    query += f" AND {self.TableCols.Account} = ?"
-                    params.append(account)
+                    statement = statement.where(RegistrationMember.account == account)
             elif roles:
-                placeholders = ",".join("?" for _ in roles)
-                query += f" AND {self.TableCols.Role} IN ({placeholders})"
-                params.extend(roles)
+                statement = statement.where(RegistrationMember.role.in_(roles))
             elif role is not None:
-                query += f" AND {self.TableCols.Role} = ?"
-                params.append(role)
+                statement = statement.where(RegistrationMember.role == role)
 
-            records = await self.database.fetch_all(query, tuple(params))
+            async with self.session_factory() as session:
+                records = (await session.scalars(statement)).all()
             if not records:
                 return None
-
-            async def resolve_record(
-                rec: typing.Any,
-            ) -> MemberRegistrationRepository._Data:
-                """Convert a database row to a registration record."""
-                return self._Data(
+            return tuple(
+                self._Data(
                     guild_id=guild.id,
-                    channel_id=rec[self.TableCols.Channel],
-                    member=rec[self.TableCols.Member],
-                    account=rec[self.TableCols.Account],
-                    role=rec[self.TableCols.Role],
-                    timestamp=rec[self.TableCols.Timestamp],
-                    member_username=rec[self.TableCols.MemberUsername],
-                    member_display_name=rec[self.TableCols.MemberDisplayName],
-                    role_name=rec[self.TableCols.RoleName],
+                    channel_id=record.channel,
+                    member=record.member,
+                    account=record.account,
+                    role=record.role,
+                    timestamp=record.timestamp or "",
+                    member_username=record.member_username,
+                    member_display_name=record.member_display_name,
+                    role_name=record.role_name,
                 )
-
-            out: list[MemberRegistrationRepository._Data] = await asyncio.gather(
-                *(resolve_record(rec) for rec in records)
+                for record in records
             )
-            return tuple(out) if out else None
-        except Exception as e:
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to get WZ registrations: {e}"
             )
@@ -458,42 +447,35 @@ class MemberRegistrationRepository(sqlite_db.Base):
             member_names = await self.member_names(guild, member)
             if member_names is not None:
                 member_name = f"{member_names[0]} / {member_names[1]} ({member})"
-            executed = await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name}
-                ({self.TableCols.Guild}, {self.TableCols.Channel}, {self.TableCols.Member},
-                 {self.TableCols.Account}, {self.TableCols.Role},
-                 {self.TableCols.Timestamp}, {self.TableCols.MemberUsername},
-                 {self.TableCols.MemberDisplayName}, {self.TableCols.RoleName})
-                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
-                ON CONFLICT (
-                    {self.TableCols.Guild}, {self.TableCols.Channel},
-                    {self.TableCols.Member}, {self.TableCols.Account}
-                ) DO UPDATE SET
-                    {self.TableCols.Role} = excluded.{self.TableCols.Role},
-                    {self.TableCols.Timestamp} = CURRENT_TIMESTAMP,
-                    {self.TableCols.MemberUsername} = excluded.{self.TableCols.MemberUsername},
-                    {self.TableCols.MemberDisplayName} = excluded.{self.TableCols.MemberDisplayName},
-                    {self.TableCols.RoleName} = excluded.{self.TableCols.RoleName}
-                """,
-                (
-                    guild.id,
-                    channel_id,
-                    member,
-                    account,
-                    role,
-                    member_username,
-                    member_display_name,
-                    role_name,
-                ),
-            )
-            if not executed:
-                return False
+            key = (guild.id, channel_id, member, account)
+            timestamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+            async with transaction(self.session_factory) as session:
+                record = await session.get(RegistrationMember, key)
+                if record is None:
+                    session.add(
+                        RegistrationMember(
+                            guild=guild.id,
+                            channel=channel_id,
+                            member=member,
+                            account=account,
+                            role=role,
+                            timestamp=timestamp,
+                            member_username=member_username,
+                            member_display_name=member_display_name,
+                            role_name=role_name,
+                        )
+                    )
+                else:
+                    record.role = role
+                    record.timestamp = timestamp
+                    record.member_username = member_username
+                    record.member_display_name = member_display_name
+                    record.role_name = role_name
             _logger.info(
                 f"{self.log_prefix(guild)} Added WZ registration for member {member_name}."
             )
             return True
-        except Exception as e:
+        except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to add WZ registration for "
                 f"member {member_name}: {e}"
@@ -534,38 +516,33 @@ class MemberRegistrationRepository(sqlite_db.Base):
             if role is not None and roles:
                 raise ValueError("Cannot provide both role and roles filters.")
 
-            query = f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: list[typing.Any] = [guild.id]
+            statement = delete(RegistrationMember).where(
+                RegistrationMember.guild == guild.id
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationMember.channel == channel_id)
 
             if member is not None:
-                query += f" AND {self.TableCols.Member} = ?"
-                params.append(member)
+                statement = statement.where(RegistrationMember.member == member)
                 if account is not None:
-                    query += f" AND {self.TableCols.Account} = ?"
-                    params.append(account)
+                    statement = statement.where(RegistrationMember.account == account)
                 target = f"member {await self.member_log_name(guild, member)}"
             elif role is not None:
-                query += f" AND {self.TableCols.Role} = ?"
-                params.append(role)
+                statement = statement.where(RegistrationMember.role == role)
                 target = f"role {await self.role_log_name(guild, role)}"
             elif roles:
-                placeholders = ",".join("?" for _ in roles)
-                query += f" AND {self.TableCols.Role} IN ({placeholders})"
-                params.extend(roles)
+                statement = statement.where(RegistrationMember.role.in_(roles))
                 target = "roles " + str(
                     [await self.role_log_name(guild, role_id) for role_id in roles]
                 )
             else:
                 target = "all registrations"
 
-            executed = await self.database.execute(query, tuple(params))
-            if executed:
-                _logger.debug(f"{self.log_prefix(guild)} Removed WZ {target}.")
-            return executed
-        except Exception as e:
+            async with transaction(self.session_factory) as session:
+                await session.execute(statement)
+            _logger.debug(f"{self.log_prefix(guild)} Removed WZ {target}.")
+            return True
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to remove WZ {target}: {e}"
             )
@@ -581,17 +558,19 @@ class MemberRegistrationRepository(sqlite_db.Base):
     ) -> bool:
         """Remove registrations for one member and one role across their accounts."""
         try:
-            return await self.database.execute(
-                f"""
-                DELETE FROM {self.table_name}
-                WHERE {self.TableCols.Guild} = ?
-                  AND {self.TableCols.Member} = ?
-                  AND {self.TableCols.Role} = ?
-                  AND (? IS NULL OR {self.TableCols.Channel} = ?)
-                """,
-                (guild.id, member, role, channel_id, channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                statement = delete(RegistrationMember).where(
+                    RegistrationMember.guild == guild.id,
+                    RegistrationMember.member == member,
+                    RegistrationMember.role == role,
+                )
+                if channel_id is not None:
+                    statement = statement.where(
+                        RegistrationMember.channel == channel_id
+                    )
+                await session.execute(statement)
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove role %s registrations for member %s.",
                 self.log_prefix(guild),

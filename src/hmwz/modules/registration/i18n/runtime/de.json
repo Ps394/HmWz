@@ -1,7 +1,7 @@
 {
   "registration.overview.default_description": "Bitte registriere dich für die Teilnahme.",
   "registration.overview.default_title": "Anmeldung",
-  "registration.overview.list.title": "{page}. Anmeldungen: {total} ({perma_emoji}: {permanent_count} | {normal_emoji}: {non_permanent_count})",
+  "registration.overview.list.title": "{page}. Anmeldungen: {total} ( {perma_emoji}: {permanent_count} | {normal_emoji}: {non_permanent_count} )",
   "registration.overview.list.title_without_permanence": "{page}. Anmeldungen: {total}",
   "registration.overview.registration.error_registration": "❌ Fehler bei der Verarbeitung der Anmeldung.",
   "registration.overview.registration.new_registration": "➕ Anmeldung mit **{role_name}** erfolgreich.",

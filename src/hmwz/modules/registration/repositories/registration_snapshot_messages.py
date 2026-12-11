@@ -1,4 +1,4 @@
-"""Legacy persistence for startup snapshot message IDs."""
+"""ORM persistence for registration snapshot message identifiers."""
 
 from __future__ import annotations
 
@@ -6,19 +6,21 @@ import logging
 from dataclasses import dataclass
 
 import discord
+from sqlalchemy import delete
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationSnapshotMessage
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class RegistrationSnapshotMessageRepository(sqlite_db.Base):
-    """Deprecated storage for startup snapshot message IDs.
-
-    Retained temporarily so existing snapshot exports can update their messages.
-    """
+class RegistrationSnapshotMessageRepository(SessionRepository):
+    """Store snapshot message IDs by source and destination channel."""
 
     table_name = "Registration_Snapshot_Messages"
+    model_type = RegistrationSnapshotMessage
 
     @dataclass(frozen=True)
     class _Data:
@@ -26,9 +28,9 @@ class RegistrationSnapshotMessageRepository(sqlite_db.Base):
 
     @property
     def table(self) -> str:
-        """Return the SQL statement that creates the snapshot message table."""
-        return f"""
-        CREATE TABLE IF NOT EXISTS {self.table_name} (
+        """Return the legacy schema definition for compatibility."""
+        return """
+        CREATE TABLE IF NOT EXISTS Registration_Snapshot_Messages (
             Guild INTEGER NOT NULL,
             SourceChannel INTEGER NOT NULL,
             DestinationChannel INTEGER NOT NULL,
@@ -44,20 +46,17 @@ class RegistrationSnapshotMessageRepository(sqlite_db.Base):
         source_channel_id: int,
         destination_channel_id: int,
     ) -> _Data | None:
-        """Retrieve the stored message ID for one source and destination pair."""
+        """Return one stored snapshot message identifier."""
         try:
-            row = await self.database.fetch_one(
-                f"""
-                SELECT Message
-                FROM {self.table_name}
-                WHERE Guild = ? AND SourceChannel = ? AND DestinationChannel = ?
-                """,
-                (guild.id, source_channel_id, destination_channel_id),
-            )
-            return self._Data(row["Message"]) if row is not None else None
-        except Exception:
+            async with self.session_factory() as session:
+                row = await session.get(
+                    RegistrationSnapshotMessage,
+                    (guild.id, source_channel_id, destination_channel_id),
+                )
+            return self._Data(row.message) if row is not None else None
+        except SQLAlchemyError:
             _logger.exception(
-                "%s Failed to get the startup snapshot message for channel %s.",
+                "%s Failed to get snapshot message for channel %s.",
                 self.log_prefix(guild),
                 source_channel_id,
             )
@@ -71,21 +70,26 @@ class RegistrationSnapshotMessageRepository(sqlite_db.Base):
         destination_channel_id: int,
         message_id: int,
     ) -> bool:
-        """Store or update the message ID for one snapshot channel pair."""
+        """Insert or update one snapshot message identifier."""
+        key = (guild.id, source_channel_id, destination_channel_id)
         try:
-            return await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name}
-                    (Guild, SourceChannel, DestinationChannel, Message)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT (Guild, SourceChannel, DestinationChannel)
-                DO UPDATE SET Message = excluded.Message
-                """,
-                (guild.id, source_channel_id, destination_channel_id, message_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                row = await session.get(RegistrationSnapshotMessage, key)
+                if row is None:
+                    session.add(
+                        RegistrationSnapshotMessage(
+                            guild=guild.id,
+                            source_channel=source_channel_id,
+                            destination_channel=destination_channel_id,
+                            message=message_id,
+                        )
+                    )
+                else:
+                    row.message = message_id
+            return True
+        except SQLAlchemyError:
             _logger.exception(
-                "%s Failed to store the startup snapshot message for channel %s.",
+                "%s Failed to store snapshot message for channel %s.",
                 self.log_prefix(guild),
                 source_channel_id,
             )
@@ -98,19 +102,39 @@ class RegistrationSnapshotMessageRepository(sqlite_db.Base):
         source_channel_id: int,
         destination_channel_id: int,
     ) -> bool:
-        """Remove the stored message ID for one snapshot channel pair."""
+        """Remove one snapshot message identifier."""
         try:
-            return await self.database.execute(
-                f"""
-                DELETE FROM {self.table_name}
-                WHERE Guild = ? AND SourceChannel = ? AND DestinationChannel = ?
-                """,
-                (guild.id, source_channel_id, destination_channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(RegistrationSnapshotMessage).where(
+                        RegistrationSnapshotMessage.guild == guild.id,
+                        RegistrationSnapshotMessage.source_channel == source_channel_id,
+                        RegistrationSnapshotMessage.destination_channel
+                        == destination_channel_id,
+                    )
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
-                "%s Failed to remove the startup snapshot message for channel %s.",
+                "%s Failed to remove snapshot message for channel %s.",
                 self.log_prefix(guild),
                 source_channel_id,
+            )
+            return False
+
+    async def remove_guild(self, *, guild: discord.Guild) -> bool:
+        """Remove all snapshot message identifiers for a guild."""
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(RegistrationSnapshotMessage).where(
+                        RegistrationSnapshotMessage.guild == guild.id
+                    )
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to remove snapshot messages.",
+                self.log_prefix(guild),
             )
             return False

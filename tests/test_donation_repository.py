@@ -27,7 +27,7 @@ from hmwz.modules.donation.type.credit.validation import (
     parse_amount,
     parse_choices,
 )
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.mark.asyncio

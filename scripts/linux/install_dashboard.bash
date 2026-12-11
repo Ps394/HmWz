@@ -16,18 +16,21 @@ fi
 instance="$(hmwz_instance_name)"
 env_dir="$(hmwz_instance_env_dir)"
 environment_file="${HMWZ_DASHBOARD_ENV_FILE:-$env_dir/dashboard.env}"
-migration_file="${HMWZ_MIGRATION_ENV_FILE:-$env_dir/migration.env}"
+backup_environment_file="${HMWZ_BACKUP_ENV_FILE:-$env_dir/backup.env}"
 requested_allowed_hosts="${DJANGO_ALLOWED_HOSTS:-}"
 requested_csrf_origins="${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
 requested_cookie_secure="${DJANGO_COOKIE_SECURE:-}"
 requested_secret_key="${DJANGO_SECRET_KEY:-}"
 requested_dashboard_port="${HMWZ_DASHBOARD_PORT:-}"
 requested_tailscale_config="${HMWZ_CONFIGURE_TAILSCALE:-}"
-if [ ! -f "$environment_file" ]; then
-    echo "Error: Dashboard environment file is missing: $environment_file" >&2
-    echo "Run install_postgresql.bash first." >&2
-    exit 1
-fi
+sudo mkdir -p "$(dirname "$environment_file")"
+sudo touch "$environment_file" "$backup_environment_file"
+hmwz_unset_env_value "$environment_file" DJANGO_DATABASE_URL
+hmwz_unset_env_value "$environment_file" HMWZ_DB_DASHBOARD_ROLE
+hmwz_unset_env_value "$environment_file" HMWZ_DB_MIGRATE_ROLE
+hmwz_unset_env_value "$environment_file" HMWZ_PGADMIN_ENABLED
+hmwz_unset_env_value "$environment_file" HMWZ_PGADMIN_PORT
+hmwz_unset_env_value "$environment_file" HMWZ_PGADMIN_URL
 
 if ! command -v apache2 >/dev/null 2>&1 || ! command -v a2enmod >/dev/null 2>&1; then
     sudo apt-get update
@@ -40,10 +43,7 @@ fi
 set -a
 # shellcheck disable=SC1090
 source "$environment_file"
-if [ -f "$migration_file" ]; then
-    # shellcheck disable=SC1090
-    source "$migration_file"
-fi
+if [ -f "$backup_environment_file" ]; then source "$backup_environment_file"; fi
 set +a
 
 DJANGO_ALLOWED_HOSTS="${requested_allowed_hosts:-${DJANGO_ALLOWED_HOSTS:-}}"
@@ -52,16 +52,23 @@ DJANGO_COOKIE_SECURE="${requested_cookie_secure:-${DJANGO_COOKIE_SECURE:-}}"
 DJANGO_SECRET_KEY="${requested_secret_key:-${DJANGO_SECRET_KEY:-}}"
 HMWZ_DASHBOARD_PORT="${requested_dashboard_port:-${HMWZ_DASHBOARD_PORT:-}}"
 
-dashboard_url="${DJANGO_DATABASE_URL:-}"
-migration_url="${HMWZ_MIGRATION_DATABASE_URL:-}"
-if [[ -z "$dashboard_url" ]]; then
-    echo "Error: DJANGO_DATABASE_URL is required." >&2
+dashboard_database="${HMWZ_DASHBOARD_DATABASE:-/var/lib/hmwz-dashboard/$instance/dashboard.sqlite3}"
+if [[ -z "$dashboard_database" || "$dashboard_database" != /* ]]; then
+    echo "Error: HMWZ_DASHBOARD_DATABASE must be an absolute path." >&2
     exit 1
 fi
-if [[ -z "$migration_url" && "${HMWZ_SKIP_DJANGO_MIGRATIONS:-0}" != 1 ]]; then
-    echo "Error: PostgreSQL migration environment is missing: $migration_file" >&2
-    echo "Set HMWZ_SKIP_DJANGO_MIGRATIONS=1 only for an already migrated deployment." >&2
-    exit 1
+if [[ -z "${HMWZ_BOT_DATABASE_URL:-}" && -z "${HMWZ_BOT_DATABASE:-}" ]]; then
+    bot_environment_file="${HMWZ_BOT_ENV_FILE:-$env_dir/bot.env}"
+    bot_database_url="$(
+        grep "^HMWZ_DATABASE_URL=" "$bot_environment_file" 2>/dev/null \
+            | tail -n 1 | cut -d= -f2- || true
+    )"
+    if [[ "$bot_database_url" == postgresql* ]]; then
+        echo "Error: PostgreSQL bot detected, but backup credentials are missing." >&2
+        echo "Run install_postgresql.bash again to create $backup_environment_file." >&2
+        exit 1
+    fi
+    HMWZ_BOT_DATABASE="$PROJECT_DIR/data/data.db"
 fi
 
 secret_key="${DJANGO_SECRET_KEY:-$(hmwz_random_secret 48)}"
@@ -86,7 +93,7 @@ cookie_secure="${DJANGO_COOKIE_SECURE:-$cookie_secure_default}"
 dashboard_service_default=hmwz-dashboard
 bot_service_default=discordbot.service
 dashboard_port_default=8000
-pgadmin_port_default=5050
+adminer_port_default=5050
 if [ "$instance" != production ]; then
     dashboard_service_default="${instance}-dashboard"
     bot_service_default="${instance}-bot.service"
@@ -98,7 +105,7 @@ import sys
 print(8100 + int(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:8], 16) % 900)
 PY
     )"
-    pgadmin_port_default="$(
+    adminer_port_default="$(
 python3 - "$instance" <<'PY'
 import hashlib
 import sys
@@ -110,7 +117,7 @@ fi
 service_name="$(hmwz_normalize_dashboard_service_name \
     "${HMWZ_DASHBOARD_SERVICE:-$dashboard_service_default}")"
 dashboard_port="${HMWZ_DASHBOARD_PORT:-$dashboard_port_default}"
-pgadmin_port="${HMWZ_PGADMIN_PORT:-$pgadmin_port_default}"
+adminer_port="${HMWZ_ADMINER_PORT:-$adminer_port_default}"
 if [[ ! "$dashboard_port" =~ ^[0-9]+$ ]] \
     || [ "$dashboard_port" -lt 1024 ] \
     || [ "$dashboard_port" -gt 65535 ]; then
@@ -120,12 +127,12 @@ fi
 bot_service_input="${HMWZ_SERVICE_NAME:-$bot_service_default}"
 bot_service="$(hmwz_normalize_dashboard_service_name "${bot_service_input%.service}")"
 bot_service="$bot_service.service"
-install_pgadmin="${HMWZ_INSTALL_PGADMIN:-${HMWZ_PGADMIN_ENABLED:-}}"
-if [[ -z "$install_pgadmin" && -t 0 ]]; then
-    read -r -p "Install official pgAdmin 4 web interface? (y/N): " pgadmin_response
-    [[ "$pgadmin_response" =~ ^[Yy]$ ]] && install_pgadmin=1 || install_pgadmin=0
+install_adminer="${HMWZ_INSTALL_ADMINER:-${HMWZ_ADMINER_ENABLED:-}}"
+if [[ -z "$install_adminer" && -t 0 ]]; then
+    read -r -p "Install Adminer database interface? (y/N): " adminer_response
+    [[ "$adminer_response" =~ ^[Yy]$ ]] && install_adminer=1 || install_adminer=0
 fi
-install_pgadmin="${install_pgadmin:-0}"
+install_adminer="${install_adminer:-0}"
 static_root="/var/www/hmwz-dashboard/static"
 if [ "$instance" != production ]; then
     static_root="/var/www/hmwz-${instance}/static"
@@ -140,87 +147,54 @@ hmwz_set_env_value "$environment_file" HMWZ_BOT_SERVICE "$bot_service"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_PROJECT "$PROJECT_DIR"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/logs/bot.log"
 hmwz_set_env_value "$environment_file" HMWZ_DASHBOARD_PORT "$dashboard_port"
-hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_PORT "$pgadmin_port"
-hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_URL "/pgadmin/"
-hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "0"
+hmwz_set_env_value "$environment_file" HMWZ_DASHBOARD_DATABASE \
+    "$dashboard_database"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PORT "$adminer_port"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_URL "/adminer/"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_ENABLED "0"
+if [[ -n "${HMWZ_BOT_DATABASE_URL:-}" ]]; then
+    hmwz_set_env_value "$backup_environment_file" \
+        HMWZ_BOT_DATABASE_URL "$HMWZ_BOT_DATABASE_URL"
+else
+    hmwz_set_env_value "$backup_environment_file" \
+        HMWZ_BOT_DATABASE "$HMWZ_BOT_DATABASE"
+fi
 hmwz_set_env_value "$environment_file" HMWZ_STATIC_ROOT \
     "$static_root"
+sudo chown "$USER":"$(id -gn)" \
+    "$environment_file" "$backup_environment_file"
+sudo chmod 600 "$environment_file" "$backup_environment_file"
 
 set -a
 # shellcheck disable=SC1090
 source "$environment_file"
 set +a
 
-if [ "$install_pgadmin" = 1 ]; then
-    HMWZ_PGADMIN_PORT="$pgadmin_port" \
-        PGADMIN_SETUP_DATABASE_URL="${migration_url:-$dashboard_url}" \
-        bash "$SCRIPT_DIR/install_pgadmin.bash"
-    hmwz_set_env_value "$environment_file" HMWZ_PGADMIN_ENABLED "1"
+if [ "$install_adminer" = 1 ]; then
+    HMWZ_ADMINER_PORT="$adminer_port" \
+        bash "$SCRIPT_DIR/install_adminer.bash"
+    hmwz_set_env_value "$environment_file" HMWZ_ADMINER_ENABLED "1"
 fi
-
-pgadmin_static_dir=
-pgadmin_static_rules=
-if [ "$install_pgadmin" = 1 ]; then
-    pgadmin_static_dir="$(
-        "$PROJECT_DIR/pgadmin4-venv/bin/python" - <<'PY'
-from importlib.util import find_spec
-from pathlib import Path
-
-spec = find_spec("pgadmin4.pgadmin")
-if spec is None or not spec.submodule_search_locations:
-    raise SystemExit("pgAdmin package path is unavailable")
-print(Path(next(iter(spec.submodule_search_locations))) / "static")
-PY
-    )"
-    if [ ! -d "$pgadmin_static_dir" ]; then
-        echo "Error: pgAdmin static directory is unavailable: $pgadmin_static_dir" >&2
-        exit 1
-    fi
-    pgadmin_static_rules="    ProxyPass /pgadmin/static/ !
-    Alias /pgadmin/static/ $pgadmin_static_dir/
-
-    <Directory $pgadmin_static_dir>
-        Options -Indexes
-        Require all granted
-    </Directory>"
+adminer_proxy_rules=
+if [ "$install_adminer" = 1 ]; then
+    adminer_proxy_rules="    ProxyPass /adminer/ http://127.0.0.1:$adminer_port/ retry=0
+    ProxyPassReverse /adminer/ http://127.0.0.1:$adminer_port/
+    <Location /adminer/>
+        RequestHeader set X-Forwarded-Proto \"expr=%{REQUEST_SCHEME}\"
+    </Location>"
 fi
 
 cd "$PROJECT_DIR"
 sudo install -d -m 0750 -o "$(id -un)" -g www-data \
     "$static_root"
-if [[ -n "$migration_url" ]]; then
-    DJANGO_DATABASE_URL="$migration_url" \
-        venv/bin/python dashboard/manage.py migrate --noinput
-fi
-DJANGO_DATABASE_URL="$dashboard_url" \
+sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
+    "$(dirname "$dashboard_database")"
+HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
+    venv/bin/python dashboard/manage.py migrate --noinput
+HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
     venv/bin/python dashboard/manage.py collectstatic --noinput
-DJANGO_DATABASE_URL="$dashboard_url" \
+HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
     venv/bin/python dashboard/manage.py check --deploy
-
-mapfile -t database_identity < <(
-    venv/bin/python - "$dashboard_url" <<'PY'
-from urllib.parse import urlparse
-import sys
-
-parsed = urlparse(sys.argv[1])
-print(parsed.username or "")
-print(parsed.path.lstrip("/"))
-PY
-)
-dashboard_role="${database_identity[0]}"
-db_name="${database_identity[1]}"
-dashboard_role="$(hmwz_sql_identifier "$dashboard_role")"
-db_name="$(hmwz_sql_identifier "$db_name")"
-migrate_role="$(hmwz_sql_identifier \
-    "${HMWZ_DB_MIGRATE_ROLE:-hmwz_migrate}")"
-sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$db_name" <<SQL
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $dashboard_role;
-GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $dashboard_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO $dashboard_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE $migrate_role IN SCHEMA public
-    GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO $dashboard_role;
-SQL
 
 unit_file="$(mktemp)"
 backup_unit_file="$(mktemp)"
@@ -264,6 +238,7 @@ User=$(id -un)
 Group=$(id -gn)
 Environment=HOME=$HOME
 EnvironmentFile=$environment_file
+EnvironmentFile=$backup_environment_file
 WorkingDirectory=$PROJECT_DIR/dashboard
 ExecStart=$PROJECT_DIR/venv/bin/python manage.py process_backups
 UMask=0007
@@ -293,19 +268,8 @@ cat > "$apache_file" <<EOF
 $server_alias_line
     ProxyPreserveHost On
     RewriteEngine On
-    RewriteCond %{HTTP:Upgrade} =websocket [NC]
-    RewriteCond %{HTTP:Connection} upgrade [NC]
-    RewriteRule ^/?pgadmin/(.*) ws://127.0.0.1:$pgadmin_port/\$1 [P,L]
-    RewriteCond %{HTTP_REFERER} /pgadmin(?:/|$) [NC]
-    RewriteCond %{REQUEST_URI} !^/pgadmin(?:/|$) [NC]
-    RewriteRule ^/?(.*)$ http://127.0.0.1:$pgadmin_port/\$1 [P,L]
     ProxyPass /static/ !
-$pgadmin_static_rules
-    ProxyPass /pgadmin/ http://127.0.0.1:$pgadmin_port/ retry=0
-    ProxyPassReverse /pgadmin/ http://127.0.0.1:$pgadmin_port/
-    <Location /pgadmin/>
-        RequestHeader set X-Script-Name "/pgadmin"
-    </Location>
+$adminer_proxy_rules
     ProxyPass / http://127.0.0.1:$dashboard_port/
     ProxyPassReverse / http://127.0.0.1:$dashboard_port/
     RequestHeader setifempty X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"
@@ -356,7 +320,7 @@ if command -v tailscale >/dev/null 2>&1; then
         && grep -q ":$dashboard_port" <<< "$tailscale_status" \
         && [ -t 0 ]; then
         read -r -p \
-            "Tailscale currently exposes Gunicorn directly. Route Tailscale through Apache so /pgadmin/ works? (Y/n): " \
+            "Tailscale currently exposes Gunicorn directly. Route Tailscale through Apache so /adminer/ works? (Y/n): " \
             tailscale_response
         if [[ -z "$tailscale_response" || "$tailscale_response" =~ ^[Yy]$ ]]; then
             tailscale_configuration=1
@@ -405,48 +369,37 @@ wait_for_http \
     "http://127.0.0.1/login/" \
     "Apache Dashboard proxy" \
     apache2
-if [ "$install_pgadmin" = 1 ]; then
-    pgadmin_backend_status="$(
+if [ "$install_adminer" = 1 ]; then
+    adminer_backend_status="$(
         curl --silent --output /dev/null --write-out '%{http_code}' \
-            "http://127.0.0.1:$pgadmin_port/" || true
+            "http://127.0.0.1:$adminer_port/" || true
     )"
-    if [[ "$pgadmin_backend_status" != 200 \
-        && "$pgadmin_backend_status" != 302 ]]; then
-        echo "Error: pgAdmin backend on port $pgadmin_port returned HTTP $pgadmin_backend_status." >&2
+    if [[ "$adminer_backend_status" != 200 \
+        && "$adminer_backend_status" != 302 ]]; then
+        echo "Error: Adminer backend on port $adminer_port returned HTTP $adminer_backend_status." >&2
         exit 1
     fi
-    pgadmin_status="$(
+    adminer_status="$(
         curl --silent --output /dev/null --write-out '%{http_code}' \
             -H "Host: $server_name" \
-            -H "X-Script-Name: /pgadmin" \
-            http://127.0.0.1/pgadmin/ || true
+            http://127.0.0.1/adminer/ || true
     )"
-    if [[ "$pgadmin_status" != 200 && "$pgadmin_status" != 302 ]]; then
-        echo "Error: pgAdmin Apache proxy verification returned HTTP $pgadmin_status." >&2
+    if [[ "$adminer_status" != 200 && "$adminer_status" != 302 ]]; then
+        echo "Error: Adminer Apache proxy verification returned HTTP $adminer_status." >&2
         curl --silent --show-error -I \
             -H "Host: $server_name" \
-            -H "X-Script-Name: /pgadmin" \
-            http://127.0.0.1/pgadmin/ >&2 || true
-        exit 1
-    fi
-    pgadmin_redirect="$(
-        curl --silent --output /dev/null --write-out '%{redirect_url}' \
-            -H "Host: $server_name" \
-            http://127.0.0.1/pgadmin/ || true
-    )"
-    if [[ -n "$pgadmin_redirect" && "$pgadmin_redirect" != */pgadmin/* ]]; then
-        echo "Error: pgAdmin redirects outside /pgadmin/: $pgadmin_redirect" >&2
+            http://127.0.0.1/adminer/ >&2 || true
         exit 1
     fi
 fi
 
 has_superuser="$(
-    DJANGO_DATABASE_URL="$dashboard_url" \
+    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
         venv/bin/python dashboard/manage.py shell -c \
         "from django.contrib.auth import get_user_model; print(get_user_model().objects.filter(is_superuser=True).exists())"
 )"
 if [ -t 0 ] && [ "$has_superuser" != "True" ]; then
-    DJANGO_DATABASE_URL="$dashboard_url" \
+    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
         venv/bin/python dashboard/manage.py createsuperuser
 fi
 

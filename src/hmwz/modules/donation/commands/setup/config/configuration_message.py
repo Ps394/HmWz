@@ -83,9 +83,22 @@ def donation_setup_panel(
         )
         start = draft.rush_start_at
         end = rush_end_at(start, draft.accelerated_hours) if start is not None else None
+        accelerated_schedule = (
+            draft.accelerated_hours > 0 or draft.target_at is not None
+        )
         for key, timestamp in (
-            ("donation.type.rush.overview.start", start),
-            ("donation.type.rush.overview.end", end),
+            (
+                "donation.setup.rush_start"
+                if accelerated_schedule
+                else "donation.type.rush.overview.start",
+                start,
+            ),
+            (
+                "donation.setup.rush_end"
+                if accelerated_schedule
+                else "donation.type.rush.overview.end",
+                end,
+            ),
         ):
             embed.add_field(
                 name=t(interaction, key),
@@ -107,10 +120,25 @@ def donation_setup_panel(
             inline=True,
         )
         if draft.target_at is not None and end is not None:
-            add_target_field(embed, interaction, draft.target_at, end)
+            add_target_field(
+                embed,
+                interaction,
+                draft.target_at,
+                end,
+                name_key=(
+                    "donation.setup.rush_target"
+                    if accelerated_schedule
+                    else "donation.type.rush.overview.target"
+                ),
+            )
         else:
             embed.add_field(
-                name=t(interaction, "donation.type.rush.overview.target"),
+                name=t(
+                    interaction,
+                    "donation.setup.rush_target"
+                    if accelerated_schedule
+                    else "donation.type.rush.overview.target",
+                ),
                 value=t(interaction, "donation.setup.not_configured"),
                 inline=False,
             )

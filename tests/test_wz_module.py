@@ -22,7 +22,7 @@ from hmwz.modules.hs.wz.commands.setup.role.remove import remove as remove_role
 from hmwz.modules.manager import Manager
 from hmwz.modules.registry import REGISTRY
 from hmwz.modules.registration import RegistrationModule
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 async def make_module(tmp_path: Path) -> WzModule:

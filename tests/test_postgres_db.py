@@ -2,12 +2,32 @@ from __future__ import annotations
 
 import runpy
 import sqlite3
+import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
 
 import pytest
+import pytest_asyncio
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    Integer,
+    MetaData,
+    Table,
+    select,
+    text,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hmwz.sqlite_db import (
+from hmwz.db.base import Base
+from hmwz.db.engine import create_engine_and_sessionmaker, database_url
+from hmwz.db.models import Server
+from hmwz.db.migrations import prepare_fresh_database
+from hmwz.db.session import transaction
+from hmwz.db.legacy import (
+    Database,
     PostgresDatabase,
     PostgresRow,
     _translate_postgres_sql,
@@ -115,3 +135,132 @@ def test_migration_converts_sqlite_boolean_values(tmp_path: Path) -> None:
 
     assert converter(connection, "Example", rows) == [(True, "entry")]
     connection.close()
+
+
+def test_migration_ports_constraints_and_discord_integers_to_postgres() -> None:
+    module = runpy.run_path(
+        str(
+            Path(__file__).resolve().parents[1]
+            / "scripts"
+            / "migrate_sqlite_to_postgres.py"
+        )
+    )
+    source = MetaData()
+    table = Table(
+        "Example",
+        source,
+        Column("Guild", Integer, nullable=False),
+        Column("Status", Integer, nullable=False),
+        CheckConstraint("Status IN (0, 1)"),
+    )
+
+    target = module["_postgres_table"](table, MetaData())
+
+    assert isinstance(target.c.Guild.type, BigInteger)
+    checks = [
+        str(constraint.sqltext)
+        for constraint in target.constraints
+        if isinstance(constraint, CheckConstraint)
+    ]
+    assert '"Status" IN (0, 1)' in checks
+
+
+@pytest_asyncio.fixture(params=["sqlite", "postgres"])
+async def sqlalchemy_session(
+    request: pytest.FixtureRequest,
+) -> AsyncIterator[AsyncSession]:
+    """Provide an isolated SQLAlchemy session for each backend."""
+    if request.param == "sqlite":
+        url = "sqlite+aiosqlite:///:memory:"
+    else:
+        url = os.environ.get("HMWZ_TEST_DATABASE_URL")
+        if not url:
+            pytest.skip("HMWZ_TEST_DATABASE_URL is not configured.")
+    engine, session_factory = create_engine_and_sessionmaker(url)
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    async with session_factory() as session:
+        try:
+            yield session
+            await session.rollback()
+        finally:
+            await session.close()
+    await engine.dispose()
+
+
+def test_database_url_prefers_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    configured = f"sqlite+aiosqlite:///{(tmp_path / 'chosen.db').as_posix()}"
+    monkeypatch.setenv("HMWZ_TEST_URL", configured)
+
+    url = database_url(
+        {
+            "url_env": "HMWZ_TEST_URL",
+            "url": "sqlite+aiosqlite:///ignored.db",
+        }
+    )
+
+    assert url.database == (tmp_path / "chosen.db").as_posix()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("commit_changes", [True, False])
+async def test_transaction_commits_or_rolls_back(
+    tmp_path: Path, commit_changes: bool
+) -> None:
+    url = f"sqlite+aiosqlite:///{(tmp_path / 'unit-of-work.db').as_posix()}"
+    engine, session_factory = create_engine_and_sessionmaker(url)
+    async with engine.begin() as connection:
+        await connection.exec_driver_sql(
+            "CREATE TABLE Servers (Guild INTEGER PRIMARY KEY, Name TEXT)"
+        )
+
+    try:
+        async with transaction(session_factory) as session:
+            await session.execute(
+                text("INSERT INTO Servers (Guild, Name) VALUES (1, 'guild')")
+            )
+            if not commit_changes:
+                raise RuntimeError("rollback")
+    except RuntimeError:
+        pass
+
+    async with session_factory() as session:
+        rows = await session.execute(text("SELECT Guild FROM Servers"))
+        assert rows.scalar_one_or_none() == (1 if commit_changes else None)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_session_fixture_supports_orm_queries(
+    sqlalchemy_session: AsyncSession,
+) -> None:
+    sqlalchemy_session.add(Server(guild=123, name="guild"))
+    await sqlalchemy_session.flush()
+
+    row = await sqlalchemy_session.scalar(select(Server).where(Server.guild == 123))
+
+    assert row is not None
+    assert row.name == "guild"
+
+
+@pytest.mark.asyncio
+async def test_prepare_fresh_database_uses_alembic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DB_URL", raising=False)
+    monkeypatch.delenv("HMWZ_DATABASE_URL", raising=False)
+    database = Database(folder=str(tmp_path), filename="alembic-bot.db")
+
+    initialized = await prepare_fresh_database(
+        database.async_engine, database.url
+    )
+    initialized_twice = await prepare_fresh_database(
+        database.async_engine, database.url
+    )
+
+    assert initialized is True
+    assert initialized_twice is False
+    assert await database.fetch_one("SELECT version_num FROM alembic_version")
+    await database.close()

@@ -12,7 +12,7 @@ from hmwz.modules.overview import OverviewModule
 from hmwz.modules.overview.models import Overview, OverviewButton
 from hmwz.modules.overview.repositories import OverviewRepository
 from hmwz.modules.overview.views import OverviewView
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 from hmwz.ui.embeds import create_embed
 
 

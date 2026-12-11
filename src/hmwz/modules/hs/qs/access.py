@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.errors import OperationalError
 from hmwz.configuration import MODERATOR_ROLES
 from hmwz.i18n import t
 from hmwz.ui.messages import send_interaction_message
@@ -36,7 +36,7 @@ class QsAccess:
             return await self.module.game_accounts.accounts_for_member(
                 guild_id=self.module.guild.id, member_id=member_id
             )
-        except sqlite_db.OperationalError as error:
+        except OperationalError as error:
             message = str(error).casefold()
             if "no such table: gameaccounts" in message or "gameaccounts" in message:
                 return ()

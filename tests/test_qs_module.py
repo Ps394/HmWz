@@ -50,7 +50,7 @@ from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
 from hmwz.modules.manager import Manager
 from hmwz.modules.protocols import MessageModuleProtocol
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 from hmwz.utils.loaders import fetch_message
 
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.runtime import DatabaseBackend
 from hmwz.modules.module import Module
 from hmwz.modules.registry import register
 from hmwz.utils.interactions import log_guild
@@ -28,11 +28,11 @@ class WzModule(Module):
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.DatabaseBackend):
+        if not isinstance(self.database, DatabaseBackend):
             raise RuntimeError("WZ module requires a database.")
         self._database = self.database
-        self.channels = ChannelRepository(self.database)
-        self.roles = RoleRepository(self.database)
+        self.channels = ChannelRepository(self.database.session_factory)
+        self.roles = RoleRepository(self.database.session_factory)
         self._schema_ready = False
 
     async def sync(self, startup: bool = False) -> bool:
@@ -43,13 +43,6 @@ class WzModule(Module):
             self._schema_ready = True
             return True
         for repository in (self.channels, self.roles):
-            if not await self._database.execute(repository.table):
-                _logger.error(
-                    "%s Failed to create WZ table %s.",
-                    log_guild(self.guild),
-                    repository.table_name,
-                )
-                return False
             if not await repository.migrate_schema():
                 return False
         self._schema_ready = True

@@ -171,3 +171,19 @@ hmwz_set_env_value() {
     fi
     rm -f "$temporary"
 }
+
+hmwz_unset_env_value() {
+    local file="$1"
+    local key="$2"
+    local temporary
+    [ -f "$file" ] || return 0
+    temporary="$(mktemp)"
+    grep -v "^${key}=" "$file" > "$temporary" || true
+    chmod 600 "$temporary"
+    if [[ "$file" == /etc/* ]]; then
+        sudo install -o "$(id -un)" -g "$(id -gn)" -m 0600 "$temporary" "$file"
+    else
+        install -m 0600 "$temporary" "$file"
+    fi
+    rm -f "$temporary"
+}

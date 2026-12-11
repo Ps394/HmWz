@@ -12,9 +12,13 @@ import discord
 from discord import Interaction, app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
-from hmwz.i18n import t
 from hmwz.ui.components.ephemeral_view import EphemeralView
-from hmwz.ui.messages import delete_temporary_message, send_temporary_followup
+from hmwz.ui.messages import (
+    delete_temporary_message,
+    send_initial_response,
+    send_temporary_followup,
+    send_temporary_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,29 +38,29 @@ class RolesExportMembersView(EphemeralView):
         self.guild = guild
         self.selected_roles: list[discord.Role] = []
 
-        self.role_select = discord.ui.RoleSelect(
+        self.role_select: discord.ui.RoleSelect = discord.ui.RoleSelect(
             placeholder="Rollen auswählen",
             min_values=0,
             max_values=25,
             row=0,
         )
-        self.role_select.callback = self._select_roles
+        setattr(self.role_select, "callback", self._select_roles)
         self.add_item(self.role_select)
 
-        export_button = discord.ui.Button(
+        export_button: discord.ui.Button = discord.ui.Button(
             label="Exportieren",
             style=discord.ButtonStyle.primary,
             row=1,
         )
-        export_button.callback = self._export
+        setattr(export_button, "callback", self._export)
         self.add_item(export_button)
 
-        cancel_button = discord.ui.Button(
+        cancel_button: discord.ui.Button = discord.ui.Button(
             label="Abbrechen",
             style=discord.ButtonStyle.secondary,
             row=1,
         )
-        cancel_button.callback = self._cancel
+        setattr(cancel_button, "callback", self._cancel)
         self.add_item(cancel_button)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -169,9 +173,7 @@ def build_roles_export_csv(
         ),
     ):
         member_role_ids = {role.id for role in getattr(member, "roles", [])}
-        matches = [
-            role for role in selected_roles if role.id in member_role_ids
-        ]
+        matches = [role for role in selected_roles if role.id in member_role_ids]
         writer.writerow(
             [
                 getattr(member, "name", ""),
@@ -196,9 +198,9 @@ async def RolesExportMembers(interaction: Interaction) -> None:
     """Open the role selection panel for a member CSV export."""
     guild = interaction.guild
     if guild is None:
-        await interaction.response.send_message(
+        await send_temporary_response(
+            interaction,
             "Dieser Befehl kann nur auf einem Server verwendet werden.",
-            ephemeral=True,
         )
         return
 
@@ -207,7 +209,8 @@ async def RolesExportMembers(interaction: Interaction) -> None:
         guild=guild,
         context=interaction,
     )
-    await interaction.response.send_message(
+    await send_initial_response(
+        interaction,
         "Wähle die Rollen für den Export aus:",
         view=view,
         ephemeral=True,

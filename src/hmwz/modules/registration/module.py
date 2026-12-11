@@ -7,8 +7,13 @@ import logging
 from typing import TYPE_CHECKING
 
 import discord
+from sqlalchemy import MetaData, Table, delete, inspect
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import events, sqlite_db
+from hmwz import events
+from hmwz.db.runtime import DatabaseBackend
+from hmwz.db.repository import SessionRepository
 from hmwz.i18n import t
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import (
@@ -52,7 +57,7 @@ class RegistrationModule(
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
         database = self.database
-        if not isinstance(database, sqlite_db.DatabaseBackend):
+        if not isinstance(database, DatabaseBackend):
             raise RuntimeError("Registration module requires a database.")
         from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 
@@ -325,47 +330,50 @@ class RegistrationModule(
         return overviews_removed and data_removed
 
     async def _remove_guild_data(self, guild: discord.Guild) -> bool:
-        """Delete all registration-owned guild records in one transaction."""
+        """Delete all registration-owned guild records through repositories."""
         database = self.database
         if database is None:
             _logger.error(
                 "%s Cannot remove registration data without a database.",
-                sqlite_db.Base.log_prefix(guild),
+                SessionRepository.log_prefix(guild),
             )
             return False
-        table_names = (
-            self.registration_snapshot_messages.table_name,
-            self.registration_event_channel.table_name,
-            self.registration_event_channel.legacy_table_name,
-            self.registrations.table_name,
-            self.registrations.legacy_table_name,
-            self.roles.table_name,
-            self.roles.legacy_table_name,
-            "Registration_Messages",
-            self.registration.table_name,
-            self.game_accounts.table_name,
-        )
+        results = [
+            await self.registration_snapshot_messages.remove_guild(guild=guild),
+            await self.registration_event_channel.remove(guild=guild),
+            await self.registrations.remove(guild=guild),
+            await self.roles.remove(guild=guild),
+            await self.registration.remove(guild=guild),
+            await self.game_accounts.remove_guild(guild=guild),
+        ]
         try:
-            async with database.connect() as connection:
-                await connection.execute("BEGIN IMMEDIATE")
-                existing_rows = await connection.execute_fetchall(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+            async with database.async_engine.begin() as connection:
+                names = await connection.run_sync(
+                    lambda sync: set(inspect(sync).get_table_names())
                 )
-                existing_tables = {row["name"] for row in existing_rows}
-                for table_name in table_names:
-                    if table_name is not None and table_name in existing_tables:
-                        await connection.execute(
-                            f'DELETE FROM "{table_name}" WHERE Guild = ?',
-                            (guild.id,),
-                        )
-                await connection.commit()
-            return True
-        except sqlite_db.DatabaseError:
-            _logger.exception(
+                for name in (
+                    self.registration_event_channel.legacy_table_name,
+                    "Registration_Messages",
+                    self.registrations.legacy_table_name,
+                    self.roles.legacy_table_name,
+                ):
+                    if name is None or name not in names:
+                        continue
+                    def reflect_table(sync: Connection, table_name: str = name) -> Table:
+                        return Table(table_name, MetaData(), autoload_with=sync)
+
+                    table = await connection.run_sync(reflect_table)
+                    await connection.execute(
+                        delete(table).where(table.c.Guild == guild.id)
+                    )
+        except SQLAlchemyError:
+            results.append(False)
+        if not all(results):
+            _logger.error(
                 "%s Failed to remove registration data for guild.",
                 self._overview_module.guild.name,
             )
-            return False
+        return all(results)
 
     async def on_message_create(self, message: discord.Message) -> bool:
         """Ignore newly created messages not managed by the module."""
@@ -489,6 +497,8 @@ class RegistrationModule(
         """Ensure shared registration tables exist and migrate their schema."""
         if not self.registration.database.manages_schema:
             return True
+        if await self.registration.database.is_alembic_managed():
+            return True
         if not await self._ensure_registration_schema():
             return False
         for repository in (
@@ -499,7 +509,7 @@ class RegistrationModule(
             if not await repository.migrate_schema():
                 _logger.error(
                     "%s Failed to synchronize %s table %s.",
-                    sqlite_db.Base.log_prefix(self.guild),
+                    SessionRepository.log_prefix(self.guild),
                     self.module_key.upper(),
                     repository.table_name,
                 )
@@ -653,7 +663,7 @@ class RegistrationModule(
         if database is None:
             _logger.error(
                 "%s Cannot create %s schema without a database.",
-                sqlite_db.Base.log_prefix(self.guild),
+                SessionRepository.log_prefix(self.guild),
                 self.module_key.upper(),
             )
             return False
@@ -665,10 +675,13 @@ class RegistrationModule(
             self.registrations,
             self.game_accounts,
         ):
-            if not await database.execute(repository.table):
+            execute = getattr(database, "execute", None)
+            if execute is None:
+                return await database.is_alembic_managed()
+            if not await execute(repository.table):
                 _logger.error(
                     "%s Failed to create %s table %s.",
-                    sqlite_db.Base.log_prefix(self.guild),
+                    SessionRepository.log_prefix(self.guild),
                     self.module_key.upper(),
                     repository.table_name,
                 )

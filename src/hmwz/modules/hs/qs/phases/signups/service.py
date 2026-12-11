@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.errors import DatabaseError
 from hmwz.i18n import t
 from hmwz.ui.messages import (
     defer_interaction,
@@ -70,7 +70,7 @@ class SignupService:
                 joined = await module.qs.toggle(
                     module.guild.id, channel_id, phase_index, interaction.user.id
                 )
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to save Qs signup.", log_guild(module.guild)
                 )
@@ -108,7 +108,7 @@ class SignupService:
                 signups = await module.qs.member_signups(
                     module.guild.id, channel_id, phase_index
                 )
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to prepare Qs signup.", log_guild(module.guild)
                 )
@@ -187,7 +187,7 @@ class SignupService:
                     )
                     if signup.member_id == interaction.user.id
                 )
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to load phase signups.", log_guild(module.guild)
                 )
@@ -265,7 +265,7 @@ class SignupService:
                             t(interaction, "qs.event.signup_account_invalid"),
                         )
                         return
-                except sqlite_db.DatabaseError:
+                except DatabaseError:
                     _logger.exception(
                         "%s Failed to validate Qs signup account.",
                         log_guild(module.guild),
@@ -278,7 +278,7 @@ class SignupService:
                 signups = await module.qs.member_signups(
                     module.guild.id, channel_id, phase_index
                 )
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to check the phase signup.", log_guild(module.guild)
                 )
@@ -310,7 +310,7 @@ class SignupService:
                     game_account,
                 ):
                     raise RuntimeError("Failed to save Qs signup.")
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to save Qs signup.", log_guild(module.guild)
                 )
@@ -350,7 +350,7 @@ class SignupService:
                 signups = await module.qs.member_signups(
                     module.guild.id, channel_id, phase_index
                 )
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to check the phase signup.", log_guild(module.guild)
                 )
@@ -381,7 +381,7 @@ class SignupService:
                     game_account,
                 ):
                     raise RuntimeError("Failed to remove Qs signup.")
-            except sqlite_db.DatabaseError:
+            except DatabaseError:
                 _logger.exception(
                     "%s Failed to remove Qs signup.", log_guild(module.guild)
                 )

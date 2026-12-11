@@ -20,7 +20,7 @@ from hmwz.modules.donation.type.rush.pricing import (
     rush_end_at,
     validate_rush_target,
 )
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.mark.parametrize(

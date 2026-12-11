@@ -115,7 +115,14 @@ class RegistrationRemoveConfirmation(EphemeralView):
             message_ids: set[int] = set()
             if registration.message is not None:
                 message_ids.add(registration.message)
-            operations = (
+            list_repository = getattr(module, "list", None)
+            list_messages = (
+                await list_repository.get(guild=self.guild, channel=self.channel_id)
+                if list_repository is not None
+                else ()
+            )
+            message_ids.update(message.message for message in list_messages or ())
+            operations = [
                 module.registrations.remove(
                     guild=self.guild, channel_id=self.channel_id
                 ),
@@ -123,7 +130,20 @@ class RegistrationRemoveConfirmation(EphemeralView):
                 module.registration.remove(
                     guild=self.guild, channel_id=self.channel_id
                 ),
-            )
+            ]
+            if list_repository is not None:
+                operations.insert(
+                    2,
+                    list_repository.remove(guild=self.guild, channel=self.channel_id),
+                )
+            purge_channels = getattr(module, "purge_channels", None)
+            if purge_channels is not None:
+                operations.insert(
+                    -1,
+                    purge_channels.remove(
+                        guild=self.guild, registration_channel_id=self.channel_id
+                    ),
+                )
             for operation in operations:
                 if not await operation:
                     await self._finish(interaction, "error")
@@ -134,21 +154,27 @@ class RegistrationRemoveConfirmation(EphemeralView):
                 message_ids, bot_id=bot_user.id if bot_user is not None else None
             )
 
-            overview_id = module._overview_for(self.channel_id).overview_id
-            overview_records = await module._overview_module.overviews.get_all(
-                guild=self.guild
-            )
-            managed_overview_ids = {
-                record.overview_id
-                for record in overview_records
-                if record.overview_id == overview_id
-                or record.overview_id.startswith(f"{overview_id}-list-")
-            }
-            for managed_overview_id in managed_overview_ids:
-                if not await module._overview_module.delete(
-                    overview_id=managed_overview_id
-                ):
-                    message_removal_failed = True
+            overview = module._overview_for(self.channel_id)
+            for message_id in message_ids:
+                overview.forget_message(message_id)
+
+            overview_module = getattr(module, "_overview_module", None)
+            overview_id = getattr(overview, "overview_id", None)
+            if overview_module is not None and overview_id is not None:
+                overview_records = await overview_module.overviews.get_all(
+                    guild=self.guild
+                )
+                managed_overview_ids = {
+                    record.overview_id
+                    for record in overview_records
+                    if record.overview_id == overview_id
+                    or record.overview_id.startswith(f"{overview_id}-list-")
+                }
+                for managed_overview_id in managed_overview_ids:
+                    if not await overview_module.delete(
+                        overview_id=managed_overview_id
+                    ):
+                        message_removal_failed = True
 
             await self._finish(
                 interaction,

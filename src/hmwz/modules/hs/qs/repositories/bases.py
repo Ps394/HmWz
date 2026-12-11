@@ -1,6 +1,14 @@
-"""Persistence for unique Qs destroyed-base reports."""
+"""ORM persistence for unique QS destroyed-base reports."""
 
-from hmwz.sqlite_db import Base
+from __future__ import annotations
+
+import asyncio
+
+from sqlalchemy import delete, func, select
+
+from hmwz.db.models import HsQsBase, MemberGameAccount
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 from ..models import BASE_TOTAL, BaseReport
 
@@ -10,21 +18,26 @@ class BaseLimitReached(ValueError):
 
 
 class DuplicateBaseReport(ValueError):
-    """The in-game account has already reported a destroyed base for this event."""
+    """The account or display-name identity already reported a base."""
 
 
 class InvalidGameAccount(ValueError):
-    """The selected in-game account is not linked to the reporting member."""
+    """The selected game account is not linked to the reporting member."""
 
 
-class BaseReportRepository(Base):
-    """Enforce one destroyed-base report per account or display-name identity."""
+class BaseReportRepository(SessionRepository):
+    """Enforce one report per account or display-name identity."""
 
     table_name = "HsQsBases"
+    model_type = HsQsBase
+
+    def __init__(self, source: object) -> None:
+        super().__init__(source)
+        self._write_lock = asyncio.Lock()
 
     @property
     def table(self) -> str:
-        """Return the account-based destroyed-base report schema."""
+        """Return the legacy schema definition for compatibility."""
         return """
             CREATE TABLE IF NOT EXISTS HsQsBases (
                 Guild INTEGER NOT NULL,
@@ -42,7 +55,7 @@ class BaseReportRepository(Base):
             """
 
     async def migrate_schema(self) -> None:
-        """Preserve existing reports while adding separate account/display identities."""
+        """Preserve legacy reports while adopting account-based identities."""
         async with self.database.connect() as connection:
             await connection.execute("BEGIN IMMEDIATE")
             async with connection.execute("PRAGMA table_info(HsQsBases)") as cursor:
@@ -86,19 +99,29 @@ class BaseReportRepository(Base):
 
     async def get(self, guild_id: int, channel_id: int) -> tuple[BaseReport, ...]:
         """Return reports in submission order."""
-        rows = await self.database.fetch_all(
-            "SELECT * FROM HsQsBases WHERE Guild=? AND Channel=? "
-            "ORDER BY CreatedAt, Member, ReportKey",
-            (guild_id, channel_id),
-        )
+        async with self.session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(HsQsBase)
+                    .where(
+                        HsQsBase.guild == guild_id,
+                        HsQsBase.channel == channel_id,
+                    )
+                    .order_by(
+                        HsQsBase.created_at,
+                        HsQsBase.member,
+                        HsQsBase.report_key,
+                    )
+                )
+            ).all()
         return tuple(
             BaseReport(
-                member_id=row["Member"],
-                phase_index=row["Phase"],
-                display_name=row["DisplayName"],
-                created_at=row["CreatedAt"],
-                game_account=row["Account"],
-                report_key=row["ReportKey"],
+                member_id=row.member,
+                phase_index=row.phase,
+                display_name=row.display_name,
+                created_at=row.created_at,
+                game_account=row.account,
+                report_key=row.report_key,
             )
             for row in rows
         )
@@ -113,60 +136,66 @@ class BaseReportRepository(Base):
         display_name: str,
         created_at: int,
     ) -> None:
-        """Save an account or display-name report once with ownership and limit checks."""
-        limit_reached = False
-        duplicate_report = False
-        invalid_account = False
+        """Save one report after ownership, duplicate, and limit checks."""
         report_key = (
             f"member:{member_id}" if game_account is None else f"account:{game_account}"
         )
-        async with self.database.connect() as connection:
-            await connection.execute("BEGIN IMMEDIATE")
-            async with connection.execute(
-                "SELECT COUNT(*) FROM HsQsBases WHERE Guild=? AND Channel=?",
-                (guild_id, channel_id),
-            ) as cursor:
-                row = await cursor.fetchone()
-            if row is not None and row[0] >= BASE_TOTAL:
-                limit_reached = True
-            else:
-                if game_account is not None:
-                    async with connection.execute(
-                        "SELECT 1 FROM GameAccounts "
-                        "WHERE Guild=? AND Member=? AND Account=? COLLATE NOCASE",
-                        (guild_id, member_id, game_account),
-                    ) as cursor:
-                        invalid_account = await cursor.fetchone() is None
-                if not invalid_account:
-                    async with connection.execute(
-                        "SELECT 1 FROM HsQsBases WHERE Guild=? AND Channel=? "
-                        "AND ReportKey=? COLLATE NOCASE",
-                        (guild_id, channel_id, report_key),
-                    ) as cursor:
-                        duplicate_report = await cursor.fetchone() is not None
-                if not duplicate_report and not invalid_account:
-                    await connection.execute(
-                        "INSERT INTO HsQsBases "
-                        "(Guild, Channel, Phase, Member, ReportKey, Account, DisplayName, CreatedAt) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            guild_id,
-                            channel_id,
-                            phase_index,
-                            member_id,
-                            report_key,
-                            game_account,
-                            display_name,
-                            created_at,
-                        ),
+        async with self._write_lock:
+            async with transaction(self.session_factory) as session:
+                count = (
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(HsQsBase)
+                        .where(
+                            HsQsBase.guild == guild_id,
+                            HsQsBase.channel == channel_id,
+                        )
                     )
-            await connection.commit()
-        if limit_reached:
-            raise BaseLimitReached("All forty bases have already been reported.")
-        if duplicate_report:
-            raise DuplicateBaseReport("This identity has already reported a base.")
-        if invalid_account:
-            raise InvalidGameAccount("The account is not linked to this member.")
+                    or 0
+                )
+                if count >= BASE_TOTAL:
+                    raise BaseLimitReached(
+                        "All forty bases have already been reported."
+                    )
+                if game_account is not None:
+                    owned = await session.scalar(
+                        select(MemberGameAccount)
+                        .where(
+                            MemberGameAccount.guild == guild_id,
+                            MemberGameAccount.member == member_id,
+                            MemberGameAccount.account == game_account,
+                        )
+                        .limit(1)
+                    )
+                    if owned is None:
+                        raise InvalidGameAccount(
+                            "The account is not linked to this member."
+                        )
+                duplicate = await session.scalar(
+                    select(HsQsBase)
+                    .where(
+                        HsQsBase.guild == guild_id,
+                        HsQsBase.channel == channel_id,
+                        HsQsBase.report_key == report_key,
+                    )
+                    .limit(1)
+                )
+                if duplicate is not None:
+                    raise DuplicateBaseReport(
+                        "This identity has already reported a base."
+                    )
+                session.add(
+                    HsQsBase(
+                        guild=guild_id,
+                        channel=channel_id,
+                        phase=phase_index,
+                        member=member_id,
+                        report_key=report_key,
+                        account=game_account,
+                        display_name=display_name,
+                        created_at=created_at,
+                    )
+                )
 
     async def withdraw(
         self,
@@ -176,17 +205,18 @@ class BaseReportRepository(Base):
         member_id: int,
         game_account: str | None,
     ) -> bool:
-        """Delete exactly one account or display-name report in the specified phase."""
+        """Delete exactly one report in the specified phase."""
         report_key = (
             f"member:{member_id}" if game_account is None else f"account:{game_account}"
         )
-        async with self.database.connect() as connection:
-            async with connection.execute(
-                "DELETE FROM HsQsBases "
-                "WHERE Guild=? AND Channel=? AND Phase=? AND Member=? "
-                "AND ReportKey=? COLLATE NOCASE",
-                (guild_id, channel_id, phase_index, member_id, report_key),
-            ) as cursor:
-                removed = cursor.rowcount == 1
-            await connection.commit()
-            return removed
+        async with transaction(self.session_factory) as session:
+            result = await session.execute(
+                delete(HsQsBase).where(
+                    HsQsBase.guild == guild_id,
+                    HsQsBase.channel == channel_id,
+                    HsQsBase.phase == phase_index,
+                    HsQsBase.member == member_id,
+                    HsQsBase.report_key == report_key,
+                )
+            )
+            return getattr(result, "rowcount", 0) == 1

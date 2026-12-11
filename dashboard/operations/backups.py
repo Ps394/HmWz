@@ -15,8 +15,8 @@ from typing import Any
 from uuid import UUID
 
 from django.conf import settings
-from django.db import connection
 from django.utils import timezone
+from sqlalchemy.engine import make_url
 
 from .models import BackupJob
 
@@ -64,9 +64,10 @@ def _git_commit(project: Path) -> str:
 
 
 def _create_sqlite_dump(destination: Path) -> dict[str, Any]:
-    source_path = Path(settings.HMWZ_BOT_DATABASE)
-    if not source_path.is_file():
-        source_path = Path(connection.settings_dict["NAME"])
+    if settings.HMWZ_BOT_DATABASE_URL:
+        source_path = Path(make_url(settings.HMWZ_BOT_DATABASE_URL).database or "")
+    else:
+        source_path = Path(settings.HMWZ_BOT_DATABASE)
     if not source_path.is_file():
         raise FileNotFoundError("SQLite-Datenbank wurde nicht gefunden.")
     with closing(sqlite3.connect(source_path)) as source:
@@ -80,12 +81,12 @@ def _create_sqlite_dump(destination: Path) -> dict[str, Any]:
 
 
 def _create_postgres_dump(destination: Path) -> dict[str, Any]:
-    database = connection.settings_dict
+    url = make_url(settings.HMWZ_BOT_DATABASE_URL)
     environment = os.environ.copy()
-    if database["PASSWORD"]:
-        environment["PGPASSWORD"] = str(database["PASSWORD"])
-    if database.get("OPTIONS", {}).get("sslmode"):
-        environment["PGSSLMODE"] = str(database["OPTIONS"]["sslmode"])
+    if url.password:
+        environment["PGPASSWORD"] = url.password
+    if url.query.get("sslmode"):
+        environment["PGSSLMODE"] = str(url.query["sslmode"])
     command = [
         "pg_dump",
         "--format=custom",
@@ -94,14 +95,13 @@ def _create_postgres_dump(destination: Path) -> dict[str, Any]:
         f"--file={destination}",
     ]
     for option, key in (
-        ("--host", "HOST"),
-        ("--port", "PORT"),
-        ("--username", "USER"),
-        ("--dbname", "NAME"),
+        ("--host", url.host),
+        ("--port", url.port),
+        ("--username", url.username),
+        ("--dbname", url.database),
     ):
-        value = database.get(key)
-        if value:
-            command.extend((option, str(value)))
+        if key:
+            command.extend((option, str(key)))
     result = subprocess.run(
         command,
         capture_output=True,
@@ -123,11 +123,18 @@ def _create_postgres_dump(destination: Path) -> dict[str, Any]:
 
 
 def _create_database_dump(destination: Path) -> dict[str, Any]:
-    if connection.vendor == "postgresql":
+    backend = _bot_database_backend()
+    if backend == "postgresql":
         return _create_postgres_dump(destination)
-    if connection.vendor == "sqlite":
+    if backend == "sqlite":
         return _create_sqlite_dump(destination)
-    raise RuntimeError(f"Datenbanktyp {connection.vendor!r} wird nicht unterstützt.")
+    raise RuntimeError(f"Datenbanktyp {backend!r} wird nicht unterstützt.")
+
+
+def _bot_database_backend() -> str:
+    if settings.HMWZ_BOT_DATABASE_URL:
+        return make_url(settings.HMWZ_BOT_DATABASE_URL).get_backend_name()
+    return "sqlite"
 
 
 def _ensure_free_space(path: Path) -> None:
@@ -158,7 +165,7 @@ def _prune_artifacts(backup_root: Path) -> None:
 
 def _create_database_export(job: BackupJob, backup_root: Path) -> Path:
     stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
-    suffix = "dump" if connection.vendor == "postgresql" else "sqlite3"
+    suffix = "dump" if _bot_database_backend() == "postgresql" else "sqlite3"
     destination = backup_root / (f"HmDcBot_database_{stamp}_{job.id.hex[:8]}.{suffix}")
     temporary = destination.with_suffix(f"{destination.suffix}.tmp")
     try:
@@ -182,7 +189,11 @@ def _create_full_backup(job: BackupJob, backup_root: Path) -> Path:
         staging = Path(temp)
         database_dir = staging / "database"
         database_dir.mkdir()
-        dump_name = "hmwz.dump" if connection.vendor == "postgresql" else "hmwz.sqlite3"
+        dump_name = (
+            "hmwz.dump"
+            if _bot_database_backend() == "postgresql"
+            else "hmwz.sqlite3"
+        )
         database_details = _create_database_dump(database_dir / dump_name)
         manifest = {
             "created_at": timezone.localtime().isoformat(),

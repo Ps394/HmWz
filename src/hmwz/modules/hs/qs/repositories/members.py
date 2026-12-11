@@ -1,21 +1,33 @@
-"""Transactional persistence for Qs phase signups."""
+"""ORM persistence for QS phase signups."""
 
 from __future__ import annotations
 
+import asyncio
 import time
 
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
+
+from hmwz.db.models import HsQsBase, HsQsMember, HsQsPhase
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
+
 from ..models import MemberSignup
-from hmwz.sqlite_db import Base
 
 
-class MemberRepository(Base):
-    """Store phase participation separately from destroyed-base history."""
+class MemberRepository(SessionRepository):
+    """Store phase participation independently from destroyed-base history."""
 
     table_name = "HsQsMembers"
+    model_type = HsQsMember
+
+    def __init__(self, source: object) -> None:
+        super().__init__(source)
+        self._write_lock = asyncio.Lock()
 
     @property
     def table(self) -> str:
-        """Return the signup schema with cascading phase ownership."""
+        """Return the legacy schema definition for compatibility."""
         return """
             CREATE TABLE IF NOT EXISTS HsQsMembers (
                 Guild INTEGER NOT NULL,
@@ -31,7 +43,7 @@ class MemberRepository(Base):
             """
 
     async def migrate_schema(self) -> bool:
-        """Allow one signup per account while preserving legacy main-account rows."""
+        """Preserve legacy rows while adopting the account-aware primary key."""
         columns = await self.database.fetch_all('PRAGMA table_info("HsQsMembers")')
         column_names = {row["name"] for row in columns}
         primary_key = tuple(
@@ -85,12 +97,19 @@ class MemberRepository(Base):
         self, guild_id: int, channel_id: int, phase_index: int
     ) -> tuple[int, ...]:
         """Return a phase's signed-up Discord members."""
-        rows = await self.database.fetch_all(
-            "SELECT Member FROM HsQsMembers "
-            "WHERE Guild=? AND Channel=? AND Phase=? ORDER BY Member, GameAccount",
-            (guild_id, channel_id, phase_index),
-        )
-        return tuple(row["Member"] for row in rows)
+        async with self.session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(HsQsMember.member)
+                    .where(
+                        HsQsMember.guild == guild_id,
+                        HsQsMember.channel == channel_id,
+                        HsQsMember.phase == phase_index,
+                    )
+                    .order_by(HsQsMember.member, HsQsMember.game_account)
+                )
+            ).all()
+        return tuple(rows)
 
     async def get_signups(
         self,
@@ -100,90 +119,106 @@ class MemberRepository(Base):
         *,
         now: int | None = None,
     ) -> tuple[MemberSignup, ...]:
-        """Return signups chronologically within account-priority groups."""
+        """Return signups ordered by previous report and active account priority."""
         current_time = int(time.time()) if now is None else now
-        rows = await self.database.fetch_all(
-            """
-            WITH Prioritized AS (
-                SELECT signup.Member,
-                    signup.GameAccount,
-                    signup.CreatedAt,
-                    CASE
-                        WHEN EXISTS (
-                            SELECT 1
-                            FROM HsQsBases report
-                            WHERE report.Guild=signup.Guild
-                                AND report.Channel=signup.Channel
-                                AND report.ReportKey=CASE
-                                    WHEN signup.GameAccount=''
-                                        THEN 'member:' || signup.Member
-                                    ELSE 'account:' || signup.GameAccount
-                                END COLLATE NOCASE
-                                AND report.Phase < signup.Phase
-                        ) THEN 999
-                        ELSE (
-                            SELECT COUNT(*)
-                            FROM HsQsMembers account_signup
-                            JOIN HsQsPhases phase
-                                ON phase.Guild=account_signup.Guild
-                                AND phase.Channel=account_signup.Channel
-                                AND phase.Phase=account_signup.Phase
-                            WHERE account_signup.Guild=signup.Guild
-                                AND account_signup.Channel=signup.Channel
-                                AND (
-                                    (
-                                        signup.GameAccount<>''
-                                        AND account_signup.GameAccount=signup.GameAccount
-                                            COLLATE NOCASE
-                                    )
-                                    OR (
-                                        signup.GameAccount=''
-                                        AND account_signup.GameAccount=''
-                                        AND account_signup.Member=signup.Member
-                                    )
-                                )
-                                AND (
-                                    account_signup.Phase=?
-                                    OR phase.StartsAt + phase.DurationHours * 3600 > ?
-                                )
+        async with self.session_factory() as session:
+            current = (
+                await session.scalars(
+                    select(HsQsMember).where(
+                        HsQsMember.guild == guild_id,
+                        HsQsMember.channel == channel_id,
+                        HsQsMember.phase == phase_index,
+                    )
+                )
+            ).all()
+            reports = (
+                await session.scalars(
+                    select(HsQsBase).where(
+                        HsQsBase.guild == guild_id,
+                        HsQsBase.channel == channel_id,
+                    )
+                )
+            ).all()
+            all_signups = (
+                await session.scalars(
+                    select(HsQsMember)
+                    .join(
+                        HsQsPhase,
+                        (
+                            (HsQsMember.guild == HsQsPhase.guild)
+                            & (HsQsMember.channel == HsQsPhase.channel)
+                            & (HsQsMember.phase == HsQsPhase.phase)
+                        ),
+                    )
+                    .where(
+                        HsQsMember.guild == guild_id,
+                        HsQsMember.channel == channel_id,
+                    )
+                )
+            ).all()
+            phases = {
+                phase.phase: phase
+                for phase in (
+                    await session.scalars(
+                        select(HsQsPhase).where(
+                            HsQsPhase.guild == guild_id,
+                            HsQsPhase.channel == channel_id,
                         )
-                    END AS Priority
-                FROM HsQsMembers signup
-                WHERE signup.Guild=? AND signup.Channel=? AND signup.Phase=?
+                    )
+                ).all()
+            }
+
+        sorted_rows: list[tuple[int, int, str, int, str]] = []
+        for signup in current:
+            key = (
+                f"member:{signup.member}"
+                if not signup.game_account
+                else f"account:{signup.game_account}"
+            ).casefold()
+            matching_reports = [
+                report for report in reports if report.report_key.casefold() == key
+            ]
+            priority = (
+                999
+                if any(report.phase < signup.phase for report in matching_reports)
+                else sum(
+                    1
+                    for other in all_signups
+                    if (
+                        (
+                            signup.game_account
+                            and other.game_account.casefold()
+                            == signup.game_account.casefold()
+                        )
+                        or (
+                            not signup.game_account
+                            and not other.game_account
+                            and other.member == signup.member
+                        )
+                    )
+                    and (
+                        other.phase == signup.phase
+                        or phases[other.phase].starts_at
+                        + phases[other.phase].duration_hours * 3600
+                        > current_time
+                    )
+                )
             )
-            SELECT signup.Member, signup.GameAccount,
-                EXISTS (
-                    SELECT 1
-                    FROM HsQsBases report
-                    WHERE report.Guild=?
-                        AND report.Channel=?
-                        AND report.ReportKey=CASE
-                            WHEN signup.GameAccount=''
-                                THEN 'member:' || signup.Member
-                            ELSE 'account:' || signup.GameAccount
-                        END COLLATE NOCASE
-                ) AS BaseDestroyed
-            FROM Prioritized signup
-            ORDER BY signup.Priority, signup.CreatedAt, signup.Member,
-                signup.GameAccount COLLATE NOCASE
-            """,
-            (
-                phase_index,
-                current_time,
-                guild_id,
-                channel_id,
-                phase_index,
-                guild_id,
-                channel_id,
-            ),
+            sorted_rows.append(
+                (
+                    priority,
+                    signup.created_at,
+                    signup.game_account,
+                    signup.member,
+                    str(bool(matching_reports)),
+                )
+            )
+        sorted_rows.sort(
+            key=lambda item: (item[0], item[1], item[3], item[2].casefold())
         )
         return tuple(
-            MemberSignup(
-                row["Member"],
-                row["GameAccount"] or None,
-                bool(row["BaseDestroyed"]),
-            )
-            for row in rows
+            MemberSignup(member, account or None, destroyed == "True")
+            for _, _, account, member, destroyed in sorted_rows
         )
 
     async def phases_for_signup(
@@ -193,29 +228,23 @@ class MemberRepository(Base):
         member_id: int,
         game_account: str | None,
     ) -> tuple[int, ...]:
-        """Return every phase that contains the same in-game account identity."""
+        """Return every phase containing the same account identity."""
         account_key = game_account or ""
-        rows = await self.database.fetch_all(
-            """
-            SELECT Phase
-            FROM HsQsMembers
-            WHERE Guild=? AND Channel=?
-                AND (
-                    (?<>'' AND GameAccount=? COLLATE NOCASE)
-                    OR (?='' AND GameAccount='' AND Member=?)
+        async with self.session_factory() as session:
+            statement = select(HsQsMember.phase).where(
+                HsQsMember.guild == guild_id,
+                HsQsMember.channel == channel_id,
+            )
+            statement = (
+                statement.where(HsQsMember.game_account == account_key)
+                if account_key
+                else statement.where(
+                    HsQsMember.game_account == "",
+                    HsQsMember.member == member_id,
                 )
-            ORDER BY Phase
-            """,
-            (
-                guild_id,
-                channel_id,
-                account_key,
-                account_key,
-                account_key,
-                member_id,
-            ),
-        )
-        return tuple(row["Phase"] for row in rows)
+            )
+            values = (await session.scalars(statement.order_by(HsQsMember.phase))).all()
+        return tuple(values)
 
     async def toggle(
         self,
@@ -227,42 +256,28 @@ class MemberRepository(Base):
         *,
         created_at: int | None = None,
     ) -> bool:
-        """Atomically toggle one account's signup and return the new joined state."""
+        """Atomically toggle one account signup."""
         account_key = game_account or ""
-        signup_time = time.time_ns() if created_at is None else created_at
-        async with self.database.connect() as connection:
-            await connection.execute("BEGIN IMMEDIATE")
-            async with connection.execute(
-                "SELECT 1 FROM HsQsMembers WHERE Guild=? AND Channel=? "
-                "AND Phase=? AND Member=? AND GameAccount=?",
-                (guild_id, channel_id, phase_index, member_id, account_key),
-            ) as cursor:
-                joined = await cursor.fetchone() is not None
-            query = (
-                "DELETE FROM HsQsMembers WHERE Guild=? AND Channel=? AND Phase=? "
-                "AND Member=? AND GameAccount=?"
-                if joined
-                else "INSERT INTO HsQsMembers "
-                "(Guild, Channel, Phase, Member, GameAccount, CreatedAt) "
-                "VALUES (?, ?, ?, ?, ?, ?)"
-            )
-            await connection.execute(
-                query,
-                (
-                    (guild_id, channel_id, phase_index, member_id, account_key)
-                    if joined
-                    else (
-                        guild_id,
-                        channel_id,
-                        phase_index,
-                        member_id,
-                        account_key,
-                        signup_time,
+        key = (guild_id, channel_id, phase_index, member_id, account_key)
+        async with self._write_lock:
+            async with transaction(self.session_factory) as session:
+                existing = await session.get(HsQsMember, key)
+                if existing is not None:
+                    await session.delete(existing)
+                    return False
+                session.add(
+                    HsQsMember(
+                        guild=guild_id,
+                        channel=channel_id,
+                        phase=phase_index,
+                        member=member_id,
+                        game_account=account_key,
+                        created_at=(
+                            time.time_ns() if created_at is None else created_at
+                        ),
                     )
-                ),
-            )
-            await connection.commit()
-        return not joined
+                )
+                return True
 
     async def join(
         self,
@@ -274,23 +289,27 @@ class MemberRepository(Base):
         *,
         created_at: int | None = None,
     ) -> bool:
-        """Add one account signup without toggling off or replacing other accounts."""
-        return await self.database.execute(
-            """
-            INSERT INTO HsQsMembers
-                (Guild, Channel, Phase, Member, GameAccount, CreatedAt)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (Guild, Channel, Phase, Member, GameAccount) DO NOTHING
-            """,
-            (
-                guild_id,
-                channel_id,
-                phase_index,
-                member_id,
-                game_account or "",
-                time.time_ns() if created_at is None else created_at,
-            ),
-        )
+        """Ensure one account signup exists."""
+        account_key = game_account or ""
+        key = (guild_id, channel_id, phase_index, member_id, account_key)
+        try:
+            async with transaction(self.session_factory) as session:
+                if await session.get(HsQsMember, key) is None:
+                    session.add(
+                        HsQsMember(
+                            guild=guild_id,
+                            channel=channel_id,
+                            phase=phase_index,
+                            member=member_id,
+                            game_account=account_key,
+                            created_at=(
+                                time.time_ns() if created_at is None else created_at
+                            ),
+                        )
+                    )
+            return True
+        except SQLAlchemyError:
+            return False
 
     async def remove_signup(
         self,
@@ -300,23 +319,35 @@ class MemberRepository(Base):
         member_id: int,
         game_account: str | None,
     ) -> bool:
-        """Remove one account's signup without affecting the member's others."""
-        return await self.database.execute(
-            """
-            DELETE FROM HsQsMembers
-            WHERE Guild=? AND Channel=? AND Phase=? AND Member=? AND GameAccount=?
-            """,
-            (guild_id, channel_id, phase_index, member_id, game_account or ""),
-        )
+        """Remove one account signup."""
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(HsQsMember).where(
+                        HsQsMember.guild == guild_id,
+                        HsQsMember.channel == channel_id,
+                        HsQsMember.phase == phase_index,
+                        HsQsMember.member == member_id,
+                        HsQsMember.game_account == (game_account or ""),
+                    )
+                )
+            return True
+        except SQLAlchemyError:
+            return False
 
     async def remove(
         self, guild_id: int, member_id: int, channel_id: int | None = None
     ) -> bool:
-        """Remove signups but retain the member's historical base report."""
-        return await self.database.execute(
-            "DELETE FROM HsQsMembers WHERE Guild=? AND Member=?"
-            + (" AND Channel=?" if channel_id is not None else ""),
-            (guild_id, member_id, channel_id)
-            if channel_id is not None
-            else (guild_id, member_id),
-        )
+        """Remove signups while retaining destroyed-base reports."""
+        try:
+            async with transaction(self.session_factory) as session:
+                statement = delete(HsQsMember).where(
+                    HsQsMember.guild == guild_id,
+                    HsQsMember.member == member_id,
+                )
+                if channel_id is not None:
+                    statement = statement.where(HsQsMember.channel == channel_id)
+                await session.execute(statement)
+            return True
+        except SQLAlchemyError:
+            return False

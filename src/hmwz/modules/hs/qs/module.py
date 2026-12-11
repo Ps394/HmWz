@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import events, sqlite_db
+from hmwz import events
+from hmwz.db.errors import DatabaseError
+from hmwz.db.runtime import DatabaseBackend
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.module import Module
 from hmwz.modules.registry import register
@@ -41,7 +43,7 @@ class QsModule(Module):
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
         super().__init__(guild, client)
-        if not isinstance(self.database, sqlite_db.DatabaseBackend):
+        if not isinstance(self.database, DatabaseBackend):
             raise RuntimeError("Qs module requires a database.")
         self.qs = QsRepository(self.database)
         self.game_accounts = MemberGameAccountRepository(self.database)
@@ -55,6 +57,8 @@ class QsModule(Module):
 
     async def sync(self, startup: bool = False) -> bool:
         """Create only the independent Qs schema."""
+        if await self.qs.database.is_alembic_managed():
+            return True
         if not self.qs.database.manages_schema:
             return True
         return await self.qs.ensure_schema()
@@ -119,7 +123,7 @@ class QsModule(Module):
                     durations=durations,
                     ping_settings=ping_settings,
                 )
-            except (sqlite_db.DatabaseError, discord.HTTPException, RuntimeError):
+            except (DatabaseError, discord.HTTPException, RuntimeError):
                 _logger.exception(
                     "%s Failed to save Qs configuration.", log_guild(self.guild)
                 )
@@ -264,10 +268,8 @@ class QsModule(Module):
                     continue
                 async with self.publisher.lock(configuration.channel_id):
                     self.publisher.stop_view(phase.message_id)
-                    if not await self.qs.database.execute(
-                        "UPDATE HsQsPhases SET Thread=NULL, Message=NULL "
-                        "WHERE Guild=? AND Channel=? AND Phase=?",
-                        (self.guild.id, configuration.channel_id, phase.index),
+                    if not await self.qs.clear_thread(
+                        self.guild.id, configuration.channel_id, phase.index
                     ):
                         return False
                     return await self.publisher.refresh(configuration.channel_id)

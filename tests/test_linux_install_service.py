@@ -9,6 +9,28 @@ import sys
 import pytest
 
 
+def test_dashboard_installer_uses_adminer_and_isolated_database() -> None:
+    installer = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "install_dashboard.bash"
+    ).read_text(encoding="utf-8")
+    postgresql = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "install_postgresql.bash"
+    ).read_text(encoding="utf-8")
+
+    assert "install_adminer.bash" in installer
+    assert "HMWZ_DASHBOARD_DATABASE" in installer
+    assert "EnvironmentFile=$backup_environment_file" in installer
+    assert "install_pgadmin" not in installer
+    assert "HMWZ_DB_DASHBOARD_ROLE" not in postgresql
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES" not in postgresql
+
+
 @pytest.mark.skipif(
     os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
 )

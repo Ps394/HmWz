@@ -2,26 +2,27 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from dataclasses import dataclass
 
 import discord
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationRole
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class RegistrationRoleRepository(sqlite_db.Base):
+class RegistrationRoleRepository(SessionRepository):
     """Store registration role settings for guild channels."""
 
     table_name = "Registration_Roles"
+    model_type = RegistrationRole
     legacy_table_name = "Roles"
     settings_table_name = "Registration_Settings"
-
-    def __init__(self, database: sqlite_db.DatabaseBackend):
-        super().__init__(database)
 
     @dataclass(frozen=True)
     class TableCols:
@@ -180,24 +181,24 @@ class RegistrationRoleRepository(sqlite_db.Base):
             if permanent is not None and roles:
                 raise ValueError("Cannot provide both permanent and roles filters.")
 
-            query = f"SELECT COUNT(*) FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params = [guild.id]
+            statement = (
+                select(func.count())
+                .select_from(RegistrationRole)
+                .where(RegistrationRole.guild == guild.id)
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationRole.channel == channel_id)
 
             if permanent is not None:
-                query += f" AND {self.TableCols.Permanent} = ?"
-                params.append(permanent)
+                statement = statement.where(RegistrationRole.permanent == permanent)
             elif roles:
-                placeholders = ",".join("?" for _ in roles)
-                query += f" AND {self.TableCols.Role} IN ({placeholders})"
-                params.extend(roles)
+                statement = statement.where(RegistrationRole.role.in_(roles))
 
-            row = await self.database.fetch_one(query, tuple(params))
+            async with self.session_factory() as session:
+                count = await session.scalar(statement)
             _logger.debug(f"{self.log_prefix(guild)} WZ registration roles counted.")
-            return row[0] if row else 0
-        except Exception as e:
+            return count or 0
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to count WZ registration roles: {e}"
             )
@@ -222,37 +223,29 @@ class RegistrationRoleRepository(sqlite_db.Base):
             Matching role records, or ``None`` if none are found or the query fails.
         """
         try:
-            query = f"SELECT {self.TableCols.Channel}, {self.TableCols.Role}, {self.TableCols.Permanent}, {self.TableCols.Score} FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params = [guild.id]
+            statement = select(RegistrationRole).where(
+                RegistrationRole.guild == guild.id
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationRole.channel == channel_id)
 
             if permanent is not None:
-                query += f" AND {self.TableCols.Permanent} = ?"
-                params.append(permanent)
-
-            records = await self.database.fetch_all(query, tuple(params))
+                statement = statement.where(RegistrationRole.permanent == permanent)
+            async with self.session_factory() as session:
+                records = (await session.scalars(statement)).all()
             if not records:
                 return None
-
-            async def resolve_records(rec):
-                """
-                Convert a database row to a registration role record.
-                """
-                return self._Data(
+            return tuple(
+                self._Data(
                     guild_id=guild.id,
-                    role=rec[self.TableCols.Role],
-                    permanent=bool(rec[self.TableCols.Permanent]),
-                    score=rec[self.TableCols.Score],
-                    channel_id=rec[self.TableCols.Channel],
+                    role=record.role,
+                    permanent=bool(record.permanent),
+                    score=record.score,
+                    channel_id=record.channel,
                 )
-
-            out: list[RegistrationRoleRepository._Data] = await asyncio.gather(
-                *(resolve_records(rec) for rec in records)
+                for record in records
             )
-            return tuple(out) if out else None
-        except Exception as e:
+        except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to get WZ registration roles: {e}"
             )
@@ -288,37 +281,28 @@ class RegistrationRoleRepository(sqlite_db.Base):
                 if resolved_role_name is not None
                 else role_name
             )
-            executed = await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name}
-                    (Guild, Channel, Role, Permanent, Score)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(Guild, Role) DO UPDATE SET
-                    Permanent = excluded.Permanent,
-                    Score = excluded.Score
-                WHERE {self.table_name}.Channel = excluded.Channel
-                """,
-                (
-                    guild.id,
-                    channel_id,
-                    role,
-                    permanent is True,
-                    score,
-                ),
-            )
-            if not executed:
-                return False
-            saved_role = await self.database.fetch_one(
-                f"SELECT Channel FROM {self.table_name} WHERE Guild = ? AND Role = ?",
-                (guild.id, role),
-            )
-            if saved_role is None or saved_role[self.TableCols.Channel] != channel_id:
-                return False
+            async with transaction(self.session_factory) as session:
+                record = await session.get(RegistrationRole, (guild.id, role))
+                if record is None:
+                    session.add(
+                        RegistrationRole(
+                            guild=guild.id,
+                            channel=channel_id,
+                            role=role,
+                            permanent=bool(permanent),
+                            score=score or 1,
+                        )
+                    )
+                elif record.channel == channel_id:
+                    record.permanent = bool(permanent)
+                    record.score = score or 1
+                else:
+                    return False
             _logger.debug(
                 f"{self.log_prefix(guild)} Added WZ registration role {role_name}."
             )
             return True
-        except Exception as e:
+        except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to add WZ registration role "
                 f"{role_name}: {e}"
@@ -358,29 +342,26 @@ class RegistrationRoleRepository(sqlite_db.Base):
             )
             if role and roles:
                 raise ValueError("Cannot provide both role and roles filters.")
-            query = f"DELETE FROM {self.table_name} WHERE Guild = ?"
-            params = [guild.id]
+            statement = delete(RegistrationRole).where(
+                RegistrationRole.guild == guild.id
+            )
             if channel_id is not None:
-                query += " AND Channel = ?"
-                params.append(channel_id)
+                statement = statement.where(RegistrationRole.channel == channel_id)
             if role:
-                query += " AND Role = ?"
-                params.append(role)
+                statement = statement.where(RegistrationRole.role == role)
                 target = f"role {role_names[0]}"
             elif roles:
-                placeholders = ",".join("?" for _ in roles)
-                query += f" AND Role IN ({placeholders})"
-                params.extend(roles)
+                statement = statement.where(RegistrationRole.role.in_(roles))
                 target = f"roles {role_names}"
             else:
                 target = "all roles"
-            executed = await self.database.execute(query, tuple(params))
-            if executed:
-                _logger.debug(
-                    f"{self.log_prefix(guild)} Removed WZ registration role {target}."
-                )
-            return executed
-        except Exception as e:
+            async with transaction(self.session_factory) as session:
+                await session.execute(statement)
+            _logger.debug(
+                f"{self.log_prefix(guild)} Removed WZ registration role {target}."
+            )
+            return True
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to remove WZ registration role {target}: {e}"
             )

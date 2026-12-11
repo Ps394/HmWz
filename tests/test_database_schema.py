@@ -18,7 +18,7 @@ from hmwz.modules.registration.repositories import (
     RegistrationRoleRepository,
     RegistrationSettingsRepository,
 )
-from hmwz.sqlite_db import Base, Database
+from hmwz.db.legacy import Base, Database
 
 
 def make_repositories(database: Database) -> tuple[Base, ...]:

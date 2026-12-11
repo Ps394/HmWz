@@ -11,7 +11,7 @@ from hmwz.modules.registration.repositories import (
     MemberRegistrationRepository,
     RegistrationSettingsRepository,
 )
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.mark.asyncio

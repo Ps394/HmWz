@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import discord
 
-from hmwz import sqlite_db, client
+from hmwz import client
+from hmwz.db.runtime import DatabaseBackend
 
 
 class Module:
@@ -23,9 +24,7 @@ class Module:
         """
         self.guild = guild
         self.client = client
-        self.database: sqlite_db.DatabaseBackend | None = getattr(
-            client, "_database", None
-        )
+        self.database: DatabaseBackend | None = getattr(client, "_database", None)
 
     @classmethod
     async def create(cls, guild: discord.Guild, client):

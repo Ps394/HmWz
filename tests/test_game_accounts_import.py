@@ -12,7 +12,7 @@ from hmwz.configuration import MODERATOR_ROLES
 from hmwz.modules.hs.account.commands import import_accounts
 from hmwz.modules.hs.account.importer import AccountEntry, import_entries, parse_entries
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.mark.asyncio

@@ -232,13 +232,25 @@ Einstellungen sind:
 
 - `moderator_roles`: Rollennamen, die Moderations- und Einrichtungskommandos
   verwenden dürfen.
-- `database.backend`: `sqlite` oder `postgresql`.
+- `database.url`: SQLAlchemy-URL. Standard ist
+  `sqlite+aiosqlite:///data/data.db`; für PostgreSQL z. B.
+  `postgresql+psycopg://USER:PASSWORT@HOST:5432/hmwz`.
+- `database.backend`: Legacy-Fallback `sqlite` oder `postgresql`, wenn keine
+  URL gesetzt ist.
 - `database.folder` und `database.filename`: Speicherort bei Verwendung von
   SQLite. Standard ist `data/data.db`.
-- `database.url_env`: Name der Umgebungsvariable mit der PostgreSQL-URL.
-  Standard ist `HMWZ_DATABASE_URL`.
+- `database.url_env`: Name der Umgebungsvariable mit der Datenbank-URL.
+  Standard ist `HMWZ_DATABASE_URL`. `DB_URL` hat Vorrang, falls gesetzt.
 - `database.manage_schema`: Erlaubt dem Bot beim Start Schemaerstellung und
-  -migration. Auf Produktion wird nach dem Import `false` verwendet.
+  -migration. Versionierte Schemaänderungen werden mit `alembic upgrade head`
+  eingespielt.
+
+Eine leere Datenbank wird beim Bot-Start automatisch bis auf den aktuellen
+Alembic-Stand initialisiert. Bereits vorhandene Anwendungstabellen werden dabei
+nicht blind gestampt oder überschrieben. Nach der einmaligen Prüfung und Sicherung
+einer Alt-Datenbank kann deren Migrationsstand mit
+`alembic stamp 9337f8696815` gesetzt werden; danach erfolgt jedes weitere
+Deployment mit `alembic upgrade head` vor dem Bot-Start.
 - `monitoring`: Messintervall und Warnschwellen für CPU, Arbeitsspeicher,
   Datenträger und Temperatur.
 - `hs.wz`: Standardwerte der WZ-Registrierung, einschließlich maximaler und
@@ -259,14 +271,13 @@ PostgreSQL-Zugangsdaten gehören nicht in `configuration.json`. Lege auf der
 Produktionsmaschine eine Umgebungsvariable für den Bot-Dienst an:
 
 ```bash
-HMWZ_DATABASE_URL='postgresql://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz'
+HMWZ_DATABASE_URL='postgresql+psycopg://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz'
 ```
 
 Setze anschließend in der Env-Datei des Bot-Dienstes:
 
 ```ini
-HMWZ_DATABASE_URL=postgresql://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz
-HMWZ_DATABASE_BACKEND=postgresql
+HMWZ_DATABASE_URL=postgresql+psycopg://hmwz_bot:PASSWORT@127.0.0.1:5432/hmwz
 HMWZ_DATABASE_MANAGE_SCHEMA=0
 ```
 
@@ -281,7 +292,7 @@ Import die Zeilenanzahlen:
 ```bash
 sudo systemctl stop discordbot.service
 cp data/data.db data/data.db.pre-postgresql
-export HMWZ_DATABASE_URL='postgresql://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
+export HMWZ_DATABASE_URL='postgresql+psycopg://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
 ./venv/bin/python scripts/migrate_sqlite_to_postgres.py \
   --source data/data.db
 sudo systemctl start discordbot.service
@@ -324,12 +335,9 @@ und die Tests.
 
 ## Django-Dashboard
 
-Das Dashboard liegt in `dashboard/` und verwendet dieselbe PostgreSQL-Datenbank
-wie der Bot. Bestehende Bot-Tabellen sind in Django als `managed = False`
-abgebildet. Das Dashboard führt daher keine Schemaänderungen an Bot-Tabellen
-durch. Nur seine Authentifizierungs-, Sitzungs- und Audit-Tabellen werden über
-Django-Migrationen verwaltet. Persistente Backupaufträge werden ebenfalls in einer
-Django-Tabelle verwaltet.
+Das Dashboard liegt in `dashboard/` und verwendet eine eigene SQLite-Datenbank.
+Es erhält weder die Bot-URL noch Rechte auf die Bot-Tabellen. Django verwaltet nur
+Authentifizierung, Sitzungen, Auditdaten und persistente Backupaufträge.
 
 Für lokale Entwicklung:
 
@@ -340,62 +348,29 @@ export DJANGO_DEBUG=1
 ./venv/bin/python dashboard/manage.py runserver
 ```
 
-Ohne PostgreSQL-URL verwendet der lokale Entwicklungsmodus
-`dashboard/dashboard-dev.sqlite3`. Die Bot-Tabellen sind dann nicht verfügbar.
-Verwende für eine echte Verbindung:
+Ohne weitere Konfiguration verwendet das Dashboard
+`dashboard/dashboard-dev.sqlite3`. Für eine separate lokale oder produktive
+Dashboard-Datenbank kann optional ein eigener Pfad gesetzt werden:
 
 ```bash
-export DJANGO_DATABASE_URL='postgresql://hmwz_dashboard:PASSWORT@127.0.0.1:5432/hmwz'
+export HMWZ_DASHBOARD_DATABASE='/var/lib/hmwz-dashboard/dashboard.sqlite3'
 export DJANGO_SECRET_KEY='ZUFÄLLIGER_LANGER_WERT'
 export DJANGO_ALLOWED_HOSTS='dashboard.tailnet-name'
 ```
 
-Rolle und Verbindung für das Dashboard vorbereiten:
-
-```bash
-sudo -u postgres psql hmwz
-```
-
-```sql
-CREATE ROLE hmwz_dashboard LOGIN PASSWORD 'SICHERES_DASHBOARD_PASSWORT';
-GRANT CONNECT ON DATABASE hmwz TO hmwz_dashboard;
-GRANT USAGE ON SCHEMA public TO hmwz_dashboard;
-\q
-```
-
-Migrationen werden mit einer Schema-Rolle ausgeführt. In der Produktionssession
-wird dafür vorübergehend deren URL verwendet:
-
-```bash
-export DJANGO_DATABASE_URL='postgresql://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
-./venv/bin/python dashboard/manage.py migrate
-```
-
-Nach den Migrationen erhält die Dashboard-Laufzeitrolle Zugriff auf Botdaten und
-Django-Tabellen:
-
-```sql
-GRANT SELECT, INSERT, UPDATE, DELETE
-ON ALL TABLES IN SCHEMA public TO hmwz_dashboard;
-GRANT USAGE, SELECT, UPDATE
-ON ALL SEQUENCES IN SCHEMA public TO hmwz_dashboard;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE hmwz_migrate IN SCHEMA public
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hmwz_dashboard;
-ALTER DEFAULT PRIVILEGES FOR ROLE hmwz_migrate IN SCHEMA public
-GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO hmwz_dashboard;
-```
+Migrationen laufen direkt gegen diese eigene Dashboard-Datenbank. Es wird keine
+PostgreSQL-Rolle für Django benötigt.
 
 Anwendungsadministrator anlegen:
 
 ```bash
-export DJANGO_DATABASE_URL='postgresql://hmwz_dashboard:PASSWORT@127.0.0.1:5432/hmwz'
+export HMWZ_DASHBOARD_DATABASE='/var/lib/hmwz-dashboard/dashboard.sqlite3'
 ./venv/bin/python dashboard/manage.py createsuperuser
 ```
 
 Anschließend wird Gunicorn auf `127.0.0.1` oder einem Unix-Socket betrieben
-und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält
-ausschließlich die URL der Laufzeitrolle `hmwz_dashboard`. Serviceaktionen
+und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält nur
+die eigene Dashboard-Datenbank und den Bot-Service-Namen. Serviceaktionen
 werden als feste systemd-Befehle und mit dem Django-Recht
 `operations.can_control_bot_service` geschützt. Die Aktionen werden in einem
 unveränderlichen Audit-Log festgehalten.
@@ -415,14 +390,9 @@ Anzahl aufzubewahrender Exporte und die erforderliche freie Kapazität können
 weder `venv`, `.git`, Caches noch Logs; Logs stehen über einen separaten
 Download im Dashboard zur Verfügung.
 
-Optional installiert der Dashboard-Installer außerdem pgAdmin 4 in einem
-eigenen Python-Virtualenv und als lokalen Gunicorn-Dienst. Dafür wird bei einer
-interaktiven Installation nachgefragt oder `HMWZ_INSTALL_PGADMIN=1` gesetzt.
-Beim ersten Start müssen `PGADMIN_SETUP_EMAIL` und
-`PGADMIN_SETUP_PASSWORD` gesetzt oder interaktiv eingegeben werden. Der
-pgAdmin-Port bleibt an `127.0.0.1` gebunden; Apache veröffentlicht pgAdmin unter
-`/pgadmin/`. Im HmWz-Dashboard ist der Link nur für Django-Superuser sichtbar.
-
-Die pgAdmin-Login-Daten sind von den Django-Benutzern getrennt.
-`pgadmin4-venv/`, `/var/lib/pgadmin` und `/var/log/pgadmin` werden nicht in das
-reguläre HmWz-Backup aufgenommen.
+Optional installiert der Dashboard-Installer Adminer. Dafür wird interaktiv
+gefragt oder `HMWZ_INSTALL_ADMINER=1` gesetzt. Adminer läuft nur auf
+`127.0.0.1`; Apache veröffentlicht es unter `/adminer/`. Die Oberfläche
+unterstützt PostgreSQL und SQLite und speichert keine Datenbank-Zugangsdaten.
+Die Anmeldung erfolgt ausdrücklich mit der gewünschten Datenbankverbindung.
+Der Link im Dashboard ist nur für Django-Superuser sichtbar.

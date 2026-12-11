@@ -56,10 +56,12 @@ def add_target_field(
     context: discord.Guild | discord.Interaction,
     target_at: datetime,
     end_at: datetime,
+    *,
+    name_key: str = "donation.type.rush.overview.target",
 ) -> None:
     """Highlight the target separately and explicitly mark when it is reached."""
     embed.add_field(
-        name=t(context, "donation.type.rush.overview.target"),
+        name=t(context, name_key),
         value=f"**{discord.utils.format_dt(target_at, 'F')}**\n"
         + t(
             context,

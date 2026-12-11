@@ -16,7 +16,7 @@ from hmwz.modules.registration.module import RegistrationModule
 from hmwz.modules.registration.repositories import (
     RegistrationSnapshotMessageRepository,
 )
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.repository import SessionRepository
 
 from hmwz.modules.snapshots import Snapshot
 
@@ -80,7 +80,7 @@ class RegistrationSnapshotBuilder:
             if member_id is None:
                 _logger.warning(
                     "%s Skipping registration without a member ID in channel %s.",
-                    sqlite_db.Base.log_prefix(self.guild),
+                    SessionRepository.log_prefix(self.guild),
                     channel_id,
                 )
                 continue

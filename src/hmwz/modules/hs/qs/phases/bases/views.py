@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import sqlite_db
+from hmwz.db.errors import DatabaseError
 from hmwz.i18n import t
 from hmwz.ui.components.localized import LocalizedButton
 from hmwz.ui.messages import delete_temporary_message, send_interaction_response
@@ -184,7 +184,7 @@ class ReportButton(LocalizedButton):
             reports = await self.module.qs.reports(
                 self.module.guild.id, self.channel_id
             )
-        except sqlite_db.DatabaseError:
+        except DatabaseError:
             _logger.exception(
                 "Failed to load Qs reporting accounts for member %s.",
                 interaction.user.id,

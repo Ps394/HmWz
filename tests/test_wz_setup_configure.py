@@ -20,7 +20,7 @@ from hmwz.modules.registration.commands.setup.config.draft import (
     RegistrationSetupDraft,
 )
 from hmwz.modules.registration.repositories import RegistrationSettingsRepository
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 
 
 def registration_draft(

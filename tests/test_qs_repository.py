@@ -18,7 +18,7 @@ from hmwz.modules.hs.qs.repositories.bases import (
     InvalidGameAccount,
 )
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
-from hmwz.sqlite_db import Database
+from hmwz.db.legacy import Database
 from hmwz.ui.components.timestamp_input import parse_local_datetime, resolve_timezone
 
 

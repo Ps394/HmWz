@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+
+from sqlalchemy.engine import make_url
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 PROJECT_DIR = BASE_DIR.parent
@@ -70,26 +71,35 @@ TEMPLATES = [
 
 
 def database_settings() -> dict[str, object]:
-    """Build Django database settings from the configured PostgreSQL URL."""
-    url = os.environ.get("DJANGO_DATABASE_URL") or os.environ.get("HMWZ_DATABASE_URL")
+    """Build an isolated database configuration for Django dashboard state."""
+    url = os.environ.get("DJANGO_DATABASE_URL")
     if not url:
-        if not DEBUG:
-            raise RuntimeError(
-                "DJANGO_DATABASE_URL or HMWZ_DATABASE_URL is required in production."
-            )
         return {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "dashboard-dev.sqlite3",
+            "NAME": Path(
+                os.environ.get(
+                    "HMWZ_DASHBOARD_DATABASE",
+                    str(BASE_DIR / "dashboard-dev.sqlite3"),
+                )
+            ).resolve(),
         }
-    parsed = urlparse(url)
-    if parsed.scheme not in {"postgres", "postgresql"}:
-        raise RuntimeError("Django requires a PostgreSQL database URL.")
+    parsed = make_url(url)
+    if parsed.get_backend_name() == "sqlite":
+        database = parsed.database
+        if not database:
+            raise RuntimeError("The SQLite database URL must include a file path.")
+        return {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(database).resolve(),
+        }
+    if parsed.get_backend_name() != "postgresql":
+        raise RuntimeError("Django supports SQLite or PostgreSQL database URLs.")
     return {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": parsed.path.lstrip("/"),
-        "USER": unquote(parsed.username or ""),
-        "PASSWORD": unquote(parsed.password or ""),
-        "HOST": parsed.hostname or "127.0.0.1",
+        "NAME": parsed.database or "",
+        "USER": parsed.username or "",
+        "PASSWORD": parsed.password or "",
+        "HOST": parsed.host or "127.0.0.1",
         "PORT": parsed.port or 5432,
         "CONN_MAX_AGE": 60,
         "OPTIONS": {"connect_timeout": 5},
@@ -142,6 +152,7 @@ HMWZ_BOT_PROJECT = Path(os.environ.get("HMWZ_BOT_PROJECT", str(PROJECT_DIR))).re
 HMWZ_BOT_LOG = Path(
     os.environ.get("HMWZ_BOT_LOG", str(HMWZ_BOT_PROJECT / "logs" / "bot.log"))
 ).resolve()
+HMWZ_BOT_DATABASE_URL = os.environ.get("HMWZ_BOT_DATABASE_URL", "")
 HMWZ_BOT_DATABASE = Path(
     os.environ.get("HMWZ_BOT_DATABASE", str(HMWZ_BOT_PROJECT / "data" / "data.db"))
 ).resolve()
@@ -156,9 +167,9 @@ HMWZ_BACKUP_MIN_FREE_MIB = max(
     0,
     int(os.environ.get("HMWZ_BACKUP_MIN_FREE_MIB", "256")),
 )
-HMWZ_PGADMIN_ENABLED = os.environ.get("HMWZ_PGADMIN_ENABLED", "0").lower() in {
+HMWZ_ADMINER_ENABLED = os.environ.get("HMWZ_ADMINER_ENABLED", "0").lower() in {
     "1",
     "true",
     "yes",
 }
-HMWZ_PGADMIN_URL = os.environ.get("HMWZ_PGADMIN_URL", "/pgadmin/")
+HMWZ_ADMINER_URL = os.environ.get("HMWZ_ADMINER_URL", "/adminer/")

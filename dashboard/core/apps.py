@@ -4,8 +4,8 @@ from django.apps import AppConfig
 
 
 class CoreConfig(AppConfig):
-    """Configure the dashboard's bot-data application."""
+    """Configure dashboard-owned shared application behavior."""
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "core"
-    verbose_name = "HmWz-Daten"
+    verbose_name = "HmWz-Dashboard"

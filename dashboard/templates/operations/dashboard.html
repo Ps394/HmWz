@@ -354,8 +354,8 @@
           <a class="btn secondary download-ready" id="downloadBotBackup" hidden>Bot Backup herunterladen</a>
           <a class="btn secondary download-ready" id="downloadDatabaseExport" hidden>DB Export herunterladen</a>
           <a class="btn secondary" href="{% url 'operations:download-logs' %}">Log Export</a>
-          {% if pgadmin_url %}
-            <a class="btn secondary" href="{{ pgadmin_url }}" target="_blank" rel="noopener noreferrer">pgAdmin 4</a>
+          {% if adminer_url %}
+            <a class="btn secondary" href="{{ adminer_url }}" target="_blank" rel="noopener noreferrer">Adminer</a>
           {% endif %}
         </div>
       </section>

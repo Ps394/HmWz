@@ -1,27 +1,30 @@
-"""Copy an initialized HmWz SQLite database into PostgreSQL."""
+"""Copy an initialized HmWz SQLite database into PostgreSQL via SQLAlchemy."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import os
+import re
 import sqlite3
-import sys
 from pathlib import Path
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Integer,
+    MetaData,
+    Table,
+    create_engine,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import CITEXT
+from sqlalchemy.engine import Connection, Engine, make_url
 
-import psycopg
-from psycopg import sql
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-from hmwz.sqlite_db import _translate_postgres_sql  # noqa: E402
-
-
-def table_order(
-    tables: dict[str, list[str]],
-) -> tuple[str, ...]:
-    """Return tables in dependency order."""
+def table_order(tables: dict[str, list[str]]) -> tuple[str, ...]:
+    """Return tables in foreign-key dependency order."""
     result: list[str] = []
     pending = dict(tables)
     while pending:
@@ -41,10 +44,6 @@ def table_order(
     return tuple(result)
 
 
-def _quote_sqlite_identifier(identifier: str) -> str:
-    return '"' + identifier.replace('"', '""') + '"'
-
-
 def _convert_sqlite_values(
     connection: sqlite3.Connection,
     table_name: str,
@@ -52,7 +51,7 @@ def _convert_sqlite_values(
 ) -> list[tuple[object, ...]]:
     """Convert SQLite scalar representations to PostgreSQL-compatible values."""
     schema = connection.execute(
-        f"PRAGMA table_info({_quote_sqlite_identifier(table_name)})"
+        f'PRAGMA table_info("{table_name.replace(chr(34), chr(34) * 2)}")'
     ).fetchall()
     boolean_columns = {
         column["name"] for column in schema if str(column["type"]).upper() == "BOOLEAN"
@@ -71,142 +70,134 @@ def _convert_sqlite_values(
     ]
 
 
-def _read_schema(
-    connection: sqlite3.Connection,
-) -> tuple[
-    dict[str, str],
-    dict[str, list[str]],
-    list[str],
-]:
-    definitions: dict[str, str] = {}
-    dependencies: dict[str, list[str]] = {}
-    indexes: list[str] = []
-    schema_rows = connection.execute(
-        """
-        SELECT type, name, sql
-        FROM sqlite_master
-        WHERE type IN ('table', 'index')
-          AND name NOT LIKE 'sqlite_%'
-          AND sql IS NOT NULL
-        ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name
-        """
-    ).fetchall()
-    for object_type, name, definition in schema_rows:
-        if object_type == "table":
-            definitions[name] = definition
-            foreign_keys = connection.execute(
-                f"PRAGMA foreign_key_list({_quote_sqlite_identifier(name)})"
-            ).fetchall()
-            dependencies[name] = sorted({row[2] for row in foreign_keys})
-        else:
-            indexes.append(definition)
-    return definitions, dependencies, indexes
+def _target_engine(connection_string: str) -> Engine:
+    """Build a synchronous PostgreSQL engine from a supported SQLAlchemy URL."""
+    url = make_url(connection_string)
+    if url.get_backend_name() != "postgresql":
+        raise ValueError("The migration target must be a PostgreSQL URL.")
+    if url.drivername in {"postgres", "postgresql", "postgresql+psycopg2"}:
+        url = url.set(drivername="postgresql+psycopg")
+    return create_engine(url)
+
+
+def _postgres_table(table: Table, metadata: MetaData) -> Table:
+    """Copy a reflected SQLite table while removing SQLite-only collation."""
+    copied = table.to_metadata(metadata)
+    for column in copied.columns:
+        if getattr(column.type, "collation", None) == "NOCASE":
+            column.type = CITEXT()
+        elif isinstance(column.type, Integer) and not isinstance(
+            column.type, (BigInteger, Boolean)
+        ):
+            column.type = BigInteger()
+        column.autoincrement = (
+            len(copied.primary_key.columns) == 1
+            and column.name.casefold() == "id"
+            and column.primary_key
+        )
+    for constraint in copied.constraints:
+        if not isinstance(constraint, CheckConstraint):
+            continue
+        expression = str(constraint.sqltext)
+        for column in sorted(copied.columns, key=lambda item: -len(item.name)):
+            expression = re.sub(
+                rf'(?<!")\b{re.escape(column.name)}\b(?!")',
+                f'"{column.name}"',
+                expression,
+            )
+        constraint.sqltext = text(expression)
+    return copied
+
+
+def _reset_sequences(connection: Connection, tables: list[Table]) -> None:
+    """Synchronize PostgreSQL identity sequences with migrated primary keys."""
+    for table in tables:
+        if len(table.primary_key.columns) != 1:
+            continue
+        for column in table.primary_key.columns:
+            if column.autoincrement is not True:
+                continue
+            connection.execute(
+                text(
+                    """
+                    SELECT setval(
+                        pg_get_serial_sequence(:table_name, :column_name),
+                        COALESCE(MAX_value, 1),
+                        MAX_value IS NOT NULL
+                    )
+                    FROM (
+                        SELECT MAX(%s) AS MAX_value
+                        FROM %s
+                    ) AS sequence_source
+                    """
+                    % (f'"{column.name}"', f'"{table.name}"')
+                ),
+                {
+                    "table_name": f'"{table.name}"',
+                    "column_name": column.name,
+                },
+            )
+
+
+def _migrate_sync(source: Path, connection_string: str) -> dict[str, int]:
+    """Copy reflected tables and rows between two SQLAlchemy engines."""
+    source_engine = create_engine(f"sqlite:///{source.as_posix()}")
+    target_engine = _target_engine(connection_string)
+    source_metadata = MetaData()
+    source_metadata.reflect(bind=source_engine)
+    target_metadata = MetaData()
+    target_tables = [
+        _postgres_table(table, target_metadata)
+        for table in source_metadata.sorted_tables
+    ]
+    counts: dict[str, int] = {}
+
+    with target_engine.begin() as target:
+        target.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS citext")
+        target_metadata.create_all(target)
+        for table in target_tables:
+            existing = target.execute(select(table).limit(1)).first()
+            if existing is not None:
+                raise RuntimeError(
+                    f"Target table {table.name!r} is not empty; "
+                    "use an empty PostgreSQL schema."
+                )
+
+        with source_engine.connect() as source_connection:
+            for source_table, target_table in zip(
+                source_metadata.sorted_tables, target_tables, strict=True
+            ):
+                records = [
+                    dict(row)
+                    for row in source_connection.execute(
+                        select(source_table)
+                    ).mappings()
+                ]
+                counts[source_table.name] = len(records)
+                if records:
+                    target.execute(target_table.insert(), records)
+        _reset_sequences(target, target_tables)
+
+        for table in target_tables:
+            actual = target.execute(
+                text(f'SELECT COUNT(*) FROM "{table.name}"')
+            ).scalar_one()
+            if actual != counts[table.name]:
+                raise RuntimeError(
+                    f"Row-count mismatch for {table.name}: "
+                    f"expected {counts[table.name]}, got {actual}."
+                )
+    source_engine.dispose()
+    target_engine.dispose()
+    return counts
 
 
 async def migrate(source: Path, connection_string: str) -> dict[str, int]:
     """Copy all application tables and verify row counts."""
-    source = source.expanduser().resolve()
-    if not source.is_file():
-        raise FileNotFoundError(f"SQLite database does not exist: {source}")
-
-    sqlite = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
-    sqlite.row_factory = sqlite3.Row
-    try:
-        definitions, dependencies, indexes = _read_schema(sqlite)
-        ordered_tables = table_order(dependencies)
-        counts: dict[str, int] = {}
-
-        async with await psycopg.AsyncConnection.connect(
-            connection_string, autocommit=False
-        ) as postgres:
-            async with postgres.cursor() as cursor:
-                await cursor.execute("CREATE EXTENSION IF NOT EXISTS citext")
-                for table_name in ordered_tables:
-                    await cursor.execute(
-                        _translate_postgres_sql(definitions[table_name])
-                    )
-                    rows = sqlite.execute(
-                        f"SELECT * FROM {_quote_sqlite_identifier(table_name)}"
-                    ).fetchall()
-                    counts[table_name] = len(rows)
-                    if not rows:
-                        continue
-
-                    columns = tuple(rows[0].keys())
-                    identifiers = sql.SQL(", ").join(
-                        sql.Identifier(column.lower()) for column in columns
-                    )
-                    placeholders = sql.SQL(", ").join(
-                        sql.Placeholder() for _ in columns
-                    )
-                    statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
-                        sql.Identifier(table_name.lower()),
-                        identifiers,
-                        placeholders,
-                    )
-                    existing = await cursor.execute(
-                        sql.SQL("SELECT COUNT(*) FROM {}").format(
-                            sql.Identifier(table_name.lower())
-                        )
-                    )
-                    existing_count = (await existing.fetchone() or (0,))[0]
-                    if existing_count:
-                        raise RuntimeError(
-                            f"Target table {table_name!r} is not empty; "
-                            "use an empty PostgreSQL schema."
-                        )
-                    values = _convert_sqlite_values(sqlite, table_name, rows)
-                    await cursor.executemany(statement, values)
-
-                for definition in indexes:
-                    await cursor.execute(_translate_postgres_sql(definition))
-
-                for table_name in counts:
-                    identity_result = await cursor.execute(
-                        """
-                        SELECT column_name
-                        FROM information_schema.columns
-                        WHERE table_schema = current_schema()
-                          AND table_name = %s
-                          AND is_identity = 'YES'
-                        """,
-                        (table_name.lower(),),
-                    )
-                    identity_columns = await identity_result.fetchall()
-                    for (column_name,) in identity_columns:
-                        await cursor.execute(
-                            sql.SQL(
-                                """
-                                SELECT setval(
-                                    pg_get_serial_sequence(%s, %s),
-                                    COALESCE(MAX({column}), 1),
-                                    MAX({column}) IS NOT NULL
-                                )
-                                FROM {table}
-                                """
-                            ).format(
-                                column=sql.Identifier(column_name),
-                                table=sql.Identifier(table_name.lower()),
-                            ),
-                            (table_name.lower(), column_name),
-                        )
-
-                for table_name, expected in counts.items():
-                    result = await cursor.execute(
-                        sql.SQL("SELECT COUNT(*) FROM {}").format(
-                            sql.Identifier(table_name.lower())
-                        )
-                    )
-                    actual = (await result.fetchone() or (0,))[0]
-                    if actual != expected:
-                        raise RuntimeError(
-                            f"Row-count mismatch for {table_name}: "
-                            f"expected {expected}, got {actual}."
-                        )
-            await postgres.commit()
-        return counts
-    finally:
-        sqlite.close()
+    resolved = source.expanduser().resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"SQLite database does not exist: {resolved}")
+    return await asyncio.to_thread(_migrate_sync, resolved, connection_string)
 
 
 def parse_args() -> argparse.Namespace:
@@ -223,7 +214,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--postgres-url-env",
         default="HMWZ_DATABASE_URL",
-        help="Environment variable containing the PostgreSQL connection URL.",
+        help="Environment variable containing the PostgreSQL URL.",
     )
     return parser.parse_args()
 

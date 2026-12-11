@@ -45,8 +45,6 @@ class DonationOverview:
                 accelerated_hours=accelerated_hours,
                 target_at=channel.target_at,
             )
-        else:
-            embed.timestamp = None
         embed.add_field(
             name=t(guild, "donation.overview.donations_status"),
             value=t(

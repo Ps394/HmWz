@@ -48,7 +48,10 @@ async def reset(interaction: discord.Interaction) -> None:
         return
 
     if donation_type.kind == "time_reduction":
-        timezone_name = await module.client.get_guild_timezone(guild.id)
+        client = getattr(module, "client", None)
+        timezone_name = (
+            await client.get_guild_timezone(guild.id) if client is not None else "UTC"
+        )
         await interaction.response.send_modal(
             DonationRushResetModal(
                 module,

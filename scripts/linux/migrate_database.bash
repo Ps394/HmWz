@@ -10,7 +10,7 @@ hmwz_require_commands sudo
 
 source_file="${HMWZ_SQLITE_DATABASE:-$PROJECT_DIR/data/data.db}"
 env_dir="$(hmwz_instance_env_dir)"
-environment_file="${HMWZ_DASHBOARD_ENV_FILE:-$env_dir/dashboard.env}"
+environment_file="${HMWZ_BACKUP_ENV_FILE:-$env_dir/backup.env}"
 migration_file="${HMWZ_MIGRATION_ENV_FILE:-$env_dir/migration.env}"
 bot_environment_file="${HMWZ_DATABASE_ENV_FILE:-$env_dir/bot.env}"
 if [ ! -f "$source_file" ]; then
@@ -49,14 +49,14 @@ db_name="$(hmwz_sql_identifier "$db_name")"
 instance="$(hmwz_instance_name)"
 safe_instance="${instance//[^A-Za-z0-9_]/_}"
 bot_role_default=hmwz_bot
-dashboard_role_default=hmwz_dashboard
+backup_role_default=hmwz_backup
 if [ "$instance" != production ]; then
     bot_role_default="hmwz_${safe_instance}_bot"
-    dashboard_role_default="hmwz_${safe_instance}_dashboard"
+    backup_role_default="hmwz_${safe_instance}_backup"
 fi
 bot_role="$(hmwz_sql_identifier "${HMWZ_DB_BOT_ROLE:-$bot_role_default}")"
-dashboard_role="$(hmwz_sql_identifier \
-    "${HMWZ_DB_DASHBOARD_ROLE:-$dashboard_role_default}")"
+backup_role="$(hmwz_sql_identifier \
+    "${HMWZ_DB_BACKUP_ROLE:-$backup_role_default}")"
 if sudo -u postgres psql -Atq -d "$db_name" -c \
     "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"; then
     table_count="$(sudo -u postgres psql -Atq -d "$db_name" -c \
@@ -94,8 +94,8 @@ hmwz_set_env_value "$bot_environment_file" HMWZ_DATABASE_MANAGE_SCHEMA 0
 sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$db_name" <<SQL
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $bot_role;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $bot_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO $dashboard_role;
-GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO $dashboard_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO $backup_role;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $backup_role;
 SQL
 
 echo "SQLite data migrated and the bot environment switched to PostgreSQL."

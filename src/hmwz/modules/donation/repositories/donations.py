@@ -6,14 +6,29 @@ import logging
 import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from typing import cast
 
-import aiosqlite
 import discord
+from sqlalchemy import delete, inspect, select, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hmwz import sqlite_db
+from hmwz.db.models import (
+    Donation as DonationEntry,
+)
+from hmwz.db.models import (
+    DonationChannel as DonationChannelRecord,
+)
+from hmwz.db.models import (
+    DonationType as DonationTypeRecord,
+)
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 from ..models import (
     DonationChannel,
+    DonationInputMode,
+    DonationKind,
     DonationRank,
     DonationRecord,
     DonationSummary,
@@ -30,14 +45,15 @@ from ..type.rush.validation import donation_timezone
 _logger = logging.getLogger(__name__)
 
 
-class DonationRepository(sqlite_db.Base):
+class DonationRepository(SessionRepository):
     """Stores channel setup and donation entries."""
 
     channel_table_name = "Donation_Channels"
     type_table_name = "Donation_Channel_Types"
     entry_table_name = "Donations"
+    model_type = DonationChannelRecord
 
-    def __init__(self, database: sqlite_db.DatabaseBackend) -> None:
+    def __init__(self, database: object) -> None:
         super().__init__(database)
         self._donation_lock = asyncio.Lock()
 
@@ -177,7 +193,7 @@ class DonationRepository(sqlite_db.Base):
     async def configure_channel(
         self,
         *,
-        connection: aiosqlite.Connection | None = None,
+        connection: AsyncSession | None = None,
         guild: discord.Guild,
         channel_id: int,
         title: str,
@@ -228,52 +244,37 @@ class DonationRepository(sqlite_db.Base):
             if rush_start_at is not None
             else None
         )
-        try:
-            query = f"""
-                INSERT INTO {self.channel_table_name}
-                    (
-                        Guild, Channel, Title, Description, GoalHours, RecentLimit,
-                        ShowRanking, RushStartAt, Timezone, ShowDonations,
-                        DonationsEnabled, ExportChannel, TargetAt, RankingChannel
-                    )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (Guild, Channel) DO UPDATE SET
-                    Title = excluded.Title,
-                    Description = excluded.Description,
-                    GoalHours = excluded.GoalHours,
-                    RecentLimit = excluded.RecentLimit,
-                    ShowRanking = excluded.ShowRanking,
-                    RushStartAt = excluded.RushStartAt,
-                    Timezone = excluded.Timezone,
-                    ShowDonations = excluded.ShowDonations,
-                    DonationsEnabled = excluded.DonationsEnabled,
-                    ExportChannel = excluded.ExportChannel,
-                    TargetAt = excluded.TargetAt,
-                    RankingChannel = excluded.RankingChannel
-                """
-            params = (
-                guild.id,
-                channel_id,
-                title,
-                description,
-                goal_hours,
-                recent_limit,
-                int(show_ranking),
-                stored_start,
-                timezone_name,
-                int(show_donations),
-                int(donations_enabled),
-                export_channel_id,
+
+        async def save(session: AsyncSession) -> None:
+            row = await session.get(DonationChannelRecord, (guild.id, channel_id))
+            if row is None:
+                row = DonationChannelRecord(guild=guild.id, channel=channel_id)
+                session.add(row)
+            row.title = title
+            row.description = description
+            row.goal_hours = goal_hours
+            row.recent_limit = recent_limit
+            row.show_ranking = int(show_ranking)
+            row.rush_start_at = stored_start
+            row.timezone = timezone_name
+            row.show_donations = int(show_donations)
+            row.donations_enabled = int(donations_enabled)
+            row.export_channel = export_channel_id
+            row.target_at = (
                 target_at.astimezone(timezone.utc).isoformat()
                 if target_at is not None
-                else None,
-                ranking_channel_id,
+                else None
             )
+            row.ranking_channel = ranking_channel_id
+
+        try:
             if connection is not None:
-                await connection.execute(query, params)
-                return True
-            return await self.database.execute(query, params)
-        except Exception:
+                await save(connection)
+            else:
+                async with transaction(self.session_factory) as session:
+                    await save(session)
+            return True
+        except SQLAlchemyError:
             if connection is not None:
                 raise
             _logger.exception(
@@ -286,40 +287,35 @@ class DonationRepository(sqlite_db.Base):
     async def configure_type(
         self,
         *,
-        connection: aiosqlite.Connection | None = None,
+        connection: AsyncSession | None = None,
         guild: discord.Guild,
         channel_id: int,
         donation_type: DonationType,
     ) -> bool:
         """Set the channel's only donation unit and its entry options."""
-        try:
-            query = f"""
-                INSERT INTO {self.type_table_name}
-                    (Guild, Channel, Name, Kind, Unit, InputMode, Choices, TimeReductions)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (Guild, Channel) DO UPDATE SET
-                    Name = excluded.Name,
-                    Kind = excluded.Kind,
-                    Unit = excluded.Unit,
-                    InputMode = excluded.InputMode,
-                    Choices = excluded.Choices,
-                    TimeReductions = excluded.TimeReductions
-                """
-            params = (
-                guild.id,
-                channel_id,
-                donation_type.name,
-                donation_type.kind,
-                donation_type.unit,
-                donation_type.input_mode,
-                json.dumps(donation_type.choices, ensure_ascii=False),
-                json.dumps(donation_type.time_reductions, ensure_ascii=False),
+
+        async def save(session: AsyncSession) -> None:
+            row = await session.get(DonationTypeRecord, (guild.id, channel_id))
+            if row is None:
+                row = DonationTypeRecord(guild=guild.id, channel=channel_id)
+                session.add(row)
+            row.name = donation_type.name
+            row.kind = donation_type.kind
+            row.unit = donation_type.unit
+            row.input_mode = donation_type.input_mode
+            row.choices = json.dumps(donation_type.choices, ensure_ascii=False)
+            row.time_reductions = json.dumps(
+                donation_type.time_reductions, ensure_ascii=False
             )
+
+        try:
             if connection is not None:
-                await connection.execute(query, params)
-                return True
-            return await self.database.execute(query, params)
-        except Exception:
+                await save(connection)
+            else:
+                async with transaction(self.session_factory) as session:
+                    await save(session)
+            return True
+        except SQLAlchemyError:
             if connection is not None:
                 raise
             _logger.exception(
@@ -332,19 +328,24 @@ class DonationRepository(sqlite_db.Base):
     async def get_channels(self, *, guild: discord.Guild) -> tuple[int, ...]:
         """Return channels with complete donation configuration."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT c.Channel
-                FROM {self.channel_table_name} AS c
-                JOIN {self.type_table_name} AS t
-                    ON t.Guild = c.Guild AND t.Channel = c.Channel
-                WHERE c.Guild = ?
-                ORDER BY c.Channel
-                """,
-                (guild.id,),
-            )
-            return tuple(row["Channel"] for row in rows)
-        except Exception:
+            async with self.session_factory() as session:
+                values = (
+                    await session.scalars(
+                        select(DonationChannelRecord.channel)
+                        .join(
+                            DonationTypeRecord,
+                            (DonationChannelRecord.guild == DonationTypeRecord.guild)
+                            & (
+                                DonationChannelRecord.channel
+                                == DonationTypeRecord.channel
+                            ),
+                        )
+                        .where(DonationChannelRecord.guild == guild.id)
+                        .order_by(DonationChannelRecord.channel)
+                    )
+                ).all()
+            return tuple(values)
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to list donation channels.", self.log_prefix(guild)
             )
@@ -357,33 +358,33 @@ class DonationRepository(sqlite_db.Base):
                     ExportChannel, TargetAt, RankingChannel
     """
 
-    def _row_to_channel(self, row: aiosqlite.Row) -> DonationChannel:
+    def _row_to_channel(self, row: DonationChannelRecord) -> DonationChannel:
         """Map a channel settings row onto the immutable configuration model."""
         return DonationChannel(
-            channel_id=row["Channel"],
-            overview_message_id=row["Message"],
-            ranking_message_id=row["RankingMessage"],
-            history_message_id=row["SummaryMessage"],
-            title=row["Title"],
-            description=row["Description"],
-            goal_hours=row["GoalHours"],
-            recent_limit=row["RecentLimit"],
-            show_ranking=bool(row["ShowRanking"]),
+            channel_id=row.channel,
+            overview_message_id=row.message,
+            ranking_message_id=row.ranking_message,
+            history_message_id=row.summary_message,
+            title=row.title,
+            description=row.description,
+            goal_hours=row.goal_hours,
+            recent_limit=row.recent_limit,
+            show_ranking=bool(row.show_ranking),
             rush_start_at=(
-                self._parse_rush_start(row["RushStartAt"])
-                if row["RushStartAt"] is not None
+                self._parse_rush_start(row.rush_start_at)
+                if row.rush_start_at is not None
                 else None
             ),
-            current_cycle=row["CurrentCycle"],
-            show_donations=bool(row["ShowDonations"]),
-            donations_enabled=bool(row["DonationsEnabled"]),
-            export_channel_id=row["ExportChannel"],
+            current_cycle=row.current_cycle,
+            show_donations=bool(row.show_donations),
+            donations_enabled=bool(row.donations_enabled),
+            export_channel_id=row.export_channel,
             target_at=(
-                self._parse_rush_start(row["TargetAt"])
-                if row["TargetAt"] is not None
+                self._parse_rush_start(row.target_at)
+                if row.target_at is not None
                 else None
             ),
-            ranking_channel_id=row["RankingChannel"],
+            ranking_channel_id=row.ranking_channel,
         )
 
     async def get_channel(
@@ -391,18 +392,12 @@ class DonationRepository(sqlite_db.Base):
     ) -> DonationChannel | None:
         """Return a channel's persistent overview settings."""
         try:
-            row = await self.database.fetch_one(
-                f"""
-                SELECT {self._CHANNEL_COLUMNS}
-                FROM {self.channel_table_name}
-                WHERE Guild = ? AND Channel = ?
-                """,
-                (guild.id, channel_id),
-            )
+            async with self.session_factory() as session:
+                row = await session.get(DonationChannelRecord, (guild.id, channel_id))
             if row is None:
                 return None
             return self._row_to_channel(row)
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to load donation channel %s.",
                 self.log_prefix(guild),
@@ -417,17 +412,17 @@ class DonationRepository(sqlite_db.Base):
         if not message_ids:
             return ()
         try:
-            placeholders = ", ".join("?" for _ in message_ids)
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT {self._CHANNEL_COLUMNS}
-                FROM {self.channel_table_name}
-                WHERE Guild = ? AND RankingMessage IN ({placeholders})
-                """,
-                (guild.id, *message_ids),
-            )
+            async with self.session_factory() as session:
+                rows = (
+                    await session.scalars(
+                        select(DonationChannelRecord).where(
+                            DonationChannelRecord.guild == guild.id,
+                            DonationChannelRecord.ranking_message.in_(message_ids),
+                        )
+                    )
+                ).all()
             return tuple(self._row_to_channel(row) for row in rows)
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to look up donation ranking messages.",
                 self.log_prefix(guild),
@@ -446,19 +441,25 @@ class DonationRepository(sqlite_db.Base):
         """Save or clear one of the channel's public message IDs."""
         if ranking and history:
             raise ValueError("A donation message cannot be both ranking and history.")
-        column = (
-            "RankingMessage" if ranking else "SummaryMessage" if history else "Message"
-        )
         try:
-            return await self.database.execute(
-                f"""
-                UPDATE {self.channel_table_name}
-                SET {column} = ?
-                WHERE Guild = ? AND Channel = ?
-                """,
-                (message_id, guild.id, channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                values = (
+                    {"ranking_message": message_id}
+                    if ranking
+                    else {"summary_message": message_id}
+                    if history
+                    else {"message": message_id}
+                )
+                await session.execute(
+                    update(DonationChannelRecord)
+                    .where(
+                        DonationChannelRecord.guild == guild.id,
+                        DonationChannelRecord.channel == channel_id,
+                    )
+                    .values(**values)
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to store donation message for channel %s.",
                 self.log_prefix(guild),
@@ -471,23 +472,17 @@ class DonationRepository(sqlite_db.Base):
     ) -> DonationType | None:
         """Return the one configured donation type for a channel."""
         try:
-            row = await self.database.fetch_one(
-                f"""
-                SELECT Name, Kind, Unit, InputMode, Choices, TimeReductions
-                FROM {self.type_table_name}
-                WHERE Guild = ? AND Channel = ?
-                """,
-                (guild.id, channel_id),
-            )
+            async with self.session_factory() as session:
+                row = await session.get(DonationTypeRecord, (guild.id, channel_id))
             if row is None:
                 return None
             return DonationType(
-                name=row["Name"],
-                kind=row["Kind"],
-                unit=row["Unit"],
-                input_mode=row["InputMode"],
-                choices=tuple(json.loads(row["Choices"])),
-                time_reductions=tuple(json.loads(row["TimeReductions"])),
+                name=row.name,
+                kind=cast(DonationKind, row.kind),
+                unit=row.unit,
+                input_mode=cast(DonationInputMode, row.input_mode),
+                choices=tuple(json.loads(row.choices)),
+                time_reductions=tuple(json.loads(row.time_reductions)),
             )
         except (ValueError, TypeError, json.JSONDecodeError):
             _logger.exception(
@@ -588,28 +583,22 @@ class DonationRepository(sqlite_db.Base):
         elif time_reduction is not None or rush_quoted_at is not None:
             return False
         try:
-            return await self.database.execute(
-                f"""
-                INSERT INTO {self.entry_table_name}
-                    (
-                        Guild, Channel, Member, MemberName, TypeName, Amount,
-                        Unit, TimeReduction, Cycle
+            async with transaction(self.session_factory) as session:
+                session.add(
+                    DonationEntry(
+                        guild=guild.id,
+                        channel=channel_id,
+                        member=member.id,
+                        member_name=member.display_name,
+                        type_name=donation_type.name,
+                        amount=str(amount),
+                        unit=donation_type.unit,
+                        time_reduction=time_reduction,
+                        cycle=cycle,
                     )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    guild.id,
-                    channel_id,
-                    member.id,
-                    member.display_name,
-                    donation_type.name,
-                    str(amount),
-                    donation_type.unit,
-                    time_reduction,
-                    cycle,
-                ),
-            )
-        except Exception:
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to save donation for member %s in channel %s.",
                 self.log_prefix(guild),
@@ -659,23 +648,24 @@ class DonationRepository(sqlite_db.Base):
         cycle: int | None,
     ) -> tuple[DonationRecord, ...] | None:
         try:
-            query = f"""
-                SELECT Member, MemberName, Amount, Unit, TimeReduction, CreatedAt,
-                    Cycle
-                FROM {self.entry_table_name}
-                WHERE Guild = ? AND Channel = ?
-                    AND (? IS NULL OR Cycle = ?)
-                ORDER BY Id DESC
-            """
-            parameters: tuple[object, ...] = (guild.id, channel_id, cycle, cycle)
+            statement = (
+                select(DonationEntry)
+                .where(
+                    DonationEntry.guild == guild.id,
+                    DonationEntry.channel == channel_id,
+                )
+                .order_by(DonationEntry.id.desc())
+            )
+            if cycle is not None:
+                statement = statement.where(DonationEntry.cycle == cycle)
             if limit is not None:
-                query += " LIMIT ?"
-                parameters += (limit,)
-            rows = await self.database.fetch_all(query, parameters)
+                statement = statement.limit(limit)
+            async with self.session_factory() as session:
+                rows = (await session.scalars(statement)).all()
             records: list[DonationRecord] = []
             for row in rows:
                 try:
-                    amount = Decimal(row["Amount"])
+                    amount = Decimal(row.amount)
                 except InvalidOperation:
                     _logger.warning(
                         "%s Skipping invalid legacy donation amount in channel %s.",
@@ -692,17 +682,17 @@ class DonationRepository(sqlite_db.Base):
                     continue
                 records.append(
                     DonationRecord(
-                        member_id=row["Member"],
-                        member_name=row["MemberName"],
+                        member_id=row.member,
+                        member_name=row.member_name,
                         amount=amount,
-                        unit=row["Unit"],
-                        time_reduction=row["TimeReduction"],
-                        created_at=row["CreatedAt"],
-                        cycle=row["Cycle"],
+                        unit=row.unit,
+                        time_reduction=row.time_reduction,
+                        created_at=row.created_at,
+                        cycle=row.cycle,
                     )
                 )
             return tuple(records)
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to list donations in channel %s.",
                 self.log_prefix(guild),
@@ -719,18 +709,16 @@ class DonationRepository(sqlite_db.Base):
     ) -> DonationSummary | None:
         """Return donation count and time savings for a cycle or all-time history."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT TimeReduction
-                FROM {self.entry_table_name}
-                WHERE Guild = ? AND Channel = ?
-                    AND (? IS NULL OR Cycle = ?)
-                """,
-                (guild.id, channel_id, cycle, cycle),
+            statement = select(DonationEntry.time_reduction).where(
+                DonationEntry.guild == guild.id,
+                DonationEntry.channel == channel_id,
             )
+            if cycle is not None:
+                statement = statement.where(DonationEntry.cycle == cycle)
+            async with self.session_factory() as session:
+                rows = (await session.scalars(statement)).all()
             total_hours = 0
-            for row in rows:
-                value = row["TimeReduction"]
+            for value in rows:
                 if value is None:
                     continue
                 match = re.fullmatch(r"\s*(\d+)\s*h?\s*", str(value), re.IGNORECASE)
@@ -746,7 +734,7 @@ class DonationRepository(sqlite_db.Base):
                 donation_count=len(rows),
                 time_reduction_hours=total_hours,
             )
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to summarize donations in channel %s.",
                 self.log_prefix(guild),
@@ -764,22 +752,24 @@ class DonationRepository(sqlite_db.Base):
     ) -> tuple[DonationRank, ...]:
         """Aggregate donors across every cycle for the channel's single unit."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT Member, MemberName, Amount, TimeReduction
-                FROM {self.entry_table_name}
-                WHERE Guild = ? AND Channel = ? AND Unit = ?
-                """,
-                (guild.id, channel_id, unit),
-            )
+            async with self.session_factory() as session:
+                rows = (
+                    await session.scalars(
+                        select(DonationEntry).where(
+                            DonationEntry.guild == guild.id,
+                            DonationEntry.channel == channel_id,
+                            DonationEntry.unit == unit,
+                        )
+                    )
+                ).all()
             totals: dict[int, tuple[str, Decimal, int, int]] = {}
             for row in rows:
-                member_id = row["Member"]
+                member_id = row.member
                 name, total, count, time_reduction_hours = totals.get(
-                    member_id, (row["MemberName"], Decimal(0), 0, 0)
+                    member_id, (row.member_name, Decimal(0), 0, 0)
                 )
                 try:
-                    amount = Decimal(row["Amount"])
+                    amount = Decimal(row.amount)
                 except InvalidOperation:
                     _logger.warning(
                         "%s Skipping invalid amount in donation ranking for channel %s.",
@@ -789,7 +779,7 @@ class DonationRepository(sqlite_db.Base):
                     continue
                 if not amount.is_finite():
                     continue
-                time_reduction = row["TimeReduction"]
+                time_reduction = row.time_reduction
                 if time_reduction is not None:
                     match = re.fullmatch(
                         r"\s*(\d+)\s*h?\s*", str(time_reduction), re.IGNORECASE
@@ -817,7 +807,7 @@ class DonationRepository(sqlite_db.Base):
                 key=lambda donor: (-donor.amount, donor.member_name.casefold()),
             )
             return tuple(ranked[:limit])
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to calculate donation ranking for channel %s.",
                 self.log_prefix(guild),
@@ -830,16 +820,19 @@ class DonationRepository(sqlite_db.Base):
     ) -> tuple[str, ...] | None:
         """Return units already represented in this channel's donation history."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT DISTINCT Unit
-                FROM {self.entry_table_name}
-                WHERE Guild = ? AND Channel = ?
-                """,
-                (guild.id, channel_id),
-            )
-            return tuple(row["Unit"] for row in rows if row["Unit"])
-        except Exception:
+            async with self.session_factory() as session:
+                rows = (
+                    await session.scalars(
+                        select(DonationEntry.unit)
+                        .where(
+                            DonationEntry.guild == guild.id,
+                            DonationEntry.channel == channel_id,
+                        )
+                        .distinct()
+                    )
+                ).all()
+            return tuple(unit for unit in rows if unit)
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to inspect donation units in channel %s.",
                 self.log_prefix(guild),
@@ -875,23 +868,20 @@ class DonationRepository(sqlite_db.Base):
             else None
         )
         try:
-            return await self.database.execute(
-                f"""
-                UPDATE {self.channel_table_name}
-                SET CurrentCycle = CurrentCycle + 1, RushStartAt = ?,
-                    DonationsEnabled = 1, TargetAt = ?
-                WHERE Guild = ? AND Channel = ?
-                """,
-                (
-                    stored_start,
+            async with transaction(self.session_factory) as session:
+                row = await session.get(DonationChannelRecord, (guild.id, channel_id))
+                if row is None:
+                    return False
+                row.current_cycle += 1
+                row.rush_start_at = stored_start
+                row.donations_enabled = 1
+                row.target_at = (
                     target_at.astimezone(timezone.utc).isoformat()
                     if target_at is not None
-                    else None,
-                    guild.id,
-                    channel_id,
-                ),
-            )
-        except Exception:
+                    else None
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to reset donation cycle in channel %s.",
                 self.log_prefix(guild),
@@ -904,27 +894,27 @@ class DonationRepository(sqlite_db.Base):
     ) -> tuple[int, ...] | None:
         """Detach a deleted ranking channel and return affected donation channels."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT Channel
-                FROM {self.channel_table_name}
-                WHERE Guild = ? AND RankingChannel = ?
-                """,
-                (guild.id, ranking_channel_id),
-            )
-            if not rows:
-                return ()
-            if not await self.database.execute(
-                f"""
-                UPDATE {self.channel_table_name}
-                SET RankingChannel = NULL, RankingMessage = NULL
-                WHERE Guild = ? AND RankingChannel = ?
-                """,
-                (guild.id, ranking_channel_id),
-            ):
-                return None
-            return tuple(row["Channel"] for row in rows)
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                rows = (
+                    await session.scalars(
+                        select(DonationChannelRecord.channel).where(
+                            DonationChannelRecord.guild == guild.id,
+                            DonationChannelRecord.ranking_channel == ranking_channel_id,
+                        )
+                    )
+                ).all()
+                if not rows:
+                    return ()
+                await session.execute(
+                    update(DonationChannelRecord)
+                    .where(
+                        DonationChannelRecord.guild == guild.id,
+                        DonationChannelRecord.ranking_channel == ranking_channel_id,
+                    )
+                    .values(ranking_channel=None, ranking_message=None)
+                )
+            return tuple(rows)
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to detach donation ranking channel %s.",
                 self.log_prefix(guild),
@@ -939,18 +929,20 @@ class DonationRepository(sqlite_db.Base):
     async def delete_channel(self, *, guild: discord.Guild, channel_id: int) -> bool:
         """Permanently delete a channel's donation entries and configuration."""
         try:
-            async with self.database.transaction() as connection:
-                for table_name in (
-                    self.entry_table_name,
-                    self.type_table_name,
-                    self.channel_table_name,
+            async with transaction(self.session_factory) as session:
+                for model in (
+                    DonationEntry,
+                    DonationTypeRecord,
+                    DonationChannelRecord,
                 ):
-                    await connection.execute(
-                        f"DELETE FROM {table_name} WHERE Guild = ? AND Channel = ?",
-                        (guild.id, channel_id),
+                    await session.execute(
+                        delete(model).where(
+                            model.guild == guild.id,
+                            model.channel == channel_id,
+                        )
                     )
             return True
-        except sqlite_db.DatabaseError:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to delete donation data in channel %s.",
                 self.log_prefix(guild),
@@ -961,26 +953,24 @@ class DonationRepository(sqlite_db.Base):
     async def remove_guild(self, *, guild: discord.Guild) -> bool:
         """Remove all donation data when the bot leaves a guild."""
         try:
-            async with self.database.transaction() as connection:
-                for table_name in (
-                    self.entry_table_name,
-                    self.type_table_name,
-                    self.channel_table_name,
+            async with transaction(self.session_factory) as session:
+                for model in (
+                    DonationEntry,
+                    DonationTypeRecord,
+                    DonationChannelRecord,
                 ):
-                    await connection.execute(
-                        f"DELETE FROM {table_name} WHERE Guild = ?", (guild.id,)
-                    )
-                async with connection.execute(
-                    "SELECT 1 FROM sqlite_master "
-                    "WHERE type = 'table' AND name = 'Donation_Types'"
-                ) as cursor:
-                    legacy_types = await cursor.fetchone()
-                if legacy_types is not None:
-                    await connection.execute(
-                        "DELETE FROM Donation_Types WHERE Guild = ?", (guild.id,)
+                    await session.execute(delete(model).where(model.guild == guild.id))
+            async with self.engine.begin() as connection:
+                names = await connection.run_sync(
+                    lambda sync: inspect(sync).get_table_names()
+                )
+                if "Donation_Types" in names:
+                    await connection.exec_driver_sql(
+                        'DELETE FROM "Donation_Types" WHERE "Guild" = ?',
+                        (guild.id,),
                     )
             return True
-        except sqlite_db.DatabaseError:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to delete donation data for guild.",
                 self.log_prefix(guild),

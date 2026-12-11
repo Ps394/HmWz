@@ -1,53 +1,39 @@
-"""Legacy persistence for registration-list messages."""
+"""ORM compatibility persistence for legacy registration-list messages."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import typing
 from dataclasses import dataclass
 
 import discord
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationMessage
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class RegistrationMessageRepository(sqlite_db.Base):
-    """Deprecated legacy storage for registration-list messages.
-
-    The standalone RegistrationModule stores these messages through OverviewModule.
-    This repository remains for compatibility with older WZ/QS module instances.
-    """
+class RegistrationMessageRepository(SessionRepository):
+    """Store legacy list-message references still used during migration."""
 
     table_name = "Registration_Messages"
-
-    def __init__(self, database: sqlite_db.DatabaseBackend):
-        super().__init__(database)
-
-    @dataclass(frozen=True)
-    class TableCols:
-        """Column names used by the legacy message table."""
-
-        Guild: str = "Guild"
-        Channel: str = "Channel"
-        Message: str = "Message"
-        Title: str = "Title"
-        Text: str = "Text"
+    model_type = RegistrationMessage
 
     @property
     def table(self) -> str:
-        """Return the SQL statement that creates the legacy message table."""
-        return f"""
-        CREATE TABLE IF NOT EXISTS {self.table_name} (
-            {self.TableCols.Guild} INTEGER,
-            {self.TableCols.Channel} INTEGER,
-            {self.TableCols.Message} INTEGER,
-            {self.TableCols.Title} TEXT,
-            {self.TableCols.Text} TEXT,
-            FOREIGN KEY ({self.TableCols.Guild}) REFERENCES Servers(Guild),
-            PRIMARY KEY ({self.TableCols.Guild}, {self.TableCols.Message})
+        """Return the legacy schema definition for compatibility."""
+        return """
+        CREATE TABLE IF NOT EXISTS Registration_Messages (
+            Guild INTEGER,
+            Channel INTEGER,
+            Message INTEGER,
+            Title TEXT,
+            Text TEXT,
+            FOREIGN KEY (Guild) REFERENCES Servers(Guild),
+            PRIMARY KEY (Guild, Message)
         ) WITHOUT ROWID
         """
 
@@ -63,45 +49,33 @@ class RegistrationMessageRepository(sqlite_db.Base):
     type Records = tuple[_Data, ...] | None
 
     async def get(self, *, guild: discord.Guild, channel: int | None = None) -> Records:
-        """Retrieve legacy registration messages, optionally filtered by channel."""
+        """Retrieve legacy messages, optionally filtered by channel."""
         try:
-            query = f"""
-            SELECT
-                {self.TableCols.Channel},
-                {self.TableCols.Message},
-                {self.TableCols.Title},
-                {self.TableCols.Text}
-            FROM
-                {self.table_name}
-            WHERE
-                {self.TableCols.Guild} = ?
-            """
-            params: tuple[int, ...] = (guild.id,)
-            if channel is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params += (channel,)
-            records = await self.database.fetch_all(query, params)
-            if not records:
-                return None
-
-            async def resolve_record(
-                rec: typing.Any,
-            ) -> RegistrationMessageRepository._Data:
-                """Convert a database row to a legacy message record."""
-                return self._Data(
-                    guild_id=guild.id,
-                    channel=rec[self.TableCols.Channel],
-                    message=rec[self.TableCols.Message],
-                    title=rec[self.TableCols.Title],
-                    text=rec[self.TableCols.Text],
-                )
-
-            out: list[RegistrationMessageRepository._Data] = await asyncio.gather(
-                *(resolve_record(rec) for rec in records)
+            statement = select(RegistrationMessage).where(
+                RegistrationMessage.guild == guild.id
             )
-            return tuple(out) if out else None
-        except Exception as e:
-            _logger.exception(f"{self.log_prefix(guild)} Failed to get WZ lists: {e}")
+            if channel is not None:
+                statement = statement.where(RegistrationMessage.channel == channel)
+            async with self.session_factory() as session:
+                rows = (await session.scalars(statement)).all()
+            return (
+                tuple(
+                    self._Data(
+                        guild_id=row.guild,
+                        channel=row.channel,
+                        message=row.message,
+                        title=row.title,
+                        text=row.text,
+                    )
+                    for row in rows
+                    if row.channel is not None
+                )
+                or None
+            )
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to get registration lists.", self.log_prefix(guild)
+            )
             return None
 
     async def add(
@@ -113,44 +87,30 @@ class RegistrationMessageRepository(sqlite_db.Base):
         title: str,
         text: str,
     ) -> bool:
-        """Store a legacy registration message record.
-
-        Args:
-            guild: Guild that owns the message.
-            channel: Channel containing the message.
-            message: Discord message identifier.
-            title: Stored overview title.
-            text: Stored overview description.
-
-        Returns:
-            Whether the database write succeeded.
-        """
+        """Store or update one legacy list message."""
         try:
-            channel_name = await self.channel_log_name(guild, channel)
-            executed = await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name}
-                ({self.TableCols.Guild}, {self.TableCols.Channel}, {self.TableCols.Message}, {self.TableCols.Title}, {self.TableCols.Text})
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (
-                    {self.TableCols.Guild}, {self.TableCols.Message}
-                ) DO UPDATE SET
-                    {self.TableCols.Channel} = excluded.{self.TableCols.Channel},
-                    {self.TableCols.Title} = excluded.{self.TableCols.Title},
-                    {self.TableCols.Text} = excluded.{self.TableCols.Text}
-                """,
-                (guild.id, channel, message, title, text),
-            )
-            if not executed:
-                return False
-            _logger.debug(
-                f"{self.log_prefix(guild)} Added WZ list message {message} "
-                f"in channel {channel_name}."
-            )
+            async with transaction(self.session_factory) as session:
+                row = await session.get(RegistrationMessage, (guild.id, message))
+                if row is None:
+                    session.add(
+                        RegistrationMessage(
+                            guild=guild.id,
+                            channel=channel,
+                            message=message,
+                            title=title,
+                            text=text,
+                        )
+                    )
+                else:
+                    row.channel = channel
+                    row.title = title
+                    row.text = text
             return True
-        except Exception as e:
+        except SQLAlchemyError:
             _logger.exception(
-                f"{self.log_prefix(guild)} Failed to add WZ list message {message}: {e}"
+                "%s Failed to store registration list message %s.",
+                self.log_prefix(guild),
+                message,
             )
             return False
 
@@ -162,49 +122,27 @@ class RegistrationMessageRepository(sqlite_db.Base):
         messages: list[int] | None = None,
         channel: int | None = None,
     ) -> bool:
-        """Remove legacy message records matching the supplied filters.
-
-        Args:
-            guild: Guild whose records should be removed.
-            message: Optional message identifier to remove.
-            messages: Optional message identifiers to remove.
-            channel: Optional channel identifier to filter by.
-
-        Returns:
-            Whether the database write succeeded.
-
-        Raises:
-            ValueError: If both ``message`` and ``messages`` are provided.
-        """
-        target = "lists"
+        """Remove legacy message records matching optional filters."""
+        if message is not None and messages:
+            raise ValueError("Cannot provide both message and messages filters.")
         try:
-            if message is not None and messages:
-                raise ValueError("Cannot provide both message and messages filters.")
-
-            query = f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: list[typing.Any] = [guild.id]
-
-            if channel is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params.append(channel)
-            if message is not None:
-                query += f" AND {self.TableCols.Message} = ?"
-                params.append(message)
-                target = f"message {message}"
-            elif messages:
-                placeholders = ",".join("?" for _ in messages)
-                query += f" AND {self.TableCols.Message} IN ({placeholders})"
-                params.extend(messages)
-                target = f"messages {messages}"
-            else:
-                target = "all list messages"
-
-            if not await self.database.execute(query, tuple(params)):
-                return False
-            _logger.debug(f"{self.log_prefix(guild)} Removed WZ {target}.")
+            async with transaction(self.session_factory) as session:
+                statement = delete(RegistrationMessage).where(
+                    RegistrationMessage.guild == guild.id
+                )
+                if channel is not None:
+                    statement = statement.where(RegistrationMessage.channel == channel)
+                if message is not None:
+                    statement = statement.where(RegistrationMessage.message == message)
+                elif messages:
+                    statement = statement.where(
+                        RegistrationMessage.message.in_(messages)
+                    )
+                await session.execute(statement)
             return True
-        except Exception as e:
+        except SQLAlchemyError:
             _logger.exception(
-                f"{self.log_prefix(guild)} Failed to remove WZ {target}: {e}"
+                "%s Failed to remove registration list messages.",
+                self.log_prefix(guild),
             )
             return False

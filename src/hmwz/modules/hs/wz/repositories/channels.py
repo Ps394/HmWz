@@ -1,30 +1,45 @@
+"""ORM persistence for guild-wide WZ cleanup channels."""
+
 from __future__ import annotations
 
+import asyncio
 import logging
-import sqlite3
 from dataclasses import dataclass
+from typing import cast
 
 import discord
+from sqlalchemy import MetaData, Table, delete, func, inspect, select
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import HsWzChannel
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 from ..models import channels
 
 _logger = logging.getLogger(__name__)
 
 
-class ChannelRepository(sqlite_db.Base):
-    """Repository für zusätzliche Bereinigungskanäle je Guild."""
+class ChannelRepository(SessionRepository):
+    """Store cleanup channels independently of registration configuration."""
 
     table_name = "HsWzChannels"
+    model_type = HsWzChannel
 
     @dataclass(frozen=True)
     class TableCols:
         Guild: str = "Guild"
         Channel: str = "Channel"
 
+    def __init__(self, source: object) -> None:
+        super().__init__(source)
+        self._write_lock = asyncio.Lock()
+
     @property
     def table(self) -> str:
+        """Return the legacy schema definition for compatibility with old tests."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
             {self.TableCols.Guild} INTEGER NOT NULL,
@@ -37,44 +52,62 @@ class ChannelRepository(sqlite_db.Base):
         """
 
     async def migrate_schema(self) -> bool:
-        """Migrate cleanup channels and remove cached names."""
-        if not await self.database.execute(self.table):
-            return False
-        if not await self.drop_columns(("RegistrationChannel",)):
-            return False
-        if not await self._migrate_legacy_table():
-            return False
-        return await self.drop_columns(("GuildName", "ChannelName"))
-
-    async def _migrate_legacy_table(self) -> bool:
-        """Move existing channel settings from the former table atomically."""
+        """Create the ORM table, absorb legacy rows, and remove cached columns."""
         legacy_table_name = "WzPurgeChannels"
         try:
-            async with self.database.connect() as connection:
-                await connection.execute("BEGIN IMMEDIATE")
-                cursor = await connection.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                    (legacy_table_name,),
-                )
-                if await cursor.fetchone() is None:
-                    await connection.commit()
-                    return True
-                await connection.execute(
-                    f"""
-                    INSERT INTO "{self.table_name}" (Guild, Channel)
-                    SELECT legacy.Guild, legacy.Channel
-                    FROM "{legacy_table_name}" AS legacy
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM "{self.table_name}" AS current
-                        WHERE current.Guild = legacy.Guild
-                          AND current.Channel = legacy.Channel
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync: cast(Table, HsWzChannel.__table__).create(
+                        sync, checkfirst=True
                     )
-                    """
                 )
-                await connection.execute(f'DROP TABLE "{legacy_table_name}"')
-                await connection.commit()
+                columns = await connection.run_sync(
+                    lambda sync: {
+                        column["name"]
+                        for column in inspect(sync).get_columns(self.table_name)
+                    }
+                )
+                preparer = connection.dialect.identifier_preparer
+                for column in ("RegistrationChannel", "GuildName", "ChannelName"):
+                    if column in columns:
+                        await connection.exec_driver_sql(
+                            f"ALTER TABLE {preparer.quote(self.table_name)} "
+                            f"DROP COLUMN {preparer.quote(column)}"
+                        )
+                table_names = await connection.run_sync(
+                    lambda sync: inspect(sync).get_table_names()
+                )
+                if legacy_table_name in table_names:
+                    legacy = await connection.run_sync(
+                        lambda sync: Table(
+                            legacy_table_name,
+                            MetaData(),
+                            autoload_with=sync,
+                        )
+                    )
+                    values = (
+                        await connection.execute(
+                            select(legacy.c.Guild, legacy.c.Channel)
+                        )
+                    ).all()
+                    if values:
+                        insert = (
+                            sqlite_insert(HsWzChannel)
+                            if connection.dialect.name == "sqlite"
+                            else postgres_insert(HsWzChannel)
+                        )
+                        await connection.execute(
+                            insert.on_conflict_do_nothing(),
+                            [
+                                {"Guild": guild_id, "Channel": channel_id}
+                                for guild_id, channel_id in values
+                            ],
+                        )
+                    await connection.exec_driver_sql(
+                        f"DROP TABLE {preparer.quote(legacy_table_name)}"
+                    )
             return True
-        except sqlite3.Error:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to migrate WZ channel settings from %s.",
                 self.log_prefix(),
@@ -85,42 +118,42 @@ class ChannelRepository(sqlite_db.Base):
     type Records = tuple[channels.Channel, ...] | None
 
     async def get(self, *, guild: discord.Guild) -> Records:
+        """Return all configured cleanup channels for one guild."""
         try:
-            query = f"""
-                SELECT {self.TableCols.Channel}
-                FROM {self.table_name}
-                WHERE {self.TableCols.Guild} = ?
-            """
-            params: tuple[int, ...] = (guild.id,)
-            query += f" ORDER BY {self.TableCols.Channel}"
-            rows = await self.database.fetch_all(query, params)
-            if not rows:
-                return None
-            return tuple(
-                channels.Channel(
-                    guild_id=guild.id, channel_id=row[self.TableCols.Channel]
+            async with self.session_factory() as session:
+                values = (
+                    await session.scalars(
+                        select(HsWzChannel.channel)
+                        .where(HsWzChannel.guild == guild.id)
+                        .order_by(HsWzChannel.channel)
+                    )
+                ).all()
+            return (
+                tuple(
+                    channels.Channel(guild_id=guild.id, channel_id=value)
+                    for value in values
                 )
-                for row in rows
+                or None
             )
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to get WZ cleanup channels.", self.log_prefix(guild)
             )
             return None
 
     async def count(self, *, guild: discord.Guild) -> int:
+        """Return the configured cleanup-channel count for one guild."""
         try:
-            query = (
-                f"SELECT COUNT(*) FROM {self.table_name} "
-                f"WHERE {self.TableCols.Guild} = ?"
-            )
-            params: tuple[int, ...] = (guild.id,)
-            row = await self.database.fetch_one(
-                query,
-                params,
-            )
-            return row[0] if row else 0
-        except Exception:
+            async with self.session_factory() as session:
+                return (
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(HsWzChannel)
+                        .where(HsWzChannel.guild == guild.id)
+                    )
+                    or 0
+                )
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to count WZ cleanup channels.", self.log_prefix(guild)
             )
@@ -132,57 +165,47 @@ class ChannelRepository(sqlite_db.Base):
         guild: discord.Guild,
         channel_id: int,
     ) -> bool:
-        channel_name = f"unknown channel ({channel_id})"
-        try:
-            resolved_channel_name = await self.channel_name(guild, channel_id)
-            if resolved_channel_name is not None:
-                channel_name = f"{resolved_channel_name} ({channel_id})"
-            executed = await self.database.execute(
-                f"""
-                INSERT OR IGNORE INTO {self.table_name}
-                    ({self.TableCols.Guild}, {self.TableCols.Channel})
-                SELECT ?, ?
-                WHERE (
-                    SELECT COUNT(*) FROM {self.table_name}
-                    WHERE {self.TableCols.Guild} = ?
-                ) < ?
-                """,
-                (
-                    guild.id,
-                    channel_id,
-                    guild.id,
-                    channels.Channel.MAX_PER_GUILD,
-                ),
-            )
-            if not executed:
-                return False
-
-            row = await self.database.fetch_one(
-                f"""
-                SELECT {self.TableCols.Channel} FROM {self.table_name}
-                WHERE {self.TableCols.Guild} = ? AND {self.TableCols.Channel} = ?
-                """,
-                (guild.id, channel_id),
-            )
-            if row is None:
-                _logger.warning(
-                    "%s Cannot add cleanup channel %s: guild limit reached.",
+        """Add a cleanup channel without exceeding the guild limit."""
+        channel_name = await self.channel_name(guild, channel_id)
+        label = (
+            f"{channel_name} ({channel_id})"
+            if channel_name is not None
+            else f"unknown channel ({channel_id})"
+        )
+        async with self._write_lock:
+            try:
+                async with transaction(self.session_factory) as session:
+                    if (
+                        await session.get(HsWzChannel, (guild.id, channel_id))
+                        is not None
+                    ):
+                        return True
+                    count = await session.scalar(
+                        select(func.count())
+                        .select_from(HsWzChannel)
+                        .where(HsWzChannel.guild == guild.id)
+                    )
+                    if (count or 0) >= channels.Channel.MAX_PER_GUILD:
+                        _logger.warning(
+                            "%s Cannot add cleanup channel %s: guild limit reached.",
+                            self.log_prefix(guild),
+                            label,
+                        )
+                        return False
+                    session.add(HsWzChannel(guild=guild.id, channel=channel_id))
+                _logger.debug(
+                    "%s Added WZ cleanup channel %s.",
                     self.log_prefix(guild),
-                    channel_name,
+                    label,
+                )
+                return True
+            except SQLAlchemyError:
+                _logger.exception(
+                    "%s Failed to add WZ cleanup channel %s.",
+                    self.log_prefix(guild),
+                    label,
                 )
                 return False
-
-            _logger.debug(
-                "%s Added WZ cleanup channel %s.", self.log_prefix(guild), channel_name
-            )
-            return True
-        except Exception:
-            _logger.exception(
-                "%s Failed to add WZ cleanup channel %s.",
-                self.log_prefix(guild),
-                channel_name,
-            )
-            return False
 
     async def remove(
         self,
@@ -190,27 +213,21 @@ class ChannelRepository(sqlite_db.Base):
         guild: discord.Guild,
         channel_id: int | None = None,
     ) -> bool:
+        """Remove one or all cleanup channels for a guild."""
         target = (
             f"channel unknown ({channel_id})" if channel_id is not None else "channels"
         )
         try:
-            query = f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: tuple[int, ...] = (guild.id,)
+            async with transaction(self.session_factory) as session:
+                statement = delete(HsWzChannel).where(HsWzChannel.guild == guild.id)
+                if channel_id is not None:
+                    statement = statement.where(HsWzChannel.channel == channel_id)
+                await session.execute(statement)
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params += (channel_id,)
-
-            executed = await self.database.execute(query, params)
-            if not executed:
-                return False
-            target = (
-                f"channel {await self.channel_log_name(guild, channel_id)}"
-                if channel_id is not None
-                else "channels"
-            )
+                target = f"channel {await self.channel_log_name(guild, channel_id)}"
             _logger.debug("%s Removed WZ cleanup %s.", self.log_prefix(guild), target)
             return True
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove WZ cleanup %s.", self.log_prefix(guild), target
             )

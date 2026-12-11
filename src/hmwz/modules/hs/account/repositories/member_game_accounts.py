@@ -1,27 +1,32 @@
+"""ORM persistence for game accounts linked to Discord members."""
+
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
 
 import discord
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import MemberGameAccount
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class MemberGameAccountRepository(sqlite_db.Base):
-    """Stores game accounts linked to Discord members in each guild."""
+class MemberGameAccountRepository(SessionRepository):
+    """Store game accounts linked to Discord members in each guild."""
 
     table_name = "GameAccounts"
-
-    def __init__(self, database: sqlite_db.DatabaseBackend) -> None:
-        super().__init__(database)
+    model_type = MemberGameAccount
 
     @property
     def table(self) -> str:
-        return f"""
-        CREATE TABLE IF NOT EXISTS {self.table_name} (
+        """Return the legacy schema definition for compatibility."""
+        return """
+        CREATE TABLE IF NOT EXISTS GameAccounts (
             Guild INTEGER NOT NULL,
             Member INTEGER NOT NULL,
             Account TEXT COLLATE NOCASE NOT NULL,
@@ -39,26 +44,23 @@ class MemberGameAccountRepository(sqlite_db.Base):
     type Records = tuple[_Data, ...] | None
 
     async def add(self, *, guild: discord.Guild, member: int, account: str) -> bool:
+        """Link one unique account to a member."""
         account = account.strip()
         if not account:
             return False
         try:
-            executed = await self.database.execute(
-                f"""
-                INSERT INTO {self.table_name} (Guild, Member, Account)
-                VALUES (?, ?, ?)
-                """,
-                (guild.id, member, account),
-            )
-            if executed:
-                _logger.debug(
-                    "%s Added game account %r for member %s.",
-                    self.log_prefix(guild),
-                    account,
-                    member,
+            async with transaction(self.session_factory) as session:
+                session.add(
+                    MemberGameAccount(
+                        guild=guild.id,
+                        member=member,
+                        account=account,
+                    )
                 )
-            return executed
-        except Exception:
+            return True
+        except IntegrityError:
+            return False
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to add game account %r for member %s.",
                 self.log_prefix(guild),
@@ -74,30 +76,30 @@ class MemberGameAccountRepository(sqlite_db.Base):
         member: int | None = None,
         account: str | None = None,
     ) -> Records:
+        """Return accounts filtered by guild, member, or case-insensitive name."""
         try:
-            query = (
-                f"SELECT Guild, Member, Account FROM {self.table_name} WHERE Guild = ?"
+            statement = select(MemberGameAccount).where(
+                MemberGameAccount.guild == guild.id
             )
-            params: list[int | str] = [guild.id]
             if member is not None:
-                query += " AND Member = ?"
-                params.append(member)
+                statement = statement.where(MemberGameAccount.member == member)
             if account is not None:
-                query += " AND Account = ? COLLATE NOCASE"
-                params.append(account)
-            query += " ORDER BY Account COLLATE NOCASE"
-            rows = await self.database.fetch_all(query, tuple(params))
-            if not rows:
-                return None
-            return tuple(
-                self._Data(
-                    guild_id=row["Guild"],
-                    member=row["Member"],
-                    account=row["Account"],
+                statement = statement.where(MemberGameAccount.account == account)
+            statement = statement.order_by(MemberGameAccount.account)
+            async with self.session_factory() as session:
+                rows = (await session.scalars(statement)).all()
+            return (
+                tuple(
+                    self._Data(
+                        guild_id=row.guild,
+                        member=row.member,
+                        account=row.account,
+                    )
+                    for row in rows
                 )
-                for row in rows
+                or None
             )
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to get game accounts for member %s.",
                 self.log_prefix(guild),
@@ -108,35 +110,34 @@ class MemberGameAccountRepository(sqlite_db.Base):
     async def accounts_for_member(
         self, *, guild_id: int, member_id: int
     ) -> tuple[str, ...]:
-        """Return a member's linked accounts, propagating database errors."""
-        rows = await self.database.fetch_all(
-            f"""
-            SELECT Account FROM {self.table_name}
-            WHERE Guild = ? AND Member = ?
-            ORDER BY Account COLLATE NOCASE
-            """,
-            (guild_id, member_id),
-        )
-        return tuple(row["Account"] for row in rows)
+        """Return account names, propagating database errors."""
+        async with self.session_factory() as session:
+            return tuple(
+                (
+                    await session.scalars(
+                        select(MemberGameAccount.account)
+                        .where(
+                            MemberGameAccount.guild == guild_id,
+                            MemberGameAccount.member == member_id,
+                        )
+                        .order_by(MemberGameAccount.account)
+                    )
+                ).all()
+            )
 
     async def remove(self, *, guild: discord.Guild, member: int, account: str) -> bool:
+        """Remove one case-insensitive account mapping."""
         try:
-            removed = await self.database.execute(
-                f"""
-                DELETE FROM {self.table_name}
-                WHERE Guild = ? AND Member = ? AND Account = ? COLLATE NOCASE
-                """,
-                (guild.id, member, account),
-            )
-            if removed:
-                _logger.debug(
-                    "%s Removed game account %r for member %s.",
-                    self.log_prefix(guild),
-                    account,
-                    member,
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.member == member,
+                        MemberGameAccount.account == account,
+                    )
                 )
-            return removed
-        except Exception:
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove game account %r for member %s.",
                 self.log_prefix(guild),
@@ -146,13 +147,17 @@ class MemberGameAccountRepository(sqlite_db.Base):
             return False
 
     async def remove_member(self, *, guild: discord.Guild, member: int) -> bool:
-        """Remove every linked game account for a member."""
+        """Remove every linked account for a member."""
         try:
-            return await self.database.execute(
-                f"DELETE FROM {self.table_name} WHERE Guild = ? AND Member = ?",
-                (guild.id, member),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.member == member,
+                    )
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove game accounts for member %s.",
                 self.log_prefix(guild),
@@ -161,13 +166,14 @@ class MemberGameAccountRepository(sqlite_db.Base):
             return False
 
     async def remove_guild(self, *, guild: discord.Guild) -> bool:
-        """Remove every linked game account for a guild."""
+        """Remove every linked account for a guild."""
         try:
-            return await self.database.execute(
-                f"DELETE FROM {self.table_name} WHERE Guild = ?",
-                (guild.id,),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(MemberGameAccount).where(MemberGameAccount.guild == guild.id)
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to remove all game accounts.", self.log_prefix(guild)
             )

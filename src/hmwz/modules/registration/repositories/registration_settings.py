@@ -4,22 +4,29 @@ from __future__ import annotations
 
 import logging
 import typing
+import asyncio
 from dataclasses import dataclass
 
 import discord
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import RegistrationSettings
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 
 _logger = logging.getLogger(__name__)
 
 
-class RegistrationSettingsRepository(sqlite_db.Base):
+class RegistrationSettingsRepository(SessionRepository):
     """Store registration channel settings for each guild."""
 
     table_name = "Registration_Settings"
+    model_type = RegistrationSettings
 
-    def __init__(self, database: sqlite_db.DatabaseBackend):
+    def __init__(self, database: object):
         super().__init__(database)
+        self._write_lock = asyncio.Lock()
 
     @dataclass(frozen=True)
     class TableCols:
@@ -179,17 +186,29 @@ class RegistrationSettingsRepository(sqlite_db.Base):
     async def get_all(self, *, guild: discord.Guild) -> Records:
         """Return every configured WZ registration for a guild."""
         try:
-            rows = await self.database.fetch_all(
-                f"""
-                SELECT Channel, Message, Title, Description, ShowLockEmojis
-                FROM {self.table_name}
-                WHERE Guild = ?
-                ORDER BY Channel
-                """,
-                (guild.id,),
+            async with self.session_factory() as session:
+                rows = (
+                    await session.scalars(
+                        select(RegistrationSettings)
+                        .where(RegistrationSettings.guild == guild.id)
+                        .order_by(RegistrationSettings.channel)
+                    )
+                ).all()
+            return (
+                tuple(
+                    self._Data(
+                        guild_id=row.guild,
+                        channel=row.channel,
+                        message=row.message,
+                        title=row.title,
+                        description=row.description,
+                        show_lock_emojis=bool(row.show_lock_emojis),
+                    )
+                    for row in rows
+                )
+                or None
             )
-            return tuple(self._record(guild.id, row) for row in rows) or None
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to list WZ registrations.", self.log_prefix(guild)
             )
@@ -208,33 +227,30 @@ class RegistrationSettingsRepository(sqlite_db.Base):
             The matching record, or ``None`` if unavailable.
         """
         try:
-            query = f"""
-            SELECT
-                {self.TableCols.Channel},
-                {self.TableCols.Message},
-                {self.TableCols.Title},
-                {self.TableCols.Description},
-                {self.TableCols.ShowLockEmojis}
-            FROM
-                {self.table_name}
-            WHERE
-                {self.TableCols.Guild} = ?
-            """
-            params: tuple[int, ...] = (guild.id,)
+            statement = select(RegistrationSettings).where(
+                RegistrationSettings.guild == guild.id
+            )
             if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params += (channel_id,)
-            records = await self.database.fetch_all(query, params)
+                statement = statement.where(RegistrationSettings.channel == channel_id)
+            async with self.session_factory() as session:
+                records = (await session.scalars(statement)).all()
             if len(records) > 1:
                 raise ValueError(
                     "A channel ID is required when a guild has multiple WZ registrations."
                 )
             record = records[0] if records else None
-            if not record:
+            if record is None:
                 return None
 
-            return self._record(guild.id, record)
-        except Exception as e:
+            return self._Data(
+                guild_id=record.guild,
+                channel=record.channel,
+                message=record.message,
+                title=record.title,
+                description=record.description,
+                show_lock_emojis=bool(record.show_lock_emojis),
+            )
+        except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to get WZ registration: {e}"
             )
@@ -264,45 +280,29 @@ class RegistrationSettingsRepository(sqlite_db.Base):
             Whether the database write succeeded.
         """
         try:
-            cols = [self.TableCols.Channel]
-            vals: list[typing.Any] = [channel_id]
-            if message_id is not None:
-                cols.append(self.TableCols.Message)
-                vals.append(message_id)
-            if title is not None:
-                cols.append(self.TableCols.Title)
-                vals.append(title)
-            if description is not None:
-                cols.append(self.TableCols.Description)
-                vals.append(description)
-            if show_lock_emojis is not None:
-                cols.append(self.TableCols.ShowLockEmojis)
-                vals.append(show_lock_emojis)
-
-            if not cols:
-                return False
-
-            columns = f"{self.TableCols.Guild}, " + ", ".join(cols)
-            placeholders = ", ".join(["?"] * (1 + len(cols)))
-            update_clause = ", ".join([f"{c}=excluded.{c}" for c in cols])
-
-            query = f"""
-                INSERT INTO {self.table_name} ({columns})
-                VALUES ({placeholders})
-                ON CONFLICT({self.TableCols.Guild}, {self.TableCols.Channel})
-                DO UPDATE SET {update_clause}
-            """
-
-            params = [guild.id] + vals
-            if not await self.database.execute(query, tuple(params)):
-                return False
+            async with transaction(self.session_factory) as session:
+                record = await session.get(RegistrationSettings, (guild.id, channel_id))
+                if record is None:
+                    record = RegistrationSettings(
+                        guild=guild.id,
+                        channel=channel_id,
+                    )
+                    session.add(record)
+                if message_id is not None:
+                    record.message = message_id
+                if title is not None:
+                    record.title = title
+                if description is not None:
+                    record.description = description
+                if show_lock_emojis is not None:
+                    record.show_lock_emojis = int(show_lock_emojis)
             _logger.debug(
                 "%s Registration upserted for channel %s.",
                 self.log_prefix(guild),
                 channel_id,
             )
             return True
-        except Exception as e:
+        except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to upsert WZ registration "
                 f"for channel {channel_id}: {e}"
@@ -312,20 +312,20 @@ class RegistrationSettingsRepository(sqlite_db.Base):
     async def create(self, *, guild: discord.Guild, channel_id: int) -> bool:
         """Create a registration only if the guild/channel pair is unused."""
         try:
-            async with self.database.connect() as connection:
-                async with connection.execute(
-                    f"""
-                    INSERT INTO {self.table_name}
-                        ({self.TableCols.Guild}, {self.TableCols.Channel})
-                    VALUES (?, ?)
-                    ON CONFLICT({self.TableCols.Guild}, {self.TableCols.Channel})
-                    DO NOTHING
-                    RETURNING {self.TableCols.Channel}
-                    """,
-                    (guild.id, channel_id),
-                ) as cursor:
-                    created = await cursor.fetchone() is not None
-                await connection.commit()
+            async with self._write_lock:
+                async with transaction(self.session_factory) as session:
+                    if (
+                        await session.get(RegistrationSettings, (guild.id, channel_id))
+                        is not None
+                    ):
+                        return False
+                    session.add(
+                        RegistrationSettings(
+                            guild=guild.id,
+                            channel=channel_id,
+                        )
+                    )
+            created = True
             if created:
                 _logger.debug(
                     "%s Created registration for channel %s.",
@@ -333,7 +333,7 @@ class RegistrationSettingsRepository(sqlite_db.Base):
                     channel_id,
                 )
             return created
-        except Exception:
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to create registration for channel %s.",
                 self.log_prefix(guild),
@@ -346,18 +346,18 @@ class RegistrationSettingsRepository(sqlite_db.Base):
     ) -> bool:
         """Remove one channel configuration or all configurations for a guild."""
         try:
-            query = f"DELETE FROM {self.table_name} WHERE {self.TableCols.Guild} = ?"
-            params: tuple[int, ...] = (guild.id,)
-            if channel_id is not None:
-                query += f" AND {self.TableCols.Channel} = ?"
-                params += (channel_id,)
-            executed = await self.database.execute(query, params)
-            if executed:
-                _logger.debug(
-                    f"{self.log_prefix(guild)} Removed WZ registration records."
+            async with transaction(self.session_factory) as session:
+                statement = delete(RegistrationSettings).where(
+                    RegistrationSettings.guild == guild.id
                 )
-            return executed
-        except Exception as e:
+                if channel_id is not None:
+                    statement = statement.where(
+                        RegistrationSettings.channel == channel_id
+                    )
+                await session.execute(statement)
+            _logger.debug("%s Removed registration records.", self.log_prefix(guild))
+            return True
+        except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to remove WZ registration records: {e}"
             )
@@ -366,16 +366,17 @@ class RegistrationSettingsRepository(sqlite_db.Base):
     async def clear_message(self, *, guild: discord.Guild, channel_id: int) -> bool:
         """Clear the overview-message reference for one registration channel."""
         try:
-            return await self.database.execute(
-                f"""
-                UPDATE {self.table_name}
-                SET {self.TableCols.Message} = NULL
-                WHERE {self.TableCols.Guild} = ?
-                  AND {self.TableCols.Channel} = ?
-                """,
-                (guild.id, channel_id),
-            )
-        except Exception:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    update(RegistrationSettings)
+                    .where(
+                        RegistrationSettings.guild == guild.id,
+                        RegistrationSettings.channel == channel_id,
+                    )
+                    .values(message=None)
+                )
+            return True
+        except SQLAlchemyError:
             _logger.exception(
                 "%s Failed to clear the registration message for channel %s.",
                 self.log_prefix(guild),

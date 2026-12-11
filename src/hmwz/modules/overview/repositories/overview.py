@@ -1,24 +1,32 @@
-"""Persistence for guild overview content and Discord message IDs."""
+"""ORM persistence for overview message state."""
 
 from __future__ import annotations
 
 import json
+import logging
+from typing import cast
 
-import aiosqlite
 import discord
+from sqlalchemy import Table, delete, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import sqlite_db
+from hmwz.db.models import Overview as OverviewRecord
+from hmwz.db.repository import SessionRepository
+from hmwz.db.session import transaction
 from hmwz.modules.overview.models import Overview, OverviewButton
 
+_logger = logging.getLogger(__name__)
 
-class OverviewRepository(sqlite_db.Base):
-    """Stores overview content and message IDs for each guild."""
+
+class OverviewRepository(SessionRepository):
+    """Store overview content and Discord message identifiers."""
 
     table_name = "Module_Overviews"
+    model_type = OverviewRecord
 
     @property
     def table(self) -> str:
-        """Return the SQL statement that creates the overview table."""
+        """Return the legacy schema definition for compatibility."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
             Guild INTEGER NOT NULL,
@@ -34,35 +42,38 @@ class OverviewRepository(sqlite_db.Base):
 
     async def ensure_schema(self) -> bool:
         """Create the overview table."""
-        return await self.database.execute(self.table)
+        try:
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync: cast(Table, OverviewRecord.__table__).create(
+                        sync, checkfirst=True
+                    )
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to ensure the overview schema.")
+            return False
 
     async def get(self, *, guild: discord.Guild, overview_id: str) -> Overview | None:
         """Return one overview, if it exists."""
-        row = await self.database.fetch_one(
-            f"""
-            SELECT OverviewId, Channel, Message, Title, Description, Buttons
-            FROM {self.table_name}
-            WHERE Guild = ? AND OverviewId = ?
-            """,
-            (guild.id, overview_id),
-        )
-        return self._to_model(guild.id, row) if row is not None else None
+        async with self.session_factory() as session:
+            row = await session.get(OverviewRecord, (guild.id, overview_id))
+        return self._to_model(row) if row is not None else None
 
     async def get_all(self, *, guild: discord.Guild) -> tuple[Overview, ...]:
         """Return every overview owned by a guild."""
-        rows = await self.database.fetch_all(
-            f"""
-            SELECT OverviewId, Channel, Message, Title, Description, Buttons
-            FROM {self.table_name}
-            WHERE Guild = ?
-            ORDER BY OverviewId
-            """,
-            (guild.id,),
-        )
-        return tuple(self._to_model(guild.id, row) for row in rows)
+        async with self.session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(OverviewRecord)
+                    .where(OverviewRecord.guild == guild.id)
+                    .order_by(OverviewRecord.overview_id)
+                )
+            ).all()
+        return tuple(self._to_model(row) for row in rows)
 
     async def save(self, overview: Overview) -> bool:
-        """Insert or replace overview content while preserving its message ID."""
+        """Insert or replace overview content."""
         buttons = json.dumps(
             [
                 {
@@ -75,28 +86,32 @@ class OverviewRepository(sqlite_db.Base):
             ],
             separators=(",", ":"),
         )
-        return await self.database.execute(
-            f"""
-            INSERT INTO {self.table_name}
-                (Guild, OverviewId, Channel, Message, Title, Description, Buttons)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (Guild, OverviewId) DO UPDATE SET
-                Channel = excluded.Channel,
-                Message = excluded.Message,
-                Title = excluded.Title,
-                Description = excluded.Description,
-                Buttons = excluded.Buttons
-            """,
-            (
-                overview.guild_id,
-                overview.overview_id,
-                overview.channel_id,
-                overview.message_id,
-                overview.title,
-                overview.description,
-                buttons,
-            ),
-        )
+        try:
+            async with transaction(self.session_factory) as session:
+                record = await session.get(
+                    OverviewRecord, (overview.guild_id, overview.overview_id)
+                )
+                if record is None:
+                    record = OverviewRecord(
+                        guild=overview.guild_id,
+                        overview_id=overview.overview_id,
+                        channel=overview.channel_id,
+                        message=overview.message_id,
+                        title=overview.title,
+                        description=overview.description,
+                        buttons=buttons,
+                    )
+                    session.add(record)
+                else:
+                    record.channel = overview.channel_id
+                    record.message = overview.message_id
+                    record.title = overview.title
+                    record.description = overview.description
+                    record.buttons = buttons
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to save overview %s.", overview.overview_id)
+            return False
 
     async def set_message(
         self,
@@ -105,32 +120,51 @@ class OverviewRepository(sqlite_db.Base):
         overview_id: str,
         message_id: int | None,
     ) -> bool:
-        """Update the Discord message ID associated with an overview."""
-        return await self.database.execute(
-            f"""
-            UPDATE {self.table_name}
-            SET Message = ?
-            WHERE Guild = ? AND OverviewId = ?
-            """,
-            (message_id, guild.id, overview_id),
-        )
+        """Update the Discord message identifier for one overview."""
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    update(OverviewRecord)
+                    .where(
+                        OverviewRecord.guild == guild.id,
+                        OverviewRecord.overview_id == overview_id,
+                    )
+                    .values(message=message_id)
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to update overview %s.", overview_id)
+            return False
 
     async def remove(self, *, guild: discord.Guild, overview_id: str) -> bool:
         """Remove one overview record."""
-        return await self.database.execute(
-            f"DELETE FROM {self.table_name} WHERE Guild = ? AND OverviewId = ?",
-            (guild.id, overview_id),
-        )
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(OverviewRecord).where(
+                        OverviewRecord.guild == guild.id,
+                        OverviewRecord.overview_id == overview_id,
+                    )
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to remove overview %s.", overview_id)
+            return False
 
     async def remove_guild(self, *, guild: discord.Guild) -> bool:
         """Remove all overview records owned by a guild."""
-        return await self.database.execute(
-            f"DELETE FROM {self.table_name} WHERE Guild = ?", (guild.id,)
-        )
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    delete(OverviewRecord).where(OverviewRecord.guild == guild.id)
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception("Failed to remove overviews for guild %s.", guild.id)
+            return False
 
     @staticmethod
-    def _to_model(guild_id: int, row: aiosqlite.Row) -> Overview:
-        buttons_data = json.loads(row["Buttons"])
+    def _to_model(row: OverviewRecord) -> Overview:
         buttons = tuple(
             OverviewButton(
                 button_id=item["button_id"],
@@ -138,14 +172,14 @@ class OverviewRepository(sqlite_db.Base):
                 style=discord.ButtonStyle(item["style"]),
                 row=item["row"],
             )
-            for item in buttons_data
+            for item in json.loads(row.buttons)
         )
         return Overview(
-            guild_id=guild_id,
-            overview_id=row["OverviewId"],
-            channel_id=row["Channel"],
-            message_id=row["Message"],
-            title=row["Title"],
-            description=row["Description"],
+            guild_id=row.guild,
+            overview_id=row.overview_id,
+            channel_id=row.channel,
+            message_id=row.message,
+            title=row.title,
+            description=row.description,
             buttons=buttons,
         )
