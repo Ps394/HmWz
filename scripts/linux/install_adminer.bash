@@ -89,6 +89,15 @@ function adminer_object(): \\Adminer\\Adminer {
                     hash("sha256", (string) \$password)
                 );
         }
+
+        public function credentials(): array {
+            \$credentials = parent::credentials();
+            if (\$credentials[0] === "") {
+                \$credentials[0] =
+                    (string) (getenv("HMWZ_ADMINER_PG_SERVER") ?: "127.0.0.1:5432");
+            }
+            return \$credentials;
+        }
     };
 }
 
@@ -111,6 +120,7 @@ sudo mkdir -p "$(dirname "$environment_file")"
 sudo touch "$environment_file"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PORT "$port"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_URL "/adminer/"
+hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PG_SERVER "127.0.0.1:5432"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_USERNAME "$adminer_username"
 hmwz_set_env_value "$environment_file" HMWZ_ADMINER_PASSWORD_HASH "$password_hash"
 sudo chown "$USER":"$(id -gn)" "$environment_file"

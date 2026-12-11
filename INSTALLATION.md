@@ -368,6 +368,20 @@ export HMWZ_DASHBOARD_DATABASE='/var/lib/hmwz-dashboard/dashboard.sqlite3'
 ./venv/bin/python dashboard/manage.py createsuperuser
 ```
 
+Bei einer Neuinstallation erzeugt `install_dashboard.bash` automatisch einen
+Dashboard-Administrator. Benutzername, E-Mail und Passwort können mit
+`HMWZ_DASHBOARD_ADMIN_USER`, `HMWZ_DASHBOARD_ADMIN_EMAIL` und
+`HMWZ_DASHBOARD_ADMIN_PASSWORD` vorgegeben werden. Ohne Vorgaben verwendet
+eine nicht-interaktive Installation den Benutzernamen `admin` und erzeugt ein
+zufälliges Passwort. Bei gleichzeitiger Adminer-Installation gelten Benutzername
+und Passwort auch für den SQLite-Weblogin von Adminer. Das Passwort wird einmal
+im Installer-Output angezeigt und nicht in Klartext gespeichert.
+
+Für PostgreSQL muss im Adminer-Feld **Server** ein TCP-Host stehen, z. B.
+`127.0.0.1:5432`. Der Installer setzt diesen Wert automatisch als Fallback. Ein
+leeres Serverfeld verwendet sonst den Unix-Socket und führt zu
+Peer-Authentifizierungsfehlern. Die Datenbank heißt standardmäßig `hmwz`.
+
 Anschließend wird Gunicorn auf `127.0.0.1` oder einem Unix-Socket betrieben
 und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält nur
 die eigene Dashboard-Datenbank und den Bot-Service-Namen. Serviceaktionen

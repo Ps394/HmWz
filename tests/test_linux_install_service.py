@@ -61,6 +61,8 @@ def test_adminer_requires_web_login_for_sqlite() -> None:
     assert 'hash("sha256", (string) \\$password)' in installer
     assert "HMWZ_ADMINER_PASSWORD_HASH" in installer
     assert r"extends \\Adminer\\Adminer" in installer
+    assert "HMWZ_ADMINER_PG_SERVER" in installer
+    assert "parent::credentials()" in installer
 
 
 def test_dashboard_installer_creates_noninteractive_superuser() -> None:
