@@ -35,6 +35,12 @@ from hmwz.db.legacy import (
 )
 
 
+def test_metadata_matches_postgres_legacy_identifier_casing() -> None:
+    for table in Base.metadata.tables.values():
+        assert table.name == table.name.lower()
+        assert all(column.name == column.name.lower() for column in table.columns)
+
+
 def test_postgres_row_supports_sqlite_access_patterns() -> None:
     row = PostgresRow((1, "active"), ("Guild", "State"))
 

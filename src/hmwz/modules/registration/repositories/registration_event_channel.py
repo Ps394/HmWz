@@ -73,7 +73,7 @@ class RegistrationSnapshotChannelRepository(SessionRepository):
                         await connection.execute(
                             cast(Table, RegistrationEventChannel.__table__)
                             .insert()
-                            .values(Guild=guild_id, Channel=channel_id)
+                            .values(guild=guild_id, channel=channel_id)
                         )
                 await connection.exec_driver_sql(
                     f'DROP TABLE "{self.legacy_table_name}"'

@@ -99,7 +99,7 @@ class ChannelRepository(SessionRepository):
                         await connection.execute(
                             insert.on_conflict_do_nothing(),
                             [
-                                {"Guild": guild_id, "Channel": channel_id}
+                                {"guild": guild_id, "channel": channel_id}
                                 for guild_id, channel_id in values
                             ],
                         )

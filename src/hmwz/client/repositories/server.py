@@ -54,12 +54,14 @@ class ServerRepository(SessionRepository):
                 columns = await connection.run_sync(
                     lambda sync: {
                         column["name"]
-                        for column in inspect(sync).get_columns(self.table_name)
+                        for column in inspect(sync).get_columns(Server.__table__.name)
                     }
                 )
-                if self.TableCols.TimeZone not in columns:
+                if self.TableCols.TimeZone.casefold() not in {
+                    name.casefold() for name in columns
+                }:
                     await connection.exec_driver_sql(
-                        'ALTER TABLE "Servers" ADD COLUMN "TimeZone" '
+                        'ALTER TABLE "servers" ADD COLUMN "timezone" '
                         f"TEXT NOT NULL DEFAULT '{DEFAULT_GUILD_TIMEZONE}'"
                     )
             return True
@@ -140,7 +142,7 @@ class ServerRepository(SessionRepository):
                         await connection.execute(
                             cast(Table, Server.__table__)
                             .insert()
-                            .values(Guild=guild_id, Name=name)
+                            .values(guild=guild_id, name=name)
                         )
                 await connection.exec_driver_sql('DROP TABLE "Server"')
             return True

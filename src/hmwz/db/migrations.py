@@ -12,7 +12,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 _ALEMBIC_CONFIG = Path(__file__).resolve().parents[3] / "alembic.ini"
-_APPLICATION_TABLES = frozenset({"Servers", "HsQsEvents", "Registration_Settings"})
+_APPLICATION_TABLES = frozenset({"servers", "hsqsevents", "registration_settings"})
 
 
 def _upgrade(url: URL) -> None:
@@ -36,7 +36,7 @@ async def prepare_fresh_database(
         )
     if "alembic_version" in tables:
         return False
-    if tables & _APPLICATION_TABLES:
+    if {name.casefold() for name in tables} & _APPLICATION_TABLES:
         return False
     await asyncio.to_thread(_upgrade, url)
     return True

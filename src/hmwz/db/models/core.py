@@ -29,12 +29,12 @@ CaseInsensitiveText = String(255, collation="NOCASE").with_variant(
 class Server(Base):
     """Known Discord guild and its configured timezone."""
 
-    __tablename__ = "Servers"
+    __tablename__ = "servers"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    name: Mapped[str | None] = mapped_column("Name", Text)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    name: Mapped[str | None] = mapped_column("name", Text)
     timezone: Mapped[str] = mapped_column(
-        "TimeZone",
+        "timezone",
         String(128),
         default="Europe/Berlin",
         server_default="Europe/Berlin",
@@ -45,351 +45,351 @@ class Server(Base):
 class HsWzRole(Base):
     """Guild-wide role available to the WZ registration modules."""
 
-    __tablename__ = "HsWzRoles"
+    __tablename__ = "hswzroles"
 
     guild: Mapped[int] = mapped_column(
-        "Guild", DiscordId, ForeignKey("Servers.Guild"), primary_key=True
+        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
-    role: Mapped[int] = mapped_column("Role", DiscordId, primary_key=True)
+    role: Mapped[int] = mapped_column("role", DiscordId, primary_key=True)
 
 
 class HsWzChannel(Base):
     """Guild-wide channel managed by the WZ cleanup module."""
 
-    __tablename__ = "HsWzChannels"
+    __tablename__ = "hswzchannels"
 
     guild: Mapped[int] = mapped_column(
-        "Guild", DiscordId, ForeignKey("Servers.Guild"), primary_key=True
+        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
 
 
 class MemberGameAccount(Base):
     """Game account owned by a Discord guild member."""
 
-    __tablename__ = "GameAccounts"
-    __table_args__ = (UniqueConstraint("Guild", "Account"),)
+    __tablename__ = "gameaccounts"
+    __table_args__ = (UniqueConstraint("guild", "account"),)
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    member: Mapped[int] = mapped_column("Member", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    member: Mapped[int] = mapped_column("member", DiscordId, primary_key=True)
     account: Mapped[str] = mapped_column(
-        "Account", CaseInsensitiveText, primary_key=True
+        "account", CaseInsensitiveText, primary_key=True
     )
 
 
 class Overview(Base):
     """Persistent interactive overview message."""
 
-    __tablename__ = "Module_Overviews"
+    __tablename__ = "module_overviews"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     overview_id: Mapped[str] = mapped_column(
-        "OverviewId", String(255), primary_key=True
+        "overviewid", String(255), primary_key=True
     )
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, nullable=False)
-    message: Mapped[int | None] = mapped_column("Message", DiscordId)
-    title: Mapped[str] = mapped_column("Title", Text, nullable=False)
-    description: Mapped[str] = mapped_column("Description", Text, nullable=False)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, nullable=False)
+    message: Mapped[int | None] = mapped_column("message", DiscordId)
+    title: Mapped[str] = mapped_column("title", Text, nullable=False)
+    description: Mapped[str] = mapped_column("description", Text, nullable=False)
     buttons: Mapped[str] = mapped_column(
-        "Buttons", Text, default="[]", server_default="[]", nullable=False
+        "buttons", Text, default="[]", server_default="[]", nullable=False
     )
 
 
 class RegistrationSettings(Base):
     """Configuration for one registration channel."""
 
-    __tablename__ = "Registration_Settings"
+    __tablename__ = "registration_settings"
 
     guild: Mapped[int] = mapped_column(
-        "Guild", DiscordId, ForeignKey("Servers.Guild"), primary_key=True
+        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    message: Mapped[int | None] = mapped_column("Message", DiscordId)
-    title: Mapped[str | None] = mapped_column("Title", Text)
-    description: Mapped[str | None] = mapped_column("Description", Text)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    message: Mapped[int | None] = mapped_column("message", DiscordId)
+    title: Mapped[str | None] = mapped_column("title", Text)
+    description: Mapped[str | None] = mapped_column("description", Text)
     show_lock_emojis: Mapped[int] = mapped_column(
-        "ShowLockEmojis", Integer, default=1, server_default="1", nullable=False
+        "showlockemojis", Integer, default=1, server_default="1", nullable=False
     )
 
 
 class RegistrationRole(Base):
     """Role selectable in a registration channel."""
 
-    __tablename__ = "Registration_Roles"
+    __tablename__ = "registration_roles"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    role: Mapped[int] = mapped_column("Role", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    role: Mapped[int] = mapped_column("role", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column(
-        "Channel", DiscordId, default=0, server_default="0", nullable=False
+        "channel", DiscordId, default=0, server_default="0", nullable=False
     )
-    permanent: Mapped[bool | None] = mapped_column("Permanent", Boolean)
-    score: Mapped[int] = mapped_column("Score", Integer, default=1, server_default="1")
+    permanent: Mapped[bool | None] = mapped_column("permanent", Boolean)
+    score: Mapped[int] = mapped_column("score", Integer, default=1, server_default="1")
 
 
 class RegistrationMember(Base):
     """Member registration for one game account and role."""
 
-    __tablename__ = "Registration_Members"
+    __tablename__ = "registration_members"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column(
-        "Channel", DiscordId, default=0, server_default="0", primary_key=True
+        "channel", DiscordId, default=0, server_default="0", primary_key=True
     )
-    member: Mapped[int] = mapped_column("Member", DiscordId, primary_key=True)
+    member: Mapped[int] = mapped_column("member", DiscordId, primary_key=True)
     account: Mapped[str] = mapped_column(
-        "Alias", CaseInsensitiveText, default="", server_default="", primary_key=True
+        "alias", CaseInsensitiveText, default="", server_default="", primary_key=True
     )
-    role: Mapped[int | None] = mapped_column("Role", DiscordId)
+    role: Mapped[int | None] = mapped_column("role", DiscordId)
     timestamp: Mapped[str | None] = mapped_column(
-        "Timestamp", Text, server_default=text("CURRENT_TIMESTAMP")
+        "timestamp", Text, server_default=text("CURRENT_TIMESTAMP")
     )
-    member_username: Mapped[str | None] = mapped_column("MemberUsername", Text)
-    member_display_name: Mapped[str | None] = mapped_column("MemberDisplayName", Text)
-    role_name: Mapped[str | None] = mapped_column("RoleName", Text)
+    member_username: Mapped[str | None] = mapped_column("memberusername", Text)
+    member_display_name: Mapped[str | None] = mapped_column("memberdisplayname", Text)
+    role_name: Mapped[str | None] = mapped_column("rolename", Text)
 
 
 class RegistrationMessage(Base):
     """Registration message metadata."""
 
-    __tablename__ = "Registration_Messages"
+    __tablename__ = "registration_messages"
 
     guild: Mapped[int] = mapped_column(
-        "Guild", DiscordId, ForeignKey("Servers.Guild"), primary_key=True
+        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
-    message: Mapped[int] = mapped_column("Message", DiscordId, primary_key=True)
-    channel: Mapped[int | None] = mapped_column("Channel", DiscordId)
-    title: Mapped[str | None] = mapped_column("Title", Text)
-    text: Mapped[str | None] = mapped_column("Text", Text)
+    message: Mapped[int] = mapped_column("message", DiscordId, primary_key=True)
+    channel: Mapped[int | None] = mapped_column("channel", DiscordId)
+    title: Mapped[str | None] = mapped_column("title", Text)
+    text: Mapped[str | None] = mapped_column("text", Text)
 
 
 class RegistrationEventChannel(Base):
     """Destination channel for registration event snapshots."""
 
-    __tablename__ = "Registration_Snapshot_Channel"
+    __tablename__ = "registration_snapshot_channel"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, nullable=False)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, nullable=False)
 
 
 class RegistrationSnapshotMessage(Base):
     """Posted snapshot message for a source and destination channel."""
 
-    __tablename__ = "Registration_Snapshot_Messages"
+    __tablename__ = "registration_snapshot_messages"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     source_channel: Mapped[int] = mapped_column(
-        "SourceChannel", DiscordId, primary_key=True
+        "sourcechannel", DiscordId, primary_key=True
     )
     destination_channel: Mapped[int] = mapped_column(
-        "DestinationChannel", DiscordId, primary_key=True
+        "destinationchannel", DiscordId, primary_key=True
     )
-    message: Mapped[int] = mapped_column("Message", DiscordId, nullable=False)
+    message: Mapped[int] = mapped_column("message", DiscordId, nullable=False)
 
 
 class HsQsEvent(Base):
     """Persistent QS event configuration."""
 
-    __tablename__ = "HsQsEvents"
+    __tablename__ = "hsqsevents"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    role: Mapped[int] = mapped_column("Role", DiscordId, nullable=False)
-    date: Mapped[str] = mapped_column("Date", Text, nullable=False)
-    timezone: Mapped[str] = mapped_column("Timezone", String(128), nullable=False)
-    message: Mapped[int | None] = mapped_column("Message", DiscordId)
-    bases_message: Mapped[int | None] = mapped_column("BasesMessage", DiscordId)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    role: Mapped[int] = mapped_column("role", DiscordId, nullable=False)
+    date: Mapped[str] = mapped_column("date", Text, nullable=False)
+    timezone: Mapped[str] = mapped_column("timezone", String(128), nullable=False)
+    message: Mapped[int | None] = mapped_column("message", DiscordId)
+    bases_message: Mapped[int | None] = mapped_column("basesmessage", DiscordId)
     eruption_start: Mapped[int] = mapped_column(
-        "EruptionStart", Integer, default=0, server_default="0", nullable=False
+        "eruptionstart", Integer, default=0, server_default="0", nullable=False
     )
     start_notified: Mapped[int] = mapped_column(
-        "StartNotified", Integer, default=0, server_default="0", nullable=False
+        "startnotified", Integer, default=0, server_default="0", nullable=False
     )
     end_notified: Mapped[int] = mapped_column(
-        "EndNotified", Integer, default=0, server_default="0", nullable=False
+        "endnotified", Integer, default=0, server_default="0", nullable=False
     )
     state: Mapped[str] = mapped_column(
-        "State", String(32), default="active", server_default="active", nullable=False
+        "state", String(32), default="active", server_default="active", nullable=False
     )
     ping_start: Mapped[int] = mapped_column(
-        "PingStart", Integer, default=1, server_default="1", nullable=False
+        "pingstart", Integer, default=1, server_default="1", nullable=False
     )
     ping_end: Mapped[int] = mapped_column(
-        "PingEnd", Integer, default=1, server_default="1", nullable=False
+        "pingend", Integer, default=1, server_default="1", nullable=False
     )
     ping_goal: Mapped[int] = mapped_column(
-        "PingGoal", Integer, default=1, server_default="1", nullable=False
+        "pinggoal", Integer, default=1, server_default="1", nullable=False
     )
     ping_phase_start: Mapped[int] = mapped_column(
-        "PingPhaseStart", Integer, default=1, server_default="1", nullable=False
+        "pingphasestart", Integer, default=1, server_default="1", nullable=False
     )
 
 
 class HsQsPhase(Base):
     """One phase of a QS event."""
 
-    __tablename__ = "HsQsPhases"
+    __tablename__ = "hsqsphases"
     __table_args__ = (
-        CheckConstraint('"Phase" BETWEEN 1 AND 5', name="ck_hs_qs_phase_range"),
+        CheckConstraint('"phase" BETWEEN 1 AND 5', name="ck_hs_qs_phase_range"),
         CheckConstraint(
-            '"DurationHours" BETWEEN 1 AND 3', name="ck_hs_qs_duration_range"
+            '"durationhours" BETWEEN 1 AND 3', name="ck_hs_qs_duration_range"
         ),
         ForeignKeyConstraint(
-            ["Guild", "Channel"],
-            ["HsQsEvents.Guild", "HsQsEvents.Channel"],
+            ["guild", "channel"],
+            ["hsqsevents.guild", "hsqsevents.channel"],
             ondelete="CASCADE",
         ),
     )
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    phase: Mapped[int] = mapped_column("Phase", Integer, primary_key=True)
-    starts_at: Mapped[int] = mapped_column("StartsAt", BigInteger, nullable=False)
-    thread: Mapped[int | None] = mapped_column("Thread", DiscordId)
-    message: Mapped[int | None] = mapped_column("Message", DiscordId)
-    members_message: Mapped[int | None] = mapped_column("MembersMessage", DiscordId)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    phase: Mapped[int] = mapped_column("phase", Integer, primary_key=True)
+    starts_at: Mapped[int] = mapped_column("startsat", BigInteger, nullable=False)
+    thread: Mapped[int | None] = mapped_column("thread", DiscordId)
+    message: Mapped[int | None] = mapped_column("message", DiscordId)
+    members_message: Mapped[int | None] = mapped_column("membersmessage", DiscordId)
     duration_hours: Mapped[int] = mapped_column(
-        "DurationHours", Integer, default=2, server_default="2", nullable=False
+        "durationhours", Integer, default=2, server_default="2", nullable=False
     )
     goal_notified: Mapped[int] = mapped_column(
-        "GoalNotified", Integer, default=0, server_default="0", nullable=False
+        "goalnotified", Integer, default=0, server_default="0", nullable=False
     )
     start_notified: Mapped[int] = mapped_column(
-        "StartNotified", Integer, default=0, server_default="0", nullable=False
+        "startnotified", Integer, default=0, server_default="0", nullable=False
     )
 
 
 class HsQsMember(Base):
     """QS phase signup for one member and game account."""
 
-    __tablename__ = "HsQsMembers"
+    __tablename__ = "hsqsmembers"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["Guild", "Channel", "Phase"],
-            ["HsQsPhases.Guild", "HsQsPhases.Channel", "HsQsPhases.Phase"],
+            ["guild", "channel", "phase"],
+            ["hsqsphases.guild", "hsqsphases.channel", "hsqsphases.phase"],
             ondelete="CASCADE",
         ),
     )
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    phase: Mapped[int] = mapped_column("Phase", Integer, primary_key=True)
-    member: Mapped[int] = mapped_column("Member", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    phase: Mapped[int] = mapped_column("phase", Integer, primary_key=True)
+    member: Mapped[int] = mapped_column("member", DiscordId, primary_key=True)
     game_account: Mapped[str] = mapped_column(
-        "GameAccount",
+        "gameaccount",
         CaseInsensitiveText,
         default="",
         server_default="",
         primary_key=True,
     )
     created_at: Mapped[int] = mapped_column(
-        "CreatedAt", BigInteger, default=0, server_default="0", nullable=False
+        "createdat", BigInteger, default=0, server_default="0", nullable=False
     )
 
 
 class HsQsBase(Base):
     """Submitted member base report for a QS phase."""
 
-    __tablename__ = "HsQsBases"
+    __tablename__ = "hsqsbases"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["Guild", "Channel", "Phase"],
-            ["HsQsPhases.Guild", "HsQsPhases.Channel", "HsQsPhases.Phase"],
+            ["guild", "channel", "phase"],
+            ["hsqsphases.guild", "hsqsphases.channel", "hsqsphases.phase"],
             ondelete="CASCADE",
         ),
     )
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
     report_key: Mapped[str] = mapped_column(
-        "ReportKey", CaseInsensitiveText, primary_key=True
+        "reportkey", CaseInsensitiveText, primary_key=True
     )
-    phase: Mapped[int] = mapped_column("Phase", Integer, nullable=False)
-    member: Mapped[int] = mapped_column("Member", DiscordId, nullable=False)
-    account: Mapped[str | None] = mapped_column("Account", CaseInsensitiveText)
-    display_name: Mapped[str] = mapped_column("DisplayName", Text, nullable=False)
-    created_at: Mapped[int] = mapped_column("CreatedAt", BigInteger, nullable=False)
+    phase: Mapped[int] = mapped_column("phase", Integer, nullable=False)
+    member: Mapped[int] = mapped_column("member", DiscordId, nullable=False)
+    account: Mapped[str | None] = mapped_column("account", CaseInsensitiveText)
+    display_name: Mapped[str] = mapped_column("displayname", Text, nullable=False)
+    created_at: Mapped[int] = mapped_column("createdat", BigInteger, nullable=False)
 
 
 class DonationChannel(Base):
     """Configuration and message IDs for one donation channel."""
 
-    __tablename__ = "Donation_Channels"
+    __tablename__ = "donation_channels"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    message: Mapped[int | None] = mapped_column("Message", DiscordId)
-    ranking_message: Mapped[int | None] = mapped_column("RankingMessage", DiscordId)
-    summary_message: Mapped[int | None] = mapped_column("SummaryMessage", DiscordId)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    message: Mapped[int | None] = mapped_column("message", DiscordId)
+    ranking_message: Mapped[int | None] = mapped_column("rankingmessage", DiscordId)
+    summary_message: Mapped[int | None] = mapped_column("summarymessage", DiscordId)
     title: Mapped[str] = mapped_column(
-        "Title", Text, default="Donations", server_default="Donations", nullable=False
+        "title", Text, default="Donations", server_default="Donations", nullable=False
     )
     description: Mapped[str] = mapped_column(
-        "Description", Text, default="", server_default="", nullable=False
+        "description", Text, default="", server_default="", nullable=False
     )
-    goal_hours: Mapped[int | None] = mapped_column("GoalHours", Integer)
+    goal_hours: Mapped[int | None] = mapped_column("goalhours", Integer)
     recent_limit: Mapped[int] = mapped_column(
-        "RecentLimit", Integer, default=20, server_default="20", nullable=False
+        "recentlimit", Integer, default=20, server_default="20", nullable=False
     )
     show_ranking: Mapped[int] = mapped_column(
-        "ShowRanking", Integer, default=0, server_default="0", nullable=False
+        "showranking", Integer, default=0, server_default="0", nullable=False
     )
-    rush_start_at: Mapped[str | None] = mapped_column("RushStartAt", Text)
+    rush_start_at: Mapped[str | None] = mapped_column("rushstartat", Text)
     current_cycle: Mapped[int] = mapped_column(
-        "CurrentCycle", Integer, default=1, server_default="1", nullable=False
+        "currentcycle", Integer, default=1, server_default="1", nullable=False
     )
     timezone: Mapped[str] = mapped_column(
-        "Timezone", String(128), default="UTC", server_default="UTC", nullable=False
+        "timezone", String(128), default="UTC", server_default="UTC", nullable=False
     )
     show_donations: Mapped[int] = mapped_column(
-        "ShowDonations", Integer, default=1, server_default="1", nullable=False
+        "showdonations", Integer, default=1, server_default="1", nullable=False
     )
     donations_enabled: Mapped[int] = mapped_column(
-        "DonationsEnabled", Integer, default=1, server_default="1", nullable=False
+        "donationsenabled", Integer, default=1, server_default="1", nullable=False
     )
-    export_channel: Mapped[int | None] = mapped_column("ExportChannel", DiscordId)
-    target_at: Mapped[str | None] = mapped_column("TargetAt", Text)
-    ranking_channel: Mapped[int | None] = mapped_column("RankingChannel", DiscordId)
+    export_channel: Mapped[int | None] = mapped_column("exportchannel", DiscordId)
+    target_at: Mapped[str | None] = mapped_column("targetat", Text)
+    ranking_channel: Mapped[int | None] = mapped_column("rankingchannel", DiscordId)
 
 
 class DonationType(Base):
     """Donation input configuration for a channel."""
 
-    __tablename__ = "Donation_Channel_Types"
+    __tablename__ = "donation_channel_types"
 
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, primary_key=True)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, primary_key=True)
-    name: Mapped[str] = mapped_column("Name", Text, nullable=False)
-    kind: Mapped[str] = mapped_column("Kind", String(64), nullable=False)
-    unit: Mapped[str] = mapped_column("Unit", String(64), nullable=False)
-    input_mode: Mapped[str] = mapped_column("InputMode", String(64), nullable=False)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    name: Mapped[str] = mapped_column("name", Text, nullable=False)
+    kind: Mapped[str] = mapped_column("kind", String(64), nullable=False)
+    unit: Mapped[str] = mapped_column("unit", String(64), nullable=False)
+    input_mode: Mapped[str] = mapped_column("inputmode", String(64), nullable=False)
     choices: Mapped[str] = mapped_column(
-        "Choices", Text, default="[]", server_default="[]", nullable=False
+        "choices", Text, default="[]", server_default="[]", nullable=False
     )
     time_reductions: Mapped[str] = mapped_column(
-        "TimeReductions", Text, default="[]", server_default="[]", nullable=False
+        "timereductions", Text, default="[]", server_default="[]", nullable=False
     )
 
 
 class Donation(Base):
     """One member donation entry."""
 
-    __tablename__ = "Donations"
-    __table_args__ = (Index("IX_Donations_Guild_Channel", "Guild", "Channel", "Id"),)
+    __tablename__ = "donations"
+    __table_args__ = (Index("ix_donations_guild_channel", "guild", "channel", "id"),)
 
-    id: Mapped[int] = mapped_column("Id", Integer, primary_key=True, autoincrement=True)
-    guild: Mapped[int] = mapped_column("Guild", DiscordId, nullable=False)
-    channel: Mapped[int] = mapped_column("Channel", DiscordId, nullable=False)
-    member: Mapped[int] = mapped_column("Member", DiscordId, nullable=False)
-    member_name: Mapped[str] = mapped_column("MemberName", Text, nullable=False)
-    type_name: Mapped[str] = mapped_column("TypeName", Text, nullable=False)
-    amount: Mapped[str] = mapped_column("Amount", Text, nullable=False)
-    unit: Mapped[str] = mapped_column("Unit", String(64), nullable=False)
-    time_reduction: Mapped[str | None] = mapped_column("TimeReduction", Text)
+    id: Mapped[int] = mapped_column("id", Integer, primary_key=True, autoincrement=True)
+    guild: Mapped[int] = mapped_column("guild", DiscordId, nullable=False)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, nullable=False)
+    member: Mapped[int] = mapped_column("member", DiscordId, nullable=False)
+    member_name: Mapped[str] = mapped_column("membername", Text, nullable=False)
+    type_name: Mapped[str] = mapped_column("typename", Text, nullable=False)
+    amount: Mapped[str] = mapped_column("amount", Text, nullable=False)
+    unit: Mapped[str] = mapped_column("unit", String(64), nullable=False)
+    time_reduction: Mapped[str | None] = mapped_column("timereduction", Text)
     cycle: Mapped[int] = mapped_column(
-        "Cycle", Integer, default=1, server_default="1", nullable=False
+        "cycle", Integer, default=1, server_default="1", nullable=False
     )
     created_at: Mapped[str] = mapped_column(
-        "CreatedAt",
+        "createdat",
         Text,
         server_default=text("CURRENT_TIMESTAMP"),
         nullable=False,
