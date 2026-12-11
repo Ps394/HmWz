@@ -283,6 +283,9 @@ class BackupTests(TestCase):
             (project / "pgadmin4-venv").mkdir()
             (project / "logs").mkdir()
             (project / "logs" / "bot.log").write_text("secret", encoding="utf-8")
+            dashboard_database = root / "dashboard.sqlite3"
+            with closing(sqlite3.connect(dashboard_database)) as database:
+                database.execute("CREATE TABLE example (value TEXT)")
             job = BackupJob.objects.create(
                 kind=BackupJob.Kind.FULL,
                 user=self.user,
@@ -290,6 +293,7 @@ class BackupTests(TestCase):
 
             with override_settings(
                 HMWZ_BOT_PROJECT=project,
+                HMWZ_DASHBOARD_DATABASE=dashboard_database,
                 HMWZ_BACKUP_ROOT=backup_root,
                 HMWZ_BACKUP_MIN_FREE_MIB=0,
             ):
@@ -299,6 +303,7 @@ class BackupTests(TestCase):
                 names = archive.getnames()
             self.assertIn("application/src/bot.py", names)
             self.assertIn("database/hmwz.sqlite3", names)
+            self.assertIn("database/dashboard.sqlite3", names)
             self.assertIn("manifest.json", names)
             self.assertFalse(any("/.git/" in name for name in names))
             self.assertFalse(any("/venv/" in name for name in names))

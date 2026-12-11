@@ -107,6 +107,7 @@ def database_settings() -> dict[str, object]:
 
 
 DATABASES = {"default": database_settings()}
+HMWZ_DASHBOARD_DATABASE = Path(DATABASES["default"]["NAME"]).resolve()
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation."

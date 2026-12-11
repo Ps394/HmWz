@@ -195,11 +195,24 @@ def _create_full_backup(job: BackupJob, backup_root: Path) -> Path:
             else "hmwz.sqlite3"
         )
         database_details = _create_database_dump(database_dir / dump_name)
+        dashboard_database = Path(settings.HMWZ_DASHBOARD_DATABASE)
+        dashboard_details: dict[str, Any] | None = None
+        if dashboard_database.is_file():
+            dashboard_copy = database_dir / "dashboard.sqlite3"
+            with closing(sqlite3.connect(dashboard_database)) as source:
+                with closing(sqlite3.connect(dashboard_copy)) as target:
+                    source.backup(target)
+            dashboard_details = {
+                "engine": "sqlite",
+                "file": dashboard_copy.name,
+                "format": "sqlite3",
+            }
         manifest = {
             "created_at": timezone.localtime().isoformat(),
             "project": project.name,
             "git_commit": _git_commit(project),
             "database": database_details,
+            "dashboard_database": dashboard_details,
             "application_excludes": sorted(EXCLUDED_NAMES),
             "logs_included": False,
         }
