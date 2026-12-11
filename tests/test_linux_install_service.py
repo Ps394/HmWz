@@ -62,6 +62,25 @@ def test_adminer_requires_web_login_for_sqlite() -> None:
     assert "HMWZ_ADMINER_PASSWORD_HASH" in installer
 
 
+def test_dashboard_installer_creates_noninteractive_superuser() -> None:
+    installer = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "install_dashboard.bash"
+    ).read_text(encoding="utf-8")
+
+    assert (
+        "HMWZ_DASHBOARD_ADMIN_USER:-${DJANGO_SUPERUSER_USERNAME:-admin}"
+        in installer
+    )
+    assert "createsuperuser --noinput" in installer
+    assert 'DJANGO_SUPERUSER_PASSWORD="$dashboard_admin_password"' in installer
+    assert "dashboard_admin_generated_password=1" in installer
+    assert 'HMWZ_ADMINER_USERNAME="$dashboard_admin_user"' in installer
+    assert 'HMWZ_ADMINER_PASSWORD="$dashboard_admin_password"' in installer
+
+
 @pytest.mark.skipif(
     os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
 )

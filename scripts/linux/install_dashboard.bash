@@ -170,11 +170,6 @@ set -a
 source "$environment_file"
 set +a
 
-if [ "$install_adminer" = 1 ]; then
-    HMWZ_ADMINER_PORT="$adminer_port" \
-        bash "$SCRIPT_DIR/install_adminer.bash"
-    hmwz_set_env_value "$environment_file" HMWZ_ADMINER_ENABLED "1"
-fi
 adminer_proxy_rules=
 if [ "$install_adminer" = 1 ]; then
     adminer_proxy_rules="    ProxyPass /adminer/ http://127.0.0.1:$adminer_port/ retry=0
@@ -195,6 +190,63 @@ HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
     venv/bin/python dashboard/manage.py collectstatic --noinput
 HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
     venv/bin/python dashboard/manage.py check --deploy
+
+dashboard_admin_password_available=0
+has_superuser="$(
+    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
+        venv/bin/python dashboard/manage.py shell -c \
+        "from django.contrib.auth import get_user_model; print(get_user_model().objects.filter(is_superuser=True).exists())"
+)"
+if [ "$has_superuser" != "True" ]; then
+    dashboard_admin_user="${HMWZ_DASHBOARD_ADMIN_USER:-${DJANGO_SUPERUSER_USERNAME:-admin}}"
+    dashboard_admin_email="${HMWZ_DASHBOARD_ADMIN_EMAIL:-${DJANGO_SUPERUSER_EMAIL:-}}"
+    dashboard_admin_password="${HMWZ_DASHBOARD_ADMIN_PASSWORD:-${DJANGO_SUPERUSER_PASSWORD:-}}"
+    if [ -t 0 ]; then
+        read -r -p "Dashboard administrator username [$dashboard_admin_user]: " \
+            dashboard_admin_user_input || true
+        dashboard_admin_user="${dashboard_admin_user_input:-$dashboard_admin_user}"
+        if [[ -z "$dashboard_admin_email" ]]; then
+            read -r -p "Dashboard administrator email [optional]: " \
+                dashboard_admin_email || true
+        fi
+    fi
+    dashboard_admin_generated_password=0
+    if [[ -z "$dashboard_admin_password" ]]; then
+        if [ -t 0 ]; then
+            dashboard_admin_password="$(hmwz_read_secret \
+                HMWZ_DASHBOARD_ADMIN_PASSWORD \
+                "Administrator password for Dashboard and Adminer (empty generates one): ")"
+        fi
+        if [[ -z "$dashboard_admin_password" ]]; then
+            dashboard_admin_password="$(hmwz_random_secret)"
+            dashboard_admin_generated_password=1
+        fi
+    fi
+    DJANGO_SUPERUSER_USERNAME="$dashboard_admin_user" \
+    DJANGO_SUPERUSER_EMAIL="$dashboard_admin_email" \
+    DJANGO_SUPERUSER_PASSWORD="$dashboard_admin_password" \
+    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
+        venv/bin/python dashboard/manage.py createsuperuser --noinput
+    dashboard_admin_password_available=1
+    if [ "$dashboard_admin_generated_password" = 1 ]; then
+        echo "Dashboard/Adminer username: $dashboard_admin_user"
+        echo "Generated Dashboard/Adminer password: $dashboard_admin_password"
+        echo "Store this password now; it is not written to an environment file."
+    fi
+fi
+
+if [ "$install_adminer" = 1 ]; then
+    if [ "$dashboard_admin_password_available" = 1 ]; then
+        HMWZ_ADMINER_PORT="$adminer_port" \
+        HMWZ_ADMINER_USERNAME="$dashboard_admin_user" \
+        HMWZ_ADMINER_PASSWORD="$dashboard_admin_password" \
+            bash "$SCRIPT_DIR/install_adminer.bash"
+    else
+        HMWZ_ADMINER_PORT="$adminer_port" \
+            bash "$SCRIPT_DIR/install_adminer.bash"
+    fi
+    hmwz_set_env_value "$environment_file" HMWZ_ADMINER_ENABLED "1"
+fi
 
 unit_file="$(mktemp)"
 backup_unit_file="$(mktemp)"
@@ -391,16 +443,6 @@ if [ "$install_adminer" = 1 ]; then
             http://127.0.0.1/adminer/ >&2 || true
         exit 1
     fi
-fi
-
-has_superuser="$(
-    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
-        venv/bin/python dashboard/manage.py shell -c \
-        "from django.contrib.auth import get_user_model; print(get_user_model().objects.filter(is_superuser=True).exists())"
-)"
-if [ -t 0 ] && [ "$has_superuser" != "True" ]; then
-    HMWZ_DASHBOARD_DATABASE="$dashboard_database" \
-        venv/bin/python dashboard/manage.py createsuperuser
 fi
 
 echo
