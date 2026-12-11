@@ -74,8 +74,8 @@ cat > "$wrapper" <<PHP
 <?php
 declare(strict_types=1);
 
-function adminer_object(): Adminer {
-    return new class extends Adminer {
+function adminer_object(): \\Adminer\\Adminer {
+    return new class extends \\Adminer\\Adminer {
         public function login(\$login, \$password): bool {
             \$driver = (string) (\$_POST["auth"]["driver"] ?? "");
             if (\$driver !== "sqlite") {
