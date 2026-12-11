@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -76,8 +77,8 @@ def run_service_action(action: str) -> CommandResult:
 
 
 def update_bot_code() -> CommandResult:
-    """Pull the configured bot repository using fast-forward only."""
-    project: Path = settings.HMWZ_BOT_PROJECT
+    """Pull the configured repository and publish updated dashboard assets."""
+    project = Path(settings.HMWZ_BOT_PROJECT)
     if not project.is_dir() or not (project / ".git").is_dir():
         return CommandResult(
             False,
@@ -103,10 +104,35 @@ def update_bot_code() -> CommandResult:
     output = _command_output(pull_result)
     if pull_result.returncode != 0:
         return CommandResult(False, output or "Git-Update fehlgeschlagen.")
+
+    try:
+        static_result = _run_command(
+            [
+                sys.executable,
+                str(project / "dashboard" / "manage.py"),
+                "collectstatic",
+                "--noinput",
+            ],
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return CommandResult(
+            False,
+            f"Bot-Update erfolgreich, aber Static-Dateien konnten nicht "
+            f"veröffentlicht werden: {error}",
+        )
+    if static_result.returncode != 0:
+        static_output = _command_output(static_result)
+        return CommandResult(
+            False,
+            static_output or "Static-Dateien konnten nicht veröffentlicht werden.",
+        )
+
     return CommandResult(
         True,
         f"Bot-Update auf Branch {branch}: "
-        f"{output or 'Update erfolgreich durchgeführt.'}",
+        f"{output or 'Update erfolgreich durchgeführt.'} "
+        "Dashboard-Assets aktualisiert.",
     )
 
 

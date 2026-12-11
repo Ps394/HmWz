@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import subprocess
 import tarfile
 import tempfile
 from contextlib import closing
@@ -19,7 +20,7 @@ from django.test.utils import override_settings
 
 from .backups import create_backup
 from .models import BackupJob, ServiceAction
-from .service import CommandResult, run_service_action
+from .service import CommandResult, run_service_action, update_bot_code
 
 
 class ServiceActionTests(TestCase):
@@ -43,6 +44,62 @@ class ServiceActionTests(TestCase):
 
         self.assertFalse(result.succeeded)
         command.assert_not_called()
+
+    @override_settings(HMWZ_BOT_PROJECT="/tmp/hmwz-test")
+    @patch("operations.service.Path.is_dir", return_value=True)
+    @patch("operations.service._run_command")
+    def test_update_bot_code_publishes_static_assets(
+        self,
+        command_mock,
+        _is_dir_mock,
+    ) -> None:
+        command_mock.side_effect = [
+            subprocess.CompletedProcess([], 0, stdout="main\n", stderr=""),
+            subprocess.CompletedProcess(
+                [],
+                0,
+                stdout="Already up to date.\n",
+                stderr="",
+            ),
+            subprocess.CompletedProcess(
+                [],
+                0,
+                stdout="3 static files copied.\n",
+                stderr="",
+            ),
+        ]
+
+        result = update_bot_code()
+
+        self.assertTrue(result.succeeded)
+        self.assertIn("Dashboard-Assets aktualisiert", result.output)
+        static_command = command_mock.call_args_list[2].args[0]
+        self.assertIn("collectstatic", static_command)
+        self.assertIn("--noinput", static_command)
+
+    @override_settings(HMWZ_BOT_PROJECT="/tmp/hmwz-test")
+    @patch("operations.service.Path.is_dir", return_value=True)
+    @patch("operations.service._run_command")
+    def test_update_bot_code_reports_static_publish_failure(
+        self,
+        command_mock,
+        _is_dir_mock,
+    ) -> None:
+        command_mock.side_effect = [
+            subprocess.CompletedProcess([], 0, stdout="main\n", stderr=""),
+            subprocess.CompletedProcess([], 0, stdout="Updated.\n", stderr=""),
+            subprocess.CompletedProcess(
+                [],
+                1,
+                stdout="",
+                stderr="Permission denied.",
+            ),
+        ]
+
+        result = update_bot_code()
+
+        self.assertFalse(result.succeeded)
+        self.assertIn("Permission denied", result.output)
 
     def test_service_action_requires_explicit_permission(self) -> None:
         response = self.client.post("/service/restart/", {})
