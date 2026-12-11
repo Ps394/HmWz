@@ -3,7 +3,8 @@
 dashboard/dashboard-dev.sqlite3
 *.db-shm
 *.db-wal
-
+*.gz
+HmDcBot_backup_20261211_230641_7b5eae6f
 
 html_to_json/
 __pycache__/
