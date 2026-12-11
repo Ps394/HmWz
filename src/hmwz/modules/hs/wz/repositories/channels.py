@@ -63,16 +63,20 @@ class ChannelRepository(SessionRepository):
                 )
                 columns = await connection.run_sync(
                     lambda sync: {
-                        column["name"]
-                        for column in inspect(sync).get_columns(self.table_name)
+                        column["name"].casefold(): column["name"]
+                        for column in inspect(sync).get_columns(
+                            HsWzChannel.__table__.name
+                        )
                     }
                 )
                 preparer = connection.dialect.identifier_preparer
                 for column in ("RegistrationChannel", "GuildName", "ChannelName"):
-                    if column in columns:
+                    actual = columns.get(column.casefold())
+                    if actual is not None:
                         await connection.exec_driver_sql(
-                            f"ALTER TABLE {preparer.quote(self.table_name)} "
-                            f"DROP COLUMN {preparer.quote(column)}"
+                            f"ALTER TABLE "
+                            f"{preparer.quote(HsWzChannel.__table__.name)} "
+                            f"DROP COLUMN {preparer.quote(actual)}"
                         )
                 table_names = await connection.run_sync(
                     lambda sync: inspect(sync).get_table_names()

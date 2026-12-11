@@ -52,13 +52,16 @@ class RoleRepository(SessionRepository):
                 )
                 columns = await connection.run_sync(
                     lambda sync: {
-                        column["name"]
-                        for column in inspect(sync).get_columns(self.table_name)
+                        column["name"].casefold(): column["name"]
+                        for column in inspect(sync).get_columns(HsWzRole.__table__.name)
                     }
                 )
-                if "Permanent" in columns:
+                permanent_column = columns.get("permanent")
+                if permanent_column is not None:
+                    preparer = connection.dialect.identifier_preparer
                     await connection.exec_driver_sql(
-                        'ALTER TABLE "HsWzRoles" DROP COLUMN "Permanent"'
+                        f"ALTER TABLE {preparer.quote(HsWzRole.__table__.name)} "
+                        f"DROP COLUMN {preparer.quote(permanent_column)}"
                     )
             return True
         except SQLAlchemyError:

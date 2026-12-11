@@ -56,7 +56,11 @@ async def test_wz_is_registered_and_manager_can_create_it_without_registration(
     tables = await module.database.fetch_all(
         "SELECT name FROM sqlite_master WHERE type = 'table'"
     )
-    assert {row["name"] for row in tables} == {"Servers", "HsWzChannels", "HsWzRoles"}
+    assert {row["name"] for row in tables} == {
+        "Servers",
+        "hswzchannels",
+        "hswzroles",
+    }
     assert not hasattr(managed, "registration")
     assert not hasattr(managed, "registrations")
     assert not hasattr(managed, "game_accounts")
