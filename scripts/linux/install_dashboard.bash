@@ -313,6 +313,7 @@ server_alias_line=
 if [ "${#server_aliases[@]}" -gt 0 ]; then
     server_alias_line="ServerAlias ${server_aliases[*]}"
 fi
+api_port="${HMWZ_API_PORT:-8765}"
 
 cat > "$apache_file" <<EOF
 <VirtualHost *:80>
@@ -322,6 +323,8 @@ $server_alias_line
     RewriteEngine On
     ProxyPass /static/ !
 $adminer_proxy_rules
+    ProxyPass /api/ http://127.0.0.1:$api_port/
+    ProxyPassReverse /api/ http://127.0.0.1:$api_port/
     ProxyPass / http://127.0.0.1:$dashboard_port/
     ProxyPassReverse / http://127.0.0.1:$dashboard_port/
     RequestHeader setifempty X-Forwarded-Proto "expr=%{REQUEST_SCHEME}"

@@ -60,6 +60,8 @@ def test_dashboard_installer_uses_adminer_and_isolated_database() -> None:
     assert "install_adminer.bash" in installer
     assert "HMWZ_DASHBOARD_DATABASE" in installer
     assert "EnvironmentFile=$backup_environment_file" in installer
+    assert "ProxyPass /api/ http://127.0.0.1:$api_port/" in installer
+    assert "ProxyPassReverse /api/ http://127.0.0.1:$api_port/" in installer
     assert "install_pgadmin" not in installer
     assert "HMWZ_DB_DASHBOARD_ROLE" not in postgresql
     assert "ON ALL TABLES IN SCHEMA public TO $backup_role" in postgresql

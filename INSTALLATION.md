@@ -312,6 +312,11 @@ POST /api/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports
 }
 ```
 
+Wurde das Dashboard mit dem Linux-Installer eingerichtet, leitet Apache
+`/api/` an den lokalen FastAPI-Port weiter. Lokal ist die Schnittstelle dann
+ohne Portangabe unter `http://localhost/api/` erreichbar. Der interne
+FastAPI-Port bleibt standardmäßig `8765` und muss nicht öffentlich sein.
+
 Wird nur `game_account` angegeben, löst der Bot den verknüpften Discord-Nutzer
 innerhalb des angegebenen Servers auf. Alternativ können `member_id` und
 optional `display_name` ohne `game_account` für eine Mitgliedsidentität
