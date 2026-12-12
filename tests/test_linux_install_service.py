@@ -9,6 +9,40 @@ import sys
 import pytest
 
 
+@pytest.mark.parametrize("instance", ["production", "test"])
+@pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
+)
+def test_token_installer_creates_api_token_placeholder(
+    tmp_path: Path, instance: str
+) -> None:
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "configure_token.bash"
+    )
+    home = tmp_path / "home"
+    env = os.environ.copy()
+    env.update(HOME=str(home), HMWZ_INSTANCE=instance)
+
+    installation = subprocess.run(
+        ["bash", str(script)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+
+    assert installation.returncode == 0, installation.stderr
+    config_dir = home / ".config" / "hsbot"
+    if instance != "production":
+        config_dir /= instance
+    config = (config_dir / "config").read_text()
+    assert "HMWZ_API_TOKEN=HmWz-Token\n" in config
+    assert (config_dir / "config").stat().st_mode & 0o777 == 0o600
+
+
 def test_dashboard_installer_uses_adminer_and_isolated_database() -> None:
     installer = (
         Path(__file__).resolve().parents[1]

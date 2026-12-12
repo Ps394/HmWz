@@ -1,8 +1,18 @@
 $ErrorActionPreference = "Stop"
 
+$registryPath = "HKCU:\Software\HsBot"
+if (-not (Test-Path $registryPath)) {
+    New-Item -Path $registryPath -Force | Out-Null
+}
+$apiTokenProperty = Get-ItemProperty -Path $registryPath -Name "HMWZ_API_TOKEN" -ErrorAction SilentlyContinue
+if ($null -eq $apiTokenProperty) {
+    New-ItemProperty -Path $registryPath -Name "HMWZ_API_TOKEN" -Value "HmWz-Token" -PropertyType String -Force | Out-Null
+    Write-Host "API token placeholder HmWz-Token stored in HKEY_CURRENT_USER\Software\HsBot." -ForegroundColor Green
+}
+
 $response = Read-Host "Configure a bot token now? (y/N)"
 if ($response -notin @("y", "Y")) {
-    Write-Host "Skipping bot-token configuration."
+    Write-Host "Skipping Discord bot-token configuration."
     return
 }
 
@@ -16,10 +26,6 @@ try {
         return
     }
 
-    $registryPath = "HKCU:\Software\HsBot"
-    if (-not (Test-Path $registryPath)) {
-        New-Item -Path $registryPath -Force | Out-Null
-    }
     New-ItemProperty -Path $registryPath -Name "WZ_BOT_TOKEN" -Value $plainToken -PropertyType String -Force | Out-Null
     Write-Host "Bot token stored in HKEY_CURRENT_USER\Software\HsBot." -ForegroundColor Green
 } finally {

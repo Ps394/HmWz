@@ -270,7 +270,11 @@ diese Dateien nicht.
 ## API für andere Bots
 
 Die API ist standardmäßig deaktiviert und bindet sich bei Aktivierung nur an
-`127.0.0.1`. Setze für den Dienst ein starkes, zufälliges Token:
+`127.0.0.1`. Das Bot-Setup legt `HMWZ_API_TOKEN` mit dem Platzhalter
+`HmWz-Token` an. Unter Linux liegt der Eintrag in der instanzspezifischen
+Token-Konfiguration, unter Windows in `HKEY_CURRENT_USER\Software\HsBot`.
+Vor dem Aktivieren der API muss der Platzhalter durch ein starkes, zufälliges
+Token ersetzt werden:
 
 ```ini
 HMWZ_API_TOKEN=EIN_LANGES_ZUFÄLLIGES_TOKEN

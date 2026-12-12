@@ -4,8 +4,25 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.bash"
 
+instance="$(hmwz_instance_name)"
+if [ "$instance" = production ]; then
+    config_dir="$HOME/.config/hsbot"
+else
+    config_dir="$HOME/.config/hsbot/$instance"
+fi
+mkdir -p "$config_dir"
+chmod 700 "$config_dir"
+umask 077
+touch "$config_dir/config"
+chmod 600 "$config_dir/config"
+if ! grep -q "^HMWZ_API_TOKEN=" "$config_dir/config"; then
+    hmwz_set_env_value "$config_dir/config" HMWZ_API_TOKEN "HmWz-Token"
+fi
+chmod 600 "$config_dir/config"
+
 if [ ! -t 0 ]; then
-    echo "No interactive terminal; skipping optional bot-token configuration."
+    echo "No interactive terminal; skipping optional Discord bot-token configuration."
+    echo "Created or preserved HMWZ_API_TOKEN in $config_dir/config."
     exit 0
 fi
 
@@ -22,19 +39,9 @@ if [ -z "$token" ]; then
     exit 0
 fi
 
-instance="$(hmwz_instance_name)"
-if [ "$instance" = production ]; then
-    config_dir="$HOME/.config/hsbot"
-else
-    config_dir="$HOME/.config/hsbot/$instance"
-fi
-mkdir -p "$config_dir"
-chmod 700 "$config_dir"
-umask 077
-touch "$config_dir/config"
-chmod 600 "$config_dir/config"
 hmwz_set_env_value "$config_dir/config" WZ_BOT_TOKEN "$token"
 chmod 600 "$config_dir/config"
 unset token
 
 echo "Bot token stored with user-only permissions in $config_dir/config."
+echo "API token is stored alongside it; replace the HmWz-Token placeholder before enabling the API."

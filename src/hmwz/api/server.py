@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from typing import TYPE_CHECKING
 
 import uvicorn
 
 from hmwz.configuration import config
+from hmwz.token_storage import Token
 
 from .app import create_app
 
@@ -31,10 +31,14 @@ class ApiServer:
         self.host = str(settings.get("host", "127.0.0.1"))
         self.port = int(settings.get("port", 8765))
         self.token_env = str(settings.get("token_env", "HMWZ_API_TOKEN"))
-        self.token = os.environ.get(self.token_env)
+        self.token = Token(name=self.token_env).get() if self.enabled else None
         if self.enabled and not self.token:
             raise RuntimeError(
                 f"API is enabled but environment variable {self.token_env} is unset."
+            )
+        if self.enabled and self.token == "HmWz-Token":
+            raise RuntimeError(
+                f"Replace the {self.token_env} setup placeholder before enabling the API."
             )
         self._server: uvicorn.Server | None = None
         self._task: asyncio.Task[None] | None = None
