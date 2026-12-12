@@ -125,6 +125,16 @@ class MemberGameAccountRepository(SessionRepository):
                 ).all()
             )
 
+    async def member_for_account(self, *, guild_id: int, account: str) -> int | None:
+        """Return the owner of a guild-scoped account, if it is linked."""
+        async with self.session_factory() as session:
+            return await session.scalar(
+                select(MemberGameAccount.member).where(
+                    MemberGameAccount.guild == guild_id,
+                    MemberGameAccount.account == account,
+                )
+            )
+
     async def remove(self, *, guild: discord.Guild, member: int, account: str) -> bool:
         """Remove one case-insensitive account mapping."""
         try:

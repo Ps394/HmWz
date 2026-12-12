@@ -16,6 +16,8 @@ dependencies = [
     "SQLAlchemy[asyncio]>=2.0,<3",
     "Django>=5.2,<5.3",
     "gunicorn>=23,<24",
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
     "hmlogger>=0.0.2",
     "psutil>=5.9.5",
     "tzdata>=2024.1",
@@ -28,6 +30,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
     "pytest-cov>=6",
+    "httpx>=0.28,<1",
     "ruff>=0.11",
 ]
 

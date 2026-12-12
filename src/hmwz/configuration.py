@@ -51,6 +51,12 @@ def _default_config() -> dict:
             "disk_threshold": 90.0,
             "temperature_threshold": 80.0,
         },
+        "api": {
+            "enabled": False,
+            "host": "127.0.0.1",
+            "port": 8765,
+            "token_env": "HMWZ_API_TOKEN",
+        },
         "hs": {
             "wz": {
                 "max_registration_roles": 4,

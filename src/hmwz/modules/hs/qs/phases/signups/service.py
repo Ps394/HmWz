@@ -60,7 +60,8 @@ class SignupService:
     ) -> None:
         """Toggle one phase without affecting the member's other phase signups."""
         module = self.module
-        await defer_interaction(interaction, thinking=True)
+        if not await defer_interaction(interaction, thinking=True):
+            return
         async with module.publisher.lock(channel_id):
             if await module.access.authorize(interaction, channel_id) is None:
                 return
@@ -246,7 +247,8 @@ class SignupService:
     ) -> None:
         """Save the selected account for a phase signup."""
         module = self.module
-        await defer_interaction(interaction, thinking=True)
+        if not await defer_interaction(interaction, thinking=True):
+            return
         async with module.publisher.lock(channel_id):
             if await module.access.authorize(interaction, channel_id) is None:
                 return
@@ -340,7 +342,8 @@ class SignupService:
     ) -> None:
         """Remove only the selected account's signup from a phase."""
         module = self.module
-        await defer_interaction(interaction, thinking=True)
+        if not await defer_interaction(interaction, thinking=True):
+            return
         async with module.publisher.lock(channel_id):
             if await module.access.authorize(interaction, channel_id) is None:
                 return

@@ -52,6 +52,9 @@ class Client(discord.Client):
             self._database
         )
         self.module_manager = modules.Manager(self)
+        from hmwz.api.server import ApiServer
+
+        self.api_server = ApiServer(self)
 
         self.CommandTree = discord.app_commands.CommandTree(self)
         self.global_command_sync = global_command_sync
@@ -93,21 +96,24 @@ class Client(discord.Client):
     async def close(self) -> None:
         """Stop module workers before disconnecting the Discord client."""
         try:
-            await self.module_manager.close()
+            await self.api_server.stop()
         finally:
             try:
-                if self._monitoring_task is not None:
-                    self._monitoring_task.cancel()
-                    try:
-                        await self._monitoring_task
-                    except asyncio.CancelledError:
-                        pass
-                    self._monitoring_task = None
+                await self.module_manager.close()
             finally:
                 try:
-                    await self._database.close()
+                    if self._monitoring_task is not None:
+                        self._monitoring_task.cancel()
+                        try:
+                            await self._monitoring_task
+                        except asyncio.CancelledError:
+                            pass
+                        self._monitoring_task = None
                 finally:
-                    await super().close()
+                    try:
+                        await self._database.close()
+                    finally:
+                        await super().close()
 
     async def get_guild_timezone(self, guild_id: int) -> str:
         """Return the configured IANA timezone for a guild."""
@@ -155,6 +161,7 @@ class Client(discord.Client):
                 )
                 continue
         await self.module_manager.startup()
+        await self.api_server.start()
 
     async def on_guild_join(self, guild: discord.Guild):
         """

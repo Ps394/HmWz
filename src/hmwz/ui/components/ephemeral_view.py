@@ -47,7 +47,8 @@ class EphemeralView(discord.ui.View):
         response_state = getattr(interaction.response, "is_done", None)
         response_pending = response_state is not None and not response_state()
         if response_pending:
-            await defer_interaction(interaction, thinking=True)
+            if not await defer_interaction(interaction, thinking=True):
+                return
         message = self.message or getattr(interaction, "message", None)
         if message is not None:
             await delete_temporary_message(message)

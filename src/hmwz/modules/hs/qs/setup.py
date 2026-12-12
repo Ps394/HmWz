@@ -559,7 +559,8 @@ class SetupButton(LocalizedButton):
             )
             self.panel.stop()
             return
-        await defer_interaction(interaction, thinking=True)
+        if not await defer_interaction(interaction, thinking=True):
+            return
         success = await self.panel.module.configure(
             self.panel.channel_id,
             self.panel.role_id,

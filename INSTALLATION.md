@@ -253,6 +253,8 @@ einer Alt-Datenbank kann deren Migrationsstand mit
 Deployment mit `alembic upgrade head` vor dem Bot-Start.
 - `monitoring`: Messintervall und Warnschwellen für CPU, Arbeitsspeicher,
   Datenträger und Temperatur.
+- `api`: Aktivierung, lokale Bind-Adresse, Port und Name der Umgebungsvariable
+  für das Bearer-Token der Bot-API.
 - `hs.wz`: Standardwerte der WZ-Registrierung, einschließlich maximaler und
   minimaler Rollenanzahl, Titel und Beschreibung.
 
@@ -262,8 +264,62 @@ stelle bei Diensten sicher, dass deren Arbeitsverzeichnis stimmt. Die Datenbank
 enthält Servereinstellungen, Rollen- und Kanalzuordnungen, Anmeldungen und
 Spenden. Sichere vor Updates sowohl `configuration.json` als auch die
 Datenbank. Logs und Datenbank können Discord-IDs und Nutzungsdaten enthalten.
-schütze Zugriffsrechte, Backups und Speicherorte entsprechend und veröffentliche
+Schütze Zugriffsrechte, Backups und Speicherorte entsprechend und veröffentliche
 diese Dateien nicht.
+
+## API für andere Bots
+
+Die API ist standardmäßig deaktiviert und bindet sich bei Aktivierung nur an
+`127.0.0.1`. Setze für den Dienst ein starkes, zufälliges Token:
+
+```ini
+HMWZ_API_TOKEN=EIN_LANGES_ZUFÄLLIGES_TOKEN
+```
+
+Aktiviere anschließend die Schnittstelle in `configuration.json`:
+
+```json
+"api": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8765,
+    "token_env": "HMWZ_API_TOKEN"
+}
+```
+
+Jeder QS-Endpunkt verlangt `Authorization: Bearer ...`. Der Token gehört
+ausschließlich in die Umgebung des aufrufenden und empfangenden Bots. Die
+OpenAPI-Dokumentation liegt unter `/docs`, der Betriebsstatus unter `/health`.
+
+Aktive und in Wartung befindliche Events kann ein Bot so ermitteln:
+
+```text
+GET /api/v1/qs/guilds/{guild_id}/events
+```
+
+Eine Basenmeldung wird kanal- und phasenbezogen erfasst:
+
+```text
+POST /api/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports
+
+{
+    "phase_index": 1,
+    "game_account": "Spielername"
+}
+```
+
+Wird nur `game_account` angegeben, löst der Bot den verknüpften Discord-Nutzer
+innerhalb des angegebenen Servers auf. Alternativ können `member_id` und
+optional `display_name` ohne `game_account` für eine Mitgliedsidentität
+gesendet werden. Bei beiden Formen gelten dieselben Regeln wie im Discord:
+fünf Phasen, gestartete Phase, höchstens 40 Meldungen pro Event sowie höchstens
+eine Meldung pro Account oder Mitglied. Erfolgreiche Meldungen aktualisieren die
+QS-Übersichten und lösen konfigurierte Ziel-Benachrichtigungen aus.
+
+Bei einer öffentlichen Bereitstellung muss die API hinter einem HTTPS-Reverse-
+Proxy mit Netzwerk- und Zugriffsbeschränkungen betrieben werden. Ersetze
+`127.0.0.1` nicht ohne zusätzlichen Schutz durch eine öffentliche
+Bind-Adresse.
 
 ## Umstellung von SQLite auf PostgreSQL
 

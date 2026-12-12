@@ -9,8 +9,11 @@ from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import aiosqlite
 import discord
+import httpx
 import pytest
+from fastapi import FastAPI
 
+from hmwz.api import create_app
 from hmwz.client import Client
 from hmwz.i18n import RuntimeLocalizations
 from hmwz.modules.hs.qs.commands import QsGroup
@@ -261,6 +264,27 @@ async def submit_base_report(
         game_account=game_account(reporter_id),
         member=member,
     )
+
+
+def api_app(environment: SimpleNamespace) -> FastAPI:
+    environment.client.get_guild.return_value = environment.guild
+    environment.client.is_ready.return_value = True
+    environment.client.module_manager = SimpleNamespace(
+        get_module=AsyncMock(return_value=environment.module)
+    )
+    return create_app(environment.client, token="integration-secret")
+
+
+@pytest.fixture
+async def bot_api(
+    environment: SimpleNamespace,
+) -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=api_app(environment)),
+        base_url="http://test",
+        headers={"Authorization": "Bearer integration-secret"},
+    ) as client:
+        yield client
 
 
 async def retract_base_report(
@@ -1100,6 +1124,95 @@ async def test_member_without_role_cannot_join_or_report(
     )
     assert await environment.module.qs.members(10, 20, 1) == ()
     assert await environment.module.qs.reports(10, 20) == ()
+
+
+@pytest.mark.asyncio
+async def test_api_lists_qs_events(
+    environment: SimpleNamespace,
+    bot_api: httpx.AsyncClient,
+) -> None:
+    response = await bot_api.get("/api/v1/qs/guilds/10/events")
+
+    assert response.status_code == 200, response.text
+    events = response.json()
+    assert len(events) == 1
+    assert events[0]["guild_id"] == 10
+    assert events[0]["channel_id"] == 20
+    assert [phase["index"] for phase in events[0]["phases"]] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.asyncio
+async def test_api_rejects_missing_bearer_token(
+    environment: SimpleNamespace,
+) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=api_app(environment)),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/api/v1/qs/guilds/10/events")
+
+    assert response.status_code == 401, response.text
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.asyncio
+async def test_api_reports_base_for_linked_account(
+    environment: SimpleNamespace,
+    bot_api: httpx.AsyncClient,
+) -> None:
+    response = await bot_api.post(
+        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "game_account": "account-100"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json() == {
+        "guild_id": 10,
+        "channel_id": 20,
+        "phase_index": 1,
+        "member_id": 100,
+        "game_account": "account-100",
+        "refreshed": True,
+        "notified": True,
+    }
+    report = (await environment.module.qs.reports(10, 20))[0]
+    assert report.member_id == 100
+    assert report.game_account == "account-100"
+
+
+@pytest.mark.asyncio
+async def test_api_rejects_duplicate_account_report(
+    environment: SimpleNamespace,
+    bot_api: httpx.AsyncClient,
+) -> None:
+    request = {
+        "phase_index": 1,
+        "game_account": "Account-100",
+    }
+    first = await bot_api.post(
+        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        json=request,
+    )
+    duplicate = await bot_api.post(
+        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        json={**request, "phase_index": 5},
+    )
+
+    assert first.status_code == 201, first.text
+    assert duplicate.status_code == 409
+    assert len(await environment.module.qs.reports(10, 20)) == 1
+
+
+@pytest.mark.asyncio
+async def test_api_rejects_unlinked_account(
+    bot_api: httpx.AsyncClient,
+) -> None:
+    response = await bot_api.post(
+        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "game_account": "Unknown"},
+    )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

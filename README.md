@@ -16,7 +16,9 @@ in einer SQLite-Datenbank.
 - **WZ-Verwaltung:** Verwalte WZ-Rollen und Bereinigungskanäle unabhängig von
   den Registrierungen.
 - **Qs-Planung:** Richte Eruptionen mit mehreren Phasen ein. Mitglieder können
-  sich anmelden und zerstörte Basen melden. Benachrichtigungen sind konfigurierbar.
+  sich anmelden und zerstörte Basen melden. Benachrichtigungen sind
+  konfigurierbar. Eine optionale FastAPI-Schnittstelle nimmt authentifizierte
+  Basenmeldungen von anderen Bots an.
 - **Spendenübersichten:** Erfasse Credit-/Ressourcenspenden oder Rush-Spenden
   mit Bestätigung, Historie und optionalem Ziel.
 - **Exporte und Werkzeuge:** Exportiere Registrierungen und die gesamte
@@ -30,6 +32,7 @@ in einer SQLite-Datenbank.
 
 - [Installation und Konfiguration](INSTALLATION.md)
 - [Slash-Commands und Parameter](COMMANDS.md)
+- [API für externe Bots](INSTALLATION.md#api-für-andere-bots)
 
 ## Projektstruktur
 

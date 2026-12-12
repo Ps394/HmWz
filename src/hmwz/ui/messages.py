@@ -16,7 +16,7 @@ _delete_tasks: set[asyncio.Task[None]] = set()
 
 async def defer_interaction(
     interaction: discord.Interaction, *, ephemeral: bool = True, thinking: bool = False
-) -> None:
+) -> bool:
     """Acknowledge an interaction, propagating failures to the caller.
 
     Args:
@@ -24,11 +24,22 @@ async def defer_interaction(
         ephemeral: Whether a deferred response should be private.
         thinking: Whether to defer a new response instead of a component update.
 
+    Returns:
+        True if Discord acknowledged the interaction. False if the interaction
+        has already expired or is otherwise unknown to Discord.
+
     Raises:
         discord.InteractionResponded: If already acknowledged.
         discord.HTTPException: If Discord rejects the acknowledgement.
     """
-    await interaction.response.defer(ephemeral=ephemeral, thinking=thinking)
+    try:
+        await interaction.response.defer(ephemeral=ephemeral, thinking=thinking)
+    except discord.NotFound as error:
+        if getattr(error, "code", None) == 10062:
+            logger.info("Discord interaction is no longer valid.")
+            return False
+        raise
+    return True
 
 
 async def send_modal(interaction: discord.Interaction, modal: discord.ui.Modal) -> None:
@@ -132,7 +143,8 @@ async def dismiss_dialog(interaction: discord.Interaction) -> None:
         raise ValueError(
             "Dialog dismissal requires an unacknowledged component interaction."
         )
-    await defer_interaction(interaction, thinking=False)
+    if not await defer_interaction(interaction, thinking=False):
+        return
     try:
         await interaction.delete_original_response()
     except discord.NotFound:

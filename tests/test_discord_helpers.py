@@ -179,6 +179,18 @@ async def test_interaction_helpers_forward_options_and_modal() -> None:
 
 
 @pytest.mark.asyncio
+async def test_defer_interaction_ignores_expired_interaction() -> None:
+    interaction = Mock(spec=discord.Interaction)
+    error = discord.NotFound(
+        SimpleNamespace(status=404, reason="Not Found"),
+        {"message": "Unknown interaction", "code": 10062},
+    )
+    interaction.response = SimpleNamespace(defer=AsyncMock(side_effect=error))
+
+    assert not await defer_interaction(interaction, thinking=True)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["defer", "modal"])
 @pytest.mark.parametrize("already_responded", [False, True])
 async def test_interaction_helpers_propagate_errors(

@@ -81,7 +81,9 @@ class QsMaintenanceConfirmation(EphemeralView):
         if not await self.interaction_check(interaction):
             return
         self.running = True
-        await defer_interaction(interaction, thinking=True)
+        if not await defer_interaction(interaction, thinking=True):
+            self.running = False
+            return
         try:
             if self.action == "remove":
                 success = await self.module.remove_tool(self.channel_id)
