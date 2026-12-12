@@ -95,7 +95,7 @@ def create_app(client: Client, *, token: str) -> FastAPI:
         }
 
     @app.get(
-        "/api/v1/qs/guilds/{guild_id}/events",
+        "/v1/qs/guilds/{guild_id}/events",
         response_model=list[QsEventResponse],
         tags=["qs"],
     )
@@ -131,7 +131,7 @@ def create_app(client: Client, *, token: str) -> FastAPI:
         return events
 
     @app.post(
-        "/api/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports",
+        "/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports",
         response_model=BaseReportResponse,
         status_code=status.HTTP_201_CREATED,
         tags=["qs"],
@@ -144,34 +144,20 @@ def create_app(client: Client, *, token: str) -> FastAPI:
     ) -> BaseReportResponse:
         """Persist one QS base report submitted by a trusted external bot."""
         guild, module = await get_qs_module(guild_id)
-        member_id = payload.member_id
-        if payload.game_account is not None and member_id is None:
-            member_id = await module.game_accounts.member_for_account(
-                guild_id=guild.id, account=payload.game_account
-            )
-            if member_id is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="The game account is not linked in this guild.",
-                )
-        if member_id is None:
+        member = guild.get_member(payload.discord_user)
+        if member is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="member_id or game_account must identify a reporter.",
+                detail="The Discord user was not found in this guild.",
             )
-        member = guild.get_member(member_id)
-        display_name = payload.display_name or (
-            member.display_name
-            if member is not None
-            else payload.game_account or f"Discord {member_id}"
-        )
+        game_account = payload.game_account or None
         try:
             result = await module.bases.record_base(
                 channel_id,
                 payload.phase_index,
-                member_id,
-                payload.game_account,
-                display_name,
+                member.id,
+                game_account,
+                member.display_name,
             )
         except QsEventUnavailable as error:
             raise HTTPException(
@@ -207,8 +193,8 @@ def create_app(client: Client, *, token: str) -> FastAPI:
             guild_id=guild.id,
             channel_id=channel_id,
             phase_index=payload.phase_index,
-            member_id=member_id,
-            game_account=payload.game_account,
+            member_id=member.id,
+            game_account=game_account,
             refreshed=result.refreshed,
             notified=result.notified,
         )

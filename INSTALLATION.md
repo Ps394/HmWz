@@ -308,7 +308,8 @@ POST /api/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports
 
 {
     "phase_index": 1,
-    "game_account": "Spielername"
+    "discord_user": 123456789012345678,
+    "game_account": "VerknüpfterSpielaccount"
 }
 ```
 
@@ -317,10 +318,11 @@ Wurde das Dashboard mit dem Linux-Installer eingerichtet, leitet Apache
 ohne Portangabe unter `http://localhost/api/` erreichbar. Der interne
 FastAPI-Port bleibt standardmäßig `8765` und muss nicht öffentlich sein.
 
-Wird nur `game_account` angegeben, löst der Bot den verknüpften Discord-Nutzer
-innerhalb des angegebenen Servers auf. Alternativ können `member_id` und
-optional `display_name` ohne `game_account` für eine Mitgliedsidentität
-gesendet werden. Bei beiden Formen gelten dieselben Regeln wie im Discord:
+Alle drei Felder sind Pflicht. `discord_user` enthält die Discord-Nutzer-ID.
+Bei einem gesetzten `game_account` muss dieser Account dem Nutzer in diesem
+Server zugeordnet sein. Ist `game_account` leer, wird wie in der
+Discord-Basenmeldung der aktuelle Anzeigename des Nutzers verwendet. Bei allen
+Formen gelten dieselben Regeln wie im Discord:
 fünf Phasen, gestartete Phase, höchstens 40 Meldungen pro Event sowie höchstens
 eine Meldung pro Account oder Mitglied. Erfolgreiche Meldungen aktualisieren die
 QS-Übersichten und lösen konfigurierte Ziel-Benachrichtigungen aus.

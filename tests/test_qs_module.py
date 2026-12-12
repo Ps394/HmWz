@@ -268,6 +268,9 @@ async def submit_base_report(
 
 def api_app(environment: SimpleNamespace) -> FastAPI:
     environment.client.get_guild.return_value = environment.guild
+    environment.guild.get_member.side_effect = lambda member_id: SimpleNamespace(
+        id=member_id, display_name=f"Player {member_id}"
+    )
     environment.client.is_ready.return_value = True
     environment.client.module_manager = SimpleNamespace(
         get_module=AsyncMock(return_value=environment.module)
@@ -1131,7 +1134,7 @@ async def test_api_lists_qs_events(
     environment: SimpleNamespace,
     bot_api: httpx.AsyncClient,
 ) -> None:
-    response = await bot_api.get("/api/v1/qs/guilds/10/events")
+    response = await bot_api.get("/v1/qs/guilds/10/events")
 
     assert response.status_code == 200, response.text
     events = response.json()
@@ -1149,7 +1152,7 @@ async def test_api_rejects_missing_bearer_token(
         transport=httpx.ASGITransport(app=api_app(environment)),
         base_url="http://test",
     ) as client:
-        response = await client.get("/api/v1/qs/guilds/10/events")
+        response = await client.get("/v1/qs/guilds/10/events")
 
     assert response.status_code == 401, response.text
     assert response.headers["www-authenticate"] == "Bearer"
@@ -1161,8 +1164,12 @@ async def test_api_reports_base_for_linked_account(
     bot_api: httpx.AsyncClient,
 ) -> None:
     response = await bot_api.post(
-        "/api/v1/qs/guilds/10/channels/20/base-reports",
-        json={"phase_index": 1, "game_account": "account-100"},
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={
+            "phase_index": 1,
+            "discord_user": 100,
+            "game_account": "account-100",
+        },
     )
 
     assert response.status_code == 201, response.text
@@ -1187,14 +1194,15 @@ async def test_api_rejects_duplicate_account_report(
 ) -> None:
     request = {
         "phase_index": 1,
+        "discord_user": 100,
         "game_account": "Account-100",
     }
     first = await bot_api.post(
-        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        "/v1/qs/guilds/10/channels/20/base-reports",
         json=request,
     )
     duplicate = await bot_api.post(
-        "/api/v1/qs/guilds/10/channels/20/base-reports",
+        "/v1/qs/guilds/10/channels/20/base-reports",
         json={**request, "phase_index": 5},
     )
 
@@ -1208,11 +1216,67 @@ async def test_api_rejects_unlinked_account(
     bot_api: httpx.AsyncClient,
 ) -> None:
     response = await bot_api.post(
-        "/api/v1/qs/guilds/10/channels/20/base-reports",
-        json={"phase_index": 1, "game_account": "Unknown"},
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "discord_user": 100, "game_account": "Unknown"},
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_api_rejects_account_owned_by_another_discord_user(
+    bot_api: httpx.AsyncClient,
+) -> None:
+    response = await bot_api.post(
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={
+            "phase_index": 1,
+            "discord_user": 100,
+            "game_account": "Account-101",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The account is not linked to this member."
+
+
+@pytest.mark.asyncio
+async def test_api_reports_blank_account_using_discord_display_name(
+    environment: SimpleNamespace,
+    bot_api: httpx.AsyncClient,
+) -> None:
+    member = SimpleNamespace(id=5000, display_name="Sposers🍻")
+    environment.guild.get_member.side_effect = lambda member_id: (
+        member if member_id == member.id else None
+    )
+
+    response = await bot_api.post(
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "discord_user": 5000, "game_account": "   "},
+    )
+
+    assert response.status_code == 201, response.text
+    report = (await environment.module.qs.reports(10, 20))[0]
+    assert report.member_id == 5000
+    assert report.game_account is None
+    assert report.display_name == "Sposers🍻"
+
+
+@pytest.mark.asyncio
+async def test_api_requires_discord_user_and_account_fields(
+    bot_api: httpx.AsyncClient,
+) -> None:
+    missing_user = await bot_api.post(
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "game_account": ""},
+    )
+    missing_account = await bot_api.post(
+        "/v1/qs/guilds/10/channels/20/base-reports",
+        json={"phase_index": 1, "discord_user": 100},
+    )
+
+    assert missing_user.status_code == 422
+    assert missing_account.status_code == 422
 
 
 @pytest.mark.asyncio
