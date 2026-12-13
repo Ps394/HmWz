@@ -47,7 +47,7 @@ in `configuration.json` unter `moderator_roles` aufgeführt ist (standardmäßig
 `/qs reset` die Discord-Berechtigung **Manage Messages** von der aufrufenden
 Person geprüft. Bei allen anderen in dieser Anleitung als moderationsgeschützt
 gekennzeichneten Commands genügt laut Command-Check die konfigurierte Rolle.
-die Bot-Berechtigungen gelten unabhängig davon.
+Die Bot-Berechtigungen gelten unabhängig davon.
 
 Für Rollenverwaltung muss die Bot-Rolle in der Server-Rollenhierarchie oberhalb
 der Rollen stehen, die der Bot zuweisen oder entfernen soll. Eine Rolle kann
@@ -74,6 +74,12 @@ Löscht passende Nachrichten im aktuellen Textkanal oder Thread. Der Bot benöti
 | `ignore_bots` | Ja/Nein | `true` | Überspringt Nachrichten von Bots. |
 | `ignore_pinned` | Ja/Nein | `true` | Überspringt angepinnte Nachrichten. |
 | `ephemeral` | Ja/Nein | `true` | Zeigt die Ergebnisnachricht nur dir. |
+
+### `/roles-export-members`
+
+Öffnet ein privates Auswahlpanel zum Exportieren von Discord-Mitgliedern anhand
+ausgewählter Rollen. Der Export wird als CSV-Datei bereitgestellt.
+Moderatorrolle erforderlich. Der Bot benötigt **Attach Files**.
 
 ### `/set-timezone`
 

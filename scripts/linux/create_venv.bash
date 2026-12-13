@@ -19,24 +19,24 @@ esac
 
 python_ready() {
     command -v python3 >/dev/null 2>&1 \
-        && python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 12))' \
+        && python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 13))' \
         && python3 -m venv --help >/dev/null 2>&1
 }
 
 if ! python_ready; then
     hmwz_require_commands sudo
-    echo "Installing Python 3.12+ and virtual-environment support..."
+    echo "Installing Python 3.13+ and virtual-environment support..."
     sudo apt-get update
     sudo apt-get install -y python3 python3-venv openssl
 fi
 
-if ! python3 -c 'import sys; print("Using Python {}.{}".format(*sys.version_info[:2])); raise SystemExit(sys.version_info < (3, 12))'; then
-    echo "Error: Python 3.12 or newer is required." >&2
+if ! python3 -c 'import sys; print("Using Python {}.{}".format(*sys.version_info[:2])); raise SystemExit(sys.version_info < (3, 13))'; then
+    echo "Error: Python 3.13 or newer is required." >&2
     exit 1
 fi
 
 if [ -x venv/bin/python ] \
-    && venv/bin/python -c 'import sys; raise SystemExit(sys.version_info < (3, 12))' \
+    && venv/bin/python -c 'import sys; raise SystemExit(sys.version_info < (3, 13))' \
     && venv/bin/python -m pip --version >/dev/null 2>&1; then
     echo "Virtual environment already exists; skipping creation."
 elif [ -e venv ]; then

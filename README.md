@@ -62,8 +62,9 @@ pyproject.toml                  Paket-, Hatch-, Lint- und Testkonfiguration
 
 ## Mitwirken
 
-Hinweise zum Einrichten der Entwicklungsumgebung und zum Ausführen der Tests
-stehen in der [Installationsanleitung](INSTALLATION.md#entwicklungsumgebung-und-tests).
+Die Entwicklungsumgebung und die Tests sind in der
+[Installationsanleitung](INSTALLATION.md#entwicklungsumgebung-und-tests)
+beschrieben.
 
 ## Lizenz
 

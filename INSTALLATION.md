@@ -7,7 +7,7 @@ der [README.md](README.md).
 
 ## Voraussetzungen
 
-- Python **3.12 oder neuer**
+- Python **3.13 oder neuer**
 - Eine Discord-Application mit Bot sowie ein Server, auf dem du den Bot
   installieren darfst
 - Für die automatischen Installationsskripte: PowerShell unter Windows oder
@@ -195,7 +195,7 @@ Portal.
 **Windows (PowerShell):**
 
 ```powershell
-py -3.12 -m venv venv
+py -3.13 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:WZ_BOT_TOKEN = "DEIN_DISCORD_BOT_TOKEN"
 .\venv\Scripts\python.exe src\bot.py
@@ -377,7 +377,7 @@ einige Zeit brauchen, bis sie in Discord erscheinen.
 
 ## Entwicklungsumgebung und Tests
 
-Voraussetzung ist Python **3.12 oder neuer**. Installiere die Projektabhängigkeiten
+Voraussetzung ist Python **3.13 oder neuer**. Installiere die Projektabhängigkeiten
 für die Entwicklung einschließlich Hatch:
 
 ```bash

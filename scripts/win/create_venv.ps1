@@ -4,12 +4,12 @@ Set-Location $projectDirectory
 
 $pythonLauncher = Get-Command py -ErrorAction SilentlyContinue
 if ($null -eq $pythonLauncher) {
-    throw "Python Launcher (py) was not found. Install Python 3.12 or newer and add the launcher to PATH."
+    throw "Python Launcher (py) was not found. Install Python 3.13 or newer and add the launcher to PATH."
 }
 
-$pythonVersion = & py -3 -c "import sys; print('Python {}.{}'.format(*sys.version_info[:2])); raise SystemExit(sys.version_info < (3, 12))" 2>&1
+$pythonVersion = & py -3 -c "import sys; print('Python {}.{}'.format(*sys.version_info[:2])); raise SystemExit(sys.version_info < (3, 13))" 2>&1
 if ($LASTEXITCODE -ne 0) {
-    throw "Python 3.12 or newer is required. $pythonVersion"
+    throw "Python 3.13 or newer is required. $pythonVersion"
 }
 Write-Host "Using $pythonVersion"
 
