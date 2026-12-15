@@ -49,53 +49,107 @@ def member_list(
     members: tuple[int | MemberSignup, ...],
     accounts: Mapping[int, str] | None = None,
 ) -> str:
-    """Show selected accounts and mark entries beyond the phase goal."""
-    lines: list[str] = []
-    for index, signup in enumerate(members[:32], 1):
+    """Show intact-base signups and destroyed-base support separately."""
+    pool_members = members[:32]
+    signup_members = tuple(
+        signup
+        for signup in pool_members
+        if not isinstance(signup, MemberSignup) or not signup.base_destroyed
+    )
+    support_members = tuple(
+        signup
+        for signup in pool_members
+        if isinstance(signup, MemberSignup) and signup.base_destroyed
+    )
+
+    original_positions = {
+        signup: index
+        for index, signup in enumerate(pool_members, 1)
+        if isinstance(signup, MemberSignup)
+    }
+    original_positions.update(
+        (member, index)
+        for index, member in enumerate(pool_members, 1)
+        if isinstance(member, int)
+    )
+
+    def signup_name(signup: int | MemberSignup) -> tuple[int, str | None]:
         if isinstance(signup, MemberSignup):
-            member = signup.member_id
-            account = signup.game_account
-            base_destroyed = signup.base_destroyed
-        else:
-            member = signup
-            account = accounts.get(member) if accounts is not None else None
-            base_destroyed = False
-        marker = emojis.get("qs-station", context) if index <= PHASE_GOAL else "➖"
-        if account:
-            name = escape_discord_text(account[:24])
-            line = t(
-                context,
-                "qs.event.member_signup_account",
-                marker=marker,
-                index=index,
-                account=name,
+            return signup.member_id, signup.game_account
+        return signup, accounts.get(signup) if accounts is not None else None
+
+    def format_signups() -> tuple[str, int]:
+        lines: list[str] = []
+        rendered = 0
+        for index, signup in enumerate(signup_members, 1):
+            member, account = signup_name(signup)
+            pool_index = original_positions.get(signup)
+            marker = (
+                emojis.get("qs-station", context)
+                if pool_index is not None and pool_index <= PHASE_GOAL
+                else "➖"
             )
-        else:
-            discord_member = context.get_member(member)
-            name = (
-                discord_member.display_name
-                if discord_member is not None
-                else t(context, "qs.event.unknown_player")
-            )
-            line = t(
-                context,
-                "qs.event.member_signup_main",
-                marker=marker,
-                index=index,
-                account=escape_discord_text(name[:24]),
-            )
-        if base_destroyed:
-            line += f" {emojis.get('qs-station-destroyed', context)}"
-        if len("\n".join((*lines, line))) > 850:
-            break
-        lines.append(line)
-    result = "\n".join(lines)
-    remaining = len(members) - len(lines)
+            if account:
+                name = escape_discord_text(account[:24])
+                line = t(
+                    context,
+                    "qs.event.member_signup_account",
+                    marker=marker,
+                    index=index,
+                    account=name,
+                )
+            else:
+                discord_member = context.get_member(member)
+                name = (
+                    discord_member.display_name
+                    if discord_member is not None
+                    else t(context, "qs.event.unknown_player")
+                )
+                line = t(
+                    context,
+                    "qs.event.member_signup_main",
+                    marker=marker,
+                    index=index,
+                    account=escape_discord_text(name[:24]),
+                )
+            if len("\n".join((*lines, line))) > 850:
+                break
+            lines.append(line)
+            rendered += 1
+        return "\n".join(lines) or t(context, "qs.event.no_members"), rendered
+
+    def format_support() -> tuple[str, int]:
+        lines: list[str] = []
+        rendered = 0
+        for index, signup in enumerate(support_members, 1):
+            member, account = signup_name(signup)
+            if account:
+                name = escape_discord_text(account[:24])
+                line = f"{index}. {name}"
+            else:
+                discord_member = context.get_member(member)
+                name = (
+                    discord_member.display_name
+                    if discord_member is not None
+                    else t(context, "qs.event.unknown_player")
+                )
+                line = f"{index}. {escape_discord_text(name[:24])}"
+            if len("\n".join((*lines, line))) > 850:
+                break
+            lines.append(line)
+            rendered += 1
+        return "\n".join(lines) or t(context, "qs.event.no_support"), rendered
+
+    signup_text, signup_count = format_signups()
+    support_text, support_count = format_support()
+    result = (
+        f"{t(context, 'qs.event.signup_section')}\n{signup_text}"
+        f"\n\n{t(context, 'qs.event.support_section')}\n{support_text}"
+    )
+    remaining = len(members) - signup_count - support_count
     if remaining:
-        result += ("\n" if result else "") + t(
-            context, "qs.event.more", count=remaining
-        )
-    return result or t(context, "qs.event.no_members")
+        result += "\n" + t(context, "qs.event.more", count=remaining)
+    return result
 
 
 def phase_embed(
@@ -147,10 +201,6 @@ def participants_embed(
 ) -> discord.Embed:
     """Show a phase's participant list as a standalone embed."""
     return create_embed(
-        title=t(
-            guild,
-            "qs.event.phase_signup_title",
-            phase=phase_label(guild, phase),
-        ),
+        title=phase_label(guild, phase),
         description=member_list(guild, members, accounts),
     )
