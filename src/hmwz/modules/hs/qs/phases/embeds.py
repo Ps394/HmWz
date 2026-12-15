@@ -48,8 +48,21 @@ def member_list(
     context: discord.Guild,
     members: tuple[int | MemberSignup, ...],
     accounts: Mapping[int, str] | None = None,
+    pool_members: tuple[int | MemberSignup, ...] | None = None,
 ) -> str:
     """Show signups in repository ranking order and replace their base marker."""
+    def signup_key(signup: int | MemberSignup) -> str:
+        if isinstance(signup, MemberSignup):
+            if signup.game_account:
+                return f"account:{signup.game_account}"
+            return f"member:{signup.member_id}"
+        return f"member:{signup}"
+
+    position_members = pool_members if pool_members is not None else members
+    original_positions = {
+        signup_key(signup): index
+        for index, signup in enumerate(position_members[:32], 1)
+    }
     lines: list[str] = []
     for index, signup in enumerate(members[:32], 1):
         if isinstance(signup, MemberSignup):
@@ -61,10 +74,19 @@ def member_list(
             account = accounts.get(member) if accounts is not None else None
             base_destroyed = False
 
+        key = (
+            f"account:{account}" if account
+            else f"member:{member}"
+        ).casefold()
+        pool_index = original_positions.get(key, index)
         if base_destroyed:
             marker = emojis.get("qs-station-destroyed", context)
         else:
-            marker = emojis.get("qs-station", context) if index <= PHASE_GOAL else "➖"
+            marker = (
+                emojis.get("qs-station", context)
+                if pool_index <= PHASE_GOAL
+                else "➖"
+            )
         if account:
             name = escape_discord_text(account[:24])
             line = t(
@@ -201,7 +223,7 @@ def participants_embed(
     )
     description = (
         f"{t(guild, 'qs.event.signup_section')}\n"
-        f"{member_list(guild, active_members, accounts)}"
+        f"{member_list(guild, active_members, accounts, pool_members=members)}"
         f"\n\n{t(guild, 'qs.event.support_section')}\n"
         f"{support_names or t(guild, 'qs.event.no_support')}"
     )
