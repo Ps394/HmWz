@@ -68,11 +68,18 @@ async def publish_phase(
             guild_id, channel.id, phase.index, thread.id, message.id
         ):
             return False
-    if signup_changed or recreated:
+    if signup_changed or bases_changed or recreated:
         participants = await module.publisher.message(
             thread,
             phase.members_message_id if phase.thread_id == thread.id else None,
-            embeds=[participants_embed(module.guild, phase, signups[phase.index])],
+            embeds=[
+                participants_embed(
+                    module.guild,
+                    phase,
+                    signups[phase.index],
+                    reports=reports,
+                )
+            ],
         )
         if not await module.qs.save_members_message(
             guild_id, channel.id, phase.index, participants.id
