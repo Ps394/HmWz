@@ -15,11 +15,12 @@ from hmwz.db.engine import database_url
 from hmwz.db.models import *  # noqa: F403
 
 alembic_config = context.config
-if alembic_config.config_file_name is not None:
+configured_url = alembic_config.attributes.get("database_url")
+# Embedded runs (the bot) keep their own logging setup.
+if alembic_config.config_file_name is not None and configured_url is None:
     fileConfig(alembic_config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
-configured_url = alembic_config.attributes.get("database_url")
 if configured_url is not None:
     alembic_config.set_main_option(
         "sqlalchemy.url", str(configured_url).replace("%", "%%")
