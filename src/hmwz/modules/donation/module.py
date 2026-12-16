@@ -22,6 +22,7 @@ from hmwz.modules.protocols import (
     MessageModuleProtocol,
 )
 from hmwz.modules.registry import register
+from hmwz.modules.snapshots.repositories import SnapshotRepository
 
 from .overview import DonationOverview
 from .confirmation import DonationConfirmationView
@@ -58,8 +59,11 @@ class DonationModule(
         if not isinstance(self.database, DatabaseBackend):
             raise RuntimeError("Donation module requires a database.")
         self.donations = DonationRepository(self.database)
+        self.snapshot_repository = SnapshotRepository(self.database)
         self._snapshot_exporter = DonationSnapshotExporter(
-            guild=guild, donations=self.donations
+            guild=guild,
+            donations=self.donations,
+            snapshot_repository=self.snapshot_repository,
         )
         self._views: dict[int, DonationOverviewView] = {}
         self._registered_message_ids: set[int] = set()
@@ -109,7 +113,12 @@ class DonationModule(
             return True
         if not self.donations.database.manages_schema:
             return True
-        return await self.donations.ensure_schema()
+        return all(
+            (
+                await self.donations.ensure_schema(),
+                await self.snapshot_repository.ensure_schema(),
+            )
+        )
 
     async def ensure(self) -> bool:
         """Refresh configured overviews and register their persistent views."""

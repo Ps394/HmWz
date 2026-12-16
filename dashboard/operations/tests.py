@@ -115,7 +115,7 @@ class ServiceActionTests(TestCase):
         payload_mock.return_value = {
             "timestamp": "2026-01-01T12:00:00+00:00",
             "service": {
-                "name": "discordbot.service",
+                "name": "hmwz.service",
                 "status": "active",
                 "can_control": True,
             },
@@ -136,7 +136,7 @@ class ServiceActionTests(TestCase):
         self._allow_service_control()
         action_mock.return_value = CommandResult(True, "RESTART erfolgreich.")
         summary_mock.return_value = {
-            "name": "discordbot.service",
+            "name": "hmwz.service",
             "status": "active",
             "can_control": True,
         }
@@ -178,7 +178,7 @@ class ServiceActionTests(TestCase):
         payload_mock.return_value = {
             "timestamp": "2026-01-01T12:00:00+00:00",
             "service": {
-                "name": "discordbot.service",
+                "name": "hmwz.service",
                 "status": "unknown",
                 "can_control": False,
             },
@@ -242,7 +242,7 @@ class ServiceActionTests(TestCase):
         payload_mock.return_value = {
             "timestamp": "2026-01-01T12:00:00+00:00",
             "service": {
-                "name": "discordbot.service",
+                "name": "hmwz.service",
                 "status": "active",
                 "can_control": True,
             },
@@ -301,7 +301,7 @@ class BackupTests(TestCase):
     def test_completed_backup_is_streamed_as_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            archive = root / "HmDcBot_backup.tar.gz"
+            archive = root / "HmWz_backup.tar.gz"
             archive.write_bytes(b"backup-content")
             job = BackupJob.objects.create(
                 kind=BackupJob.Kind.FULL,
@@ -485,4 +485,4 @@ class LogDownloadTests(TestCase):
             content = b"".join(response.streaming_content)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(content, b"log-content")
-            self.assertIn("HmDcBot_logs_", response["Content-Disposition"])
+            self.assertIn("HmWz_logs_", response["Content-Disposition"])

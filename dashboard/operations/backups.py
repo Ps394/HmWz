@@ -150,6 +150,9 @@ def _prune_artifacts(backup_root: Path) -> None:
         (
             path
             for pattern in (
+                "HmWz_backup_*.tar.gz",
+                "HmWz_database_*.dump",
+                "HmWz_database_*.sqlite3",
                 "HmDcBot_backup_*.tar.gz",
                 "HmDcBot_database_*.dump",
                 "HmDcBot_database_*.sqlite3",
@@ -166,7 +169,7 @@ def _prune_artifacts(backup_root: Path) -> None:
 def _create_database_export(job: BackupJob, backup_root: Path) -> Path:
     stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
     suffix = "dump" if _bot_database_backend() == "postgresql" else "sqlite3"
-    destination = backup_root / (f"HmDcBot_database_{stamp}_{job.id.hex[:8]}.{suffix}")
+    destination = backup_root / (f"HmWz_database_{stamp}_{job.id.hex[:8]}.{suffix}")
     temporary = destination.with_suffix(f"{destination.suffix}.tmp")
     try:
         _create_database_dump(temporary)
@@ -183,7 +186,7 @@ def _create_full_backup(job: BackupJob, backup_root: Path) -> Path:
         raise FileNotFoundError("Konfiguriertes Bot-Projekt ist nicht verfügbar.")
 
     stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
-    archive_path = backup_root / f"HmDcBot_backup_{stamp}_{job.id.hex[:8]}.tar.gz"
+    archive_path = backup_root / f"HmWz_backup_{stamp}_{job.id.hex[:8]}.tar.gz"
     temporary_path = archive_path.with_suffix(f"{archive_path.suffix}.tmp")
     with tempfile.TemporaryDirectory(prefix="hmwz-backup-", dir=backup_root) as temp:
         staging = Path(temp)

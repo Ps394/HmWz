@@ -8,6 +8,7 @@ import discord
 
 from hmwz.modules.snapshots import SnapshotExporter
 from hmwz.modules.snapshots.json_discord import DiscordJsonSnapshotExporter
+from hmwz.modules.snapshots.repositories import SnapshotRepository
 
 from .builder import (
     RegistrationEventType,
@@ -36,6 +37,7 @@ class RegistrationSnapshotExporter:
         registration: RegistrationSettingsRepository,
         registrations: MemberRegistrationRepository,
         snapshot_messages: RegistrationSnapshotMessageRepository | None = None,
+        snapshot_repository: SnapshotRepository | None = None,
         exporter: SnapshotExporter | None = None,
     ) -> None:
         self.client = client
@@ -43,6 +45,7 @@ class RegistrationSnapshotExporter:
         self.event_channel = event_channel
         self.registration = registration
         self.snapshot_messages = snapshot_messages
+        self.snapshot_repository = snapshot_repository
         self.exporter = (
             exporter
             if exporter is not None
@@ -57,14 +60,32 @@ class RegistrationSnapshotExporter:
 
     async def export(self, channel_id: int, event_type: RegistrationEventType) -> bool:
         """Export the current registration snapshot to its configured destination."""
-        destination_channel_id = await self.event_channel.get(guild=self.guild)
-        if destination_channel_id is None:
+        destination_ids = await self._destination_ids(channel_id)
+        if not destination_ids:
             return True
-        return await self._export_to_destination(
-            channel_id=channel_id,
-            destination_channel_id=destination_channel_id,
-            event_type=event_type,
-        )
+        results = [
+            await self._export_to_destination(
+                channel_id=channel_id,
+                destination_channel_id=destination_channel_id,
+                event_type=event_type,
+            )
+            for destination_channel_id in destination_ids
+        ]
+        return all(results)
+
+    async def _destination_ids(self, source_channel_id: int) -> tuple[int, ...]:
+        if self.snapshot_repository is not None:
+            routes = await self.snapshot_repository.list_routes(
+                guild=self.guild,
+                module_key="registration",
+                direction="write",
+                source_channel_id=source_channel_id,
+            )
+            routed = {route.channel for route in routes}
+            if routed:
+                return tuple(routed)
+        legacy = await self.event_channel.get(guild=self.guild)
+        return (legacy,) if legacy is not None else ()
 
     async def _export_to_destination(
         self,

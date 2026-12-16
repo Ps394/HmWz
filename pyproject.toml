@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hmwz"
 version = "0.1.0"
-description = "A modular Discord bot for WZ registrations"
+description = "HmWz, a modular Discord bot for WZ registrations"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

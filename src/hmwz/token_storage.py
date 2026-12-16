@@ -3,8 +3,10 @@
 import logging
 import os
 import sys
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
+LEGACY_STORAGE_KEY = "HsBot"
 
 
 class Token:
@@ -18,9 +20,9 @@ class Token:
     @property
     def linuxOS(self) -> str:
         """Return the configuration-file path containing the token."""
-        return os.path.expanduser(f"~/.config/{self.key.lower()}/config")
+        return str(Path.home() / ".config" / self.key.lower() / "config")
 
-    def __init__(self, name: str = "WZ_BOT_TOKEN", key: str = "HsBot"):
+    def __init__(self, name: str = "WZ_BOT_TOKEN", key: str = "HmWz"):
         """
         Configure the environment variable and storage key used for lookup.
 
@@ -31,6 +33,11 @@ class Token:
         self.name: str = name
         self.key: str = key
 
+    def _storage_keys(self) -> tuple[str, ...]:
+        if self.key == "HmWz":
+            return self.key, LEGACY_STORAGE_KEY
+        return (self.key,)
+
     def get_linux_token(self) -> str | None:
         """
         Read the token from the Linux configuration file.
@@ -40,16 +47,19 @@ class Token:
         Returns:
             The configured token, or ``None`` if it is unavailable.
         """
-        if os.path.exists(self.linuxOS):
+        for key in self._storage_keys():
+            config_path = Path.home() / ".config" / key.lower() / "config"
+            if not config_path.exists():
+                continue
             try:
-                with open(self.linuxOS) as f:
+                with config_path.open(encoding="utf-8") as f:
                     for line in f:
                         if line.startswith(f"{self.name}="):
                             token = line.split("=", 1)[1].strip()
                             logger.info("Bot token loaded from config file")
                             return token
-            except Exception as e:
-                logger.warning(f"Failed to read config file: {e}")
+            except OSError as error:
+                logger.warning("Failed to read config file: %s", error)
         return None
 
     def get_windows_token(self) -> str | None:
@@ -62,15 +72,22 @@ class Token:
         try:
             import winreg
 
-            reg_key = winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, self.windowsOS, 0, winreg.KEY_READ
-            )
-            token, _ = winreg.QueryValueEx(reg_key, self.name)
-            winreg.CloseKey(reg_key)
-            logger.info("Bot token loaded from Windows Registry")
-            return str(token)
-        except (FileNotFoundError, OSError):
+            for key in self._storage_keys():
+                try:
+                    with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER,
+                        rf"Software\{key}",
+                        0,
+                        winreg.KEY_READ,
+                    ) as reg_key:
+                        token, _ = winreg.QueryValueEx(reg_key, self.name)
+                    logger.info("Bot token loaded from Windows Registry")
+                    return str(token)
+                except (FileNotFoundError, OSError):
+                    continue
+        except ImportError:
             return None
+        return None
 
     def get_environment_token(self) -> str | None:
         """

@@ -23,6 +23,7 @@ from hmwz.modules.protocols import (
 )
 from hmwz.modules.overview import OverviewModule
 from hmwz.modules.registry import register
+from hmwz.modules.snapshots.repositories import SnapshotRepository
 from hmwz.modules.registration.snapshot import (
     RegistrationEventType,
     RegistrationSnapshotExporter,
@@ -97,6 +98,7 @@ class RegistrationModule(
         self.registration_snapshot_messages = RegistrationSnapshotMessageRepository(
             database
         )
+        self.snapshot_repository = SnapshotRepository(database)
         self._registration_snapshot_exporter = RegistrationSnapshotExporter(
             client=self.client,
             guild=self.guild,
@@ -105,6 +107,7 @@ class RegistrationModule(
             registration=self.registration,
             registrations=self.registrations,
             snapshot_messages=self.registration_snapshot_messages,
+            snapshot_repository=self.snapshot_repository,
         )
         self._overview_module = OverviewModule(self.guild, self.client)
         self._overviews: dict[int, RegistrationOverview] = {}

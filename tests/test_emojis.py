@@ -476,6 +476,8 @@ async def test_startup_syncs_emojis_before_registering_commands(
     monkeypatch.setattr(
         "hmwz.client.prepare_fresh_database", AsyncMock(return_value=False)
     )
+    upgrade = AsyncMock(return_value=None)
+    monkeypatch.setattr("hmwz.client.upgrade_database", upgrade)
     monkeypatch.setattr(
         client._servers, "ensure_schema", AsyncMock(return_value=True)
     )
@@ -490,6 +492,7 @@ async def test_startup_syncs_emojis_before_registering_commands(
         "hmwz.client.monitoring.resource_monitor_loop", AsyncMock(return_value=None)
     )
     await client.setup_hook()
+    upgrade.assert_awaited_once_with(client._database.url)
     await asyncio.sleep(0)
 
 

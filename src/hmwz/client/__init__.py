@@ -10,7 +10,7 @@ import discord
 
 from hmwz import events, exceptions, modules
 from hmwz.configuration import config
-from hmwz.db.migrations import prepare_fresh_database
+from hmwz.db.migrations import prepare_fresh_database, upgrade_database
 from hmwz.db.runtime import create_runtime_database
 from hmwz.emojis import EmojiUploader
 from hmwz.i18n import CommandTranslator, t
@@ -74,6 +74,7 @@ class Client(discord.Client):
                 raise RuntimeError(
                     "Existing databases must be migrated and stamped with Alembic."
                 )
+            await upgrade_database(self._database.url)
             if not await self._servers.ensure_schema():
                 raise RuntimeError("Failed to migrate the server database schema.")
             if not await self._database.remove_legacy_tables():
@@ -401,6 +402,7 @@ class Client(discord.Client):
 
         # from hmwz.modules.queue.commands import QueueGroup
         from hmwz.modules.registration.commands import RegistrationGroup
+        from hmwz.modules.snapshots.commands import SnapshotGroup
 
         _logger.info("Registering commands...")
 
@@ -413,6 +415,7 @@ class Client(discord.Client):
         self.add_command(QsGroup())
         self.add_command(RegistrationGroup())
         self.add_command(DonationGroup())
+        self.add_command(SnapshotGroup())
         # self.add_command(QueueGroup())
 
         @self.CommandTree.error

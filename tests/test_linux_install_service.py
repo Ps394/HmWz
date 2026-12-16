@@ -35,12 +35,50 @@ def test_token_installer_creates_api_token_placeholder(
     )
 
     assert installation.returncode == 0, installation.stderr
-    config_dir = home / ".config" / "hsbot"
+    config_dir = home / ".config" / "hmwz"
     if instance != "production":
         config_dir /= instance
     config = (config_dir / "config").read_text()
     assert "HMWZ_API_TOKEN=HmWz-Token\n" in config
     assert (config_dir / "config").stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None, reason="Requires native Bash"
+)
+def test_service_config_reads_legacy_hsbot_location(tmp_path: Path) -> None:
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "linux"
+        / "service_config.bash"
+    )
+    config_dir = tmp_path / "hsbot"
+    config_dir.mkdir()
+    (config_dir / "service_name").write_text("discordbot.service\n")
+    env = os.environ.copy()
+    env.update(
+        HOME=str(tmp_path),
+        XDG_CONFIG_HOME=str(tmp_path),
+        HMWZ_INSTANCE="production",
+    )
+    env.pop("HMWZ_SERVICE_NAME", None)
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; hmwz_resolve_service_name',
+            "bash",
+            str(script),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "discordbot.service\n"
 
 
 def test_dashboard_installer_uses_adminer_and_isolated_database() -> None:
@@ -208,7 +246,7 @@ def test_generated_systemd_unit(
 
     commands = tmp_path / "commands"
     commands.mkdir()
-    unit_file = tmp_path / "discordbot.service"
+    unit_file = tmp_path / "hmwz.service"
     for name, content in {
         "id": (
             '#!/bin/bash\ncase "$1" in\n'
@@ -238,7 +276,7 @@ def test_generated_systemd_unit(
     )
     env.pop("HMWZ_TOKEN_FILE", None)
     env.pop("HMWZ_DATABASE_ENV_FILE", None)
-    env["HMWZ_SERVICE_NAME"] = "discordbot" if instance == "production" else "test-bot"
+    env["HMWZ_SERVICE_NAME"] = "hmwz" if instance == "production" else "test-bot"
     token_file = project / "token file.env"
     if with_token_file:
         token_file.write_text("WZ_BOT_TOKEN=test\n")

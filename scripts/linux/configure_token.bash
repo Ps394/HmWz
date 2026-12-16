@@ -6,12 +6,17 @@ source "$SCRIPT_DIR/common.bash"
 
 instance="$(hmwz_instance_name)"
 if [ "$instance" = production ]; then
-    config_dir="$HOME/.config/hsbot"
+    config_dir="$HOME/.config/hmwz"
+    legacy_config="$HOME/.config/hsbot/config"
 else
-    config_dir="$HOME/.config/hsbot/$instance"
+    config_dir="$HOME/.config/hmwz/$instance"
+    legacy_config="$HOME/.config/hsbot/$instance/config"
 fi
 mkdir -p "$config_dir"
 chmod 700 "$config_dir"
+if [ ! -f "$config_dir/config" ] && [ -f "$legacy_config" ]; then
+    cp "$legacy_config" "$config_dir/config"
+fi
 umask 077
 touch "$config_dir/config"
 chmod 600 "$config_dir/config"

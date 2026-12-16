@@ -71,10 +71,8 @@ if [ "$table_count" -ne 0 ]; then
     exit 1
 fi
 
-bot_service_default=discordbot.service
-if [ "$instance" != production ]; then
-    bot_service_default="${instance}-bot.service"
-fi
+source "$SCRIPT_DIR/service_config.bash"
+bot_service_default="$(hmwz_resolve_service_name)"
 bot_service="${HMWZ_SERVICE_NAME:-$bot_service_default}"
 if systemctl is-active --quiet "$bot_service"; then
     sudo systemctl stop "$bot_service"

@@ -19,6 +19,8 @@ from .core import (
     RegistrationSettings,
     RegistrationSnapshotMessage,
     Server,
+    SnapshotChannel,
+    SnapshotRoute,
 )
 
 __all__ = [
@@ -40,4 +42,6 @@ __all__ = [
     "RegistrationSettings",
     "RegistrationSnapshotMessage",
     "Server",
+    "SnapshotChannel",
+    "SnapshotRoute",
 ]

@@ -28,4 +28,4 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Pr
 Start-ScheduledTask -TaskName $taskName
 Save-HmwzTaskName -Name $taskName
 Write-Host "Registered and started scheduled task '$taskName'. It will start when this user logs in." -ForegroundColor Green
-Write-Host "The task runs in this user's context so it can read the token from HKCU:\Software\HsBot."
+Write-Host "The task runs in this user's context so it can read the token from HKCU:\Software\HmWz."

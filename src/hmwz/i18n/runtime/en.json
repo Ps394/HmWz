@@ -18,7 +18,7 @@
   "ui.datetime.time_placeholder": "HH:MM ({timezone})",
   "ui.timestamp.invalid": "Enter YYYY-MM-DD HH:MM or DD.MM.YYYY HH:MM in the displayed timezone (seconds optional). Discord/Unix timestamps are also accepted. Local times skipped by daylight saving time are invalid; for repeated local times, use an unambiguous Discord/Unix timestamp.",
   "ui.timestamp.placeholder": "YYYY-MM-DD HH:MM or DD.MM.YYYY HH:MM; Discord/Unix timestamps also accepted",
-  "wz.about.link": "  - [HmWZ GitHub Repository](https://github.com/Ps394/HmWz)",
+  "wz.about.link": "- [HmWz GitHub Repository](https://github.com/Ps394/HmDcBot)",
   "wz.about.text": "- I am a Discord bot written in Python, built specifically for managing WZ registrations.\n- My goal is to make registrations easier by providing automated processes, overviews, and workflows.\n- I am released under the MIT License, so you can use, modify, and redistribute me for free as long as the original copyright and license notices are kept.\n- My GitHub page is public, and everyone is welcome to review the code, report issues, or contribute to the project.",
   "wz.about.title": "### {bot_name}",
   "wz.purge.ignored_bots": " Messages from bots were ignored.",

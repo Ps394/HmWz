@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
 
-HMWZ_DEFAULT_SERVICE_NAME="discordbot"
+HMWZ_DEFAULT_SERVICE_NAME="hmwz"
 
 hmwz_service_config_file() {
     local config_home="${XDG_CONFIG_HOME:-${HOME:-}}"
     local instance="${HMWZ_INSTANCE:-production}"
     if [[ -z "$config_home" ]]; then
         echo "Error: HOME or XDG_CONFIG_HOME must be set to store the service name." >&2
+        return 1
+    fi
+    if [ "$instance" = production ]; then
+        printf '%s/hmwz/service_name' "${config_home%/}"
+    else
+        printf '%s/hmwz/%s/service_name' "${config_home%/}" "$instance"
+    fi
+}
+
+hmwz_legacy_service_config_file() {
+    local config_home="${XDG_CONFIG_HOME:-${HOME:-}}"
+    local instance="${HMWZ_INSTANCE:-production}"
+    if [[ -z "$config_home" ]]; then
         return 1
     fi
     if [ "$instance" = production ]; then
@@ -28,13 +41,21 @@ hmwz_normalize_service_name() {
 hmwz_resolve_service_name() {
     local requested="${1:-${HMWZ_SERVICE_NAME:-}}"
     local config_file
+    local legacy_config_file
 
     config_file="$(hmwz_service_config_file)" || return 1
+    legacy_config_file="$(hmwz_legacy_service_config_file)" || return 1
     if [[ -z "$requested" && -f "$config_file" ]]; then
         IFS= read -r requested < "$config_file" || true
+    elif [[ -z "$requested" && -f "$legacy_config_file" ]]; then
+        IFS= read -r requested < "$legacy_config_file" || true
     fi
     if [[ -z "$requested" ]]; then
-        requested="$HMWZ_DEFAULT_SERVICE_NAME"
+        if [ "${HMWZ_INSTANCE:-production}" = production ]; then
+            requested="$HMWZ_DEFAULT_SERVICE_NAME"
+        else
+            requested="${HMWZ_INSTANCE}-bot"
+        fi
     fi
     hmwz_normalize_service_name "$requested"
 }

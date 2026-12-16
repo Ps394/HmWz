@@ -45,10 +45,8 @@ if [[ -z "$dashboard_service" ]]; then
     fi
 fi
 if [[ -z "$bot_service" ]]; then
-    bot_service=discordbot.service
-    if [ "$instance" != production ]; then
-        bot_service="${instance}-bot.service"
-    fi
+    source "$SCRIPT_DIR/service_config.bash"
+    bot_service="$(hmwz_resolve_service_name)"
 fi
 
 bot_env="${HMWZ_DATABASE_ENV_FILE:-$env_dir/bot.env}"

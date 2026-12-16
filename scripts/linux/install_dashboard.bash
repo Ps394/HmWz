@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 source "$SCRIPT_DIR/common.bash"
+source "$SCRIPT_DIR/service_config.bash"
 
 hmwz_require_non_root
 hmwz_require_commands sudo systemctl
@@ -91,12 +92,11 @@ else
 fi
 cookie_secure="${DJANGO_COOKIE_SECURE:-$cookie_secure_default}"
 dashboard_service_default=hmwz-dashboard
-bot_service_default=discordbot.service
+bot_service_default="$(hmwz_resolve_service_name)"
 dashboard_port_default=8000
 adminer_port_default=5050
 if [ "$instance" != production ]; then
     dashboard_service_default="${instance}-dashboard"
-    bot_service_default="${instance}-bot.service"
     dashboard_port_default="$(
         python3 - "$instance" <<'PY'
 import hashlib

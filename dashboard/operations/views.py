@@ -389,7 +389,7 @@ def download_logs(request: HttpRequest) -> HttpResponse:
     response = FileResponse(
         log_file,
         as_attachment=True,
-        filename=f"HmDcBot_logs_{timestamp}.log",
+        filename=f"HmWz_logs_{timestamp}.log",
         content_type="text/plain; charset=utf-8",
     )
     response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

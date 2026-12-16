@@ -8,6 +8,7 @@ import discord
 
 from hmwz.modules.snapshots import SnapshotExporter
 from hmwz.modules.snapshots.json_discord import DiscordJsonSnapshotExporter
+from hmwz.modules.snapshots.repositories import SnapshotRepository
 
 from ..repositories import DonationRepository
 from .builder import DonationEventType, DonationSnapshotBuilder
@@ -23,10 +24,12 @@ class DonationSnapshotExporter:
         *,
         guild: discord.Guild,
         donations: DonationRepository,
+        snapshot_repository: SnapshotRepository | None = None,
         exporter: SnapshotExporter | None = None,
     ) -> None:
         self.guild = guild
         self.donations = donations
+        self.snapshot_repository = snapshot_repository
         self.snapshot_builder = DonationSnapshotBuilder(
             guild=guild, donations=donations
         )
@@ -46,8 +49,8 @@ class DonationSnapshotExporter:
                 channel_id,
             )
             return False
-        destination = configuration.export_channel_id
-        if destination is None:
+        destinations = await self._destination_ids(channel_id, configuration.export_channel_id)
+        if not destinations:
             if event_type == "cycle-reset":
                 return True
             _logger.error(
@@ -56,18 +59,35 @@ class DonationSnapshotExporter:
                 channel_id,
             )
             return False
-        snapshot = await self.snapshot_builder.build(
-            configuration=configuration,
-            destination_channel_id=destination,
-            event_type=event_type,
-        )
-        if snapshot is None:
-            return False
-        if not await self.exporter.export(snapshot):
+        results: list[bool] = []
+        for destination in destinations:
+            snapshot = await self.snapshot_builder.build(
+                configuration=configuration,
+                destination_channel_id=destination,
+                event_type=event_type,
+            )
+            if snapshot is None:
+                return False
+            results.append(await self.exporter.export(snapshot))
+        if not all(results):
             _logger.error(
                 "%s Failed to export donation history from channel %s.",
                 self.guild.name,
                 channel_id,
             )
-            return False
-        return True
+        return all(results)
+
+    async def _destination_ids(
+        self, source_channel_id: int, legacy_destination: int | None
+    ) -> tuple[int, ...]:
+        if self.snapshot_repository is not None:
+            routes = await self.snapshot_repository.list_routes(
+                guild=self.guild,
+                module_key="donation",
+                direction="write",
+                source_channel_id=source_channel_id,
+            )
+            routed = {route.channel for route in routes}
+            if routed:
+                return tuple(routed)
+        return (legacy_destination,) if legacy_destination is not None else ()

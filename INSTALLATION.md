@@ -107,8 +107,8 @@ ersten erfolgreichen Installation entfernt wurde, kann ein reines Deployment
 mit `HMWZ_SKIP_DJANGO_MIGRATIONS=1` erneut ausgeführt werden.
 
 Mehrere Botinstanzen werden über `HMWZ_INSTANCE` voneinander getrennt. Die
-Produktionsinstanz verwendet weiterhin die Namen `hmwz`, `hmwz_bot`,
-`discordbot.service` und Port `8000`. Eine Testinstanz wird beispielsweise so
+Produktionsinstanz verwendet die Namen `hmwz`, `hmwz_bot`,
+`hmwz.service` und Port `8000`. Eine Testinstanz wird beispielsweise so
 installiert:
 
 ```bash
@@ -136,9 +136,13 @@ Der Dashboard-Backend-Port wird für Nicht-Produktionsinstanzen stabil aus dem
 Instanznamen berechnet und kann mit `HMWZ_DASHBOARD_PORT` überschrieben werden.
 Die SQLite-Quelldatei kann pro Instanz mit `HMWZ_SQLITE_DATABASE` festgelegt
 werden. Service-Name und Discord-Token werden unter
-`~/.config/hsbot/<instanz>/` getrennt. Verwende für einen Testbot einen eigenen
+`~/.config/hmwz/<instanz>/` getrennt. Verwende für einen Testbot einen eigenen
 Projekt-Checkout und Discord-Token. Produktions- und Testinstanz dürfen niemals
 dieselbe Datenbank verwenden.
+
+Bestehende Konfigurationen unter `~/.config/hsbot/` und ein bereits
+installierter `discordbot.service` werden weiterhin erkannt. Neue
+Installationen verwenden ausschließlich die HmWz-Bezeichnungen.
 
 Der Dashboard-Installer übernimmt außerdem die Apache-Konfiguration. Extern
 wird immer Port 80 verwendet. Der interne Gunicorn-Port bleibt ausschließlich
@@ -219,9 +223,12 @@ hmwz
 
 Der Token wird zuerst aus der Umgebungsvariable `WZ_BOT_TOKEN` gelesen. Als
 Alternative unterstützen die Installationsskripte die Windows-Registry des
-aktuellen Benutzers und unter Linux die Datei `~/.config/hsbot/config`. Setze
+aktuellen Benutzers und unter Linux die Datei `~/.config/hmwz/config`. Setze
 Umgebungsvariablen für einen dauerhaft laufenden Dienst in dessen eigener
 Umgebung.
+
+Der bisherige Schlüssel `HsBot` wird für bestehende Installationen weiterhin
+unterstützt. Neue Tokens werden unter dem HmWz-Schlüssel gespeichert.
 
 ## Konfiguration und Laufzeitdaten
 
@@ -272,7 +279,7 @@ diese Dateien nicht.
 Die API ist standardmäßig deaktiviert und bindet sich bei Aktivierung nur an
 `127.0.0.1`. Das Bot-Setup legt `HMWZ_API_TOKEN` mit dem Platzhalter
 `HmWz-Token` an. Unter Linux liegt der Eintrag in der instanzspezifischen
-Token-Konfiguration, unter Windows in `HKEY_CURRENT_USER\Software\HsBot`.
+Token-Konfiguration, unter Windows in `HKEY_CURRENT_USER\Software\HmWz`.
 Vor dem Aktivieren der API muss der Platzhalter durch ein starkes, zufälliges
 Token ersetzt werden:
 
@@ -357,12 +364,12 @@ PostgreSQL-Extension `citext`, setzt Identity-Sequenzen neu und prüft nach dem
 Import die Zeilenanzahlen:
 
 ```bash
-sudo systemctl stop discordbot.service
+sudo systemctl stop hmwz.service
 cp data/data.db data/data.db.pre-postgresql
 export HMWZ_DATABASE_URL='postgresql+psycopg://hmwz_migrate:PASSWORT@127.0.0.1:5432/hmwz'
 ./venv/bin/python scripts/migrate_sqlite_to_postgres.py \
   --source data/data.db
-sudo systemctl start discordbot.service
+sudo systemctl start hmwz.service
 ```
 
 Die verwendete Migrationsrolle benötigt nur während dieses Vorgangs das Recht,

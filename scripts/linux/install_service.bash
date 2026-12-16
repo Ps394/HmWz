@@ -74,12 +74,20 @@ entry_path="$PROJECT_DIR/src/bot.py"
 token_file_directive=
 database_file_directive=
 
-token_config_dir="${HOME:-}/.config/hsbot"
+token_config_dir="${HOME:-}/.config/hmwz"
 if [ "$instance" != production ]; then
     token_config_dir="$token_config_dir/$instance"
 fi
-if [[ -z "${HMWZ_TOKEN_FILE:-}" && -f "$token_config_dir/config" ]]; then
-    HMWZ_TOKEN_FILE="$token_config_dir/config"
+legacy_token_config_dir="${HOME:-}/.config/hsbot"
+if [ "$instance" != production ]; then
+    legacy_token_config_dir="$legacy_token_config_dir/$instance"
+fi
+if [[ -z "${HMWZ_TOKEN_FILE:-}" ]]; then
+    if [[ -f "$token_config_dir/config" ]]; then
+        HMWZ_TOKEN_FILE="$token_config_dir/config"
+    elif [[ -f "$legacy_token_config_dir/config" ]]; then
+        HMWZ_TOKEN_FILE="$legacy_token_config_dir/config"
+    fi
 fi
 instance_env_dir="$(hmwz_instance_env_dir)"
 if [[ -z "${HMWZ_DATABASE_ENV_FILE:-}" && -f "$instance_env_dir/bot.env" ]]; then
@@ -106,7 +114,7 @@ trap 'rm -f "$unit_file"' EXIT
 
 cat > "$unit_file" <<EOF
 [Unit]
-Description=HmWz Discord Bot
+Description=HmWz Discord-Bot
 After=network-online.target postgresql.service
 Wants=network-online.target
 

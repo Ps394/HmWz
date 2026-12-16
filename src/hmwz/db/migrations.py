@@ -21,6 +21,11 @@ def _upgrade(url: URL) -> None:
     command.upgrade(config, "head")
 
 
+async def upgrade_database(url: URL) -> None:
+    """Upgrade an Alembic-managed application database to the latest revision."""
+    await asyncio.to_thread(_upgrade, url)
+
+
 async def prepare_fresh_database(
     engine: AsyncEngine,
     url: URL,
@@ -38,5 +43,5 @@ async def prepare_fresh_database(
         return False
     if {name.casefold() for name in tables} & _APPLICATION_TABLES:
         return False
-    await asyncio.to_thread(_upgrade, url)
+    await upgrade_database(url)
     return True

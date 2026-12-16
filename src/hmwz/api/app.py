@@ -57,7 +57,7 @@ def create_app(client: Client, *, token: str) -> FastAPI:
         raise ValueError("The API bearer token must not be empty.")
 
     app = FastAPI(
-        title="HmWz Bot API",
+        title="HmWz API",
         version="1.0.0",
         docs_url="/docs",
         redoc_url=None,

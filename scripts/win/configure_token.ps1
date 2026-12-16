@@ -1,13 +1,13 @@
 $ErrorActionPreference = "Stop"
 
-$registryPath = "HKCU:\Software\HsBot"
+$registryPath = "HKCU:\Software\HmWz"
 if (-not (Test-Path $registryPath)) {
     New-Item -Path $registryPath -Force | Out-Null
 }
 $apiTokenProperty = Get-ItemProperty -Path $registryPath -Name "HMWZ_API_TOKEN" -ErrorAction SilentlyContinue
 if ($null -eq $apiTokenProperty) {
     New-ItemProperty -Path $registryPath -Name "HMWZ_API_TOKEN" -Value "HmWz-Token" -PropertyType String -Force | Out-Null
-    Write-Host "API token placeholder HmWz-Token stored in HKEY_CURRENT_USER\Software\HsBot." -ForegroundColor Green
+    Write-Host "API token placeholder HmWz-Token stored in HKEY_CURRENT_USER\Software\HmWz." -ForegroundColor Green
 }
 
 $response = Read-Host "Configure a bot token now? (y/N)"
@@ -27,7 +27,7 @@ try {
     }
 
     New-ItemProperty -Path $registryPath -Name "WZ_BOT_TOKEN" -Value $plainToken -PropertyType String -Force | Out-Null
-    Write-Host "Bot token stored in HKEY_CURRENT_USER\Software\HsBot." -ForegroundColor Green
+    Write-Host "Bot token stored in HKEY_CURRENT_USER\Software\HmWz." -ForegroundColor Green
 } finally {
     if ($tokenPointer -ne [IntPtr]::Zero) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
