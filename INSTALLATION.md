@@ -410,8 +410,8 @@ und die Tests.
 ## Django-Dashboard
 
 Das Dashboard liegt in `dashboard/` und verwendet eine eigene SQLite-Datenbank.
-Es erhält weder die Bot-URL noch Rechte auf die Bot-Tabellen. Django verwaltet nur
-Authentifizierung, Sitzungen, Auditdaten und persistente Backupaufträge.
+Django verwaltet Authentifizierung, Sitzungen, Auditdaten und persistente
+Backupaufträge.
 
 Für lokale Entwicklung:
 
@@ -457,11 +457,34 @@ leeres Serverfeld verwendet sonst den Unix-Socket und führt zu
 Peer-Authentifizierungsfehlern. Die Datenbank heißt standardmäßig `hmwz`.
 
 Anschließend wird Gunicorn auf `127.0.0.1` oder einem Unix-Socket betrieben
-und Apache nur als Reverse Proxy davor konfiguriert. Der Webprozess erhält nur
-die eigene Dashboard-Datenbank und den Bot-Service-Namen. Serviceaktionen
+und Apache nur als Reverse Proxy davor konfiguriert. Serviceaktionen
 werden als feste systemd-Befehle und mit dem Django-Recht
 `operations.can_control_bot_service` geschützt. Die Aktionen werden in einem
 unveränderlichen Audit-Log festgehalten.
+
+**Botcode Updaten** führt nach einem erfolgreichen Git-Pull die ausstehenden
+Alembic-Migrationen für die Bot-Datenbank aus und veröffentlicht anschließend
+die Dashboard-Assets. Der Schritt läuft auch dann, wenn Git bereits aktuell ist.
+Sichere die Datenbank und stoppe den Bot vor dem Update. Starte ihn erst nach
+einem erfolgreichen Update wieder. Ein Migrationsfehler wird angezeigt. Der
+Git-Pull wird dabei nicht zurückgerollt.
+
+Für PostgreSQL liest der Update-Prozess die Bot-Zugangsdaten aus
+`/etc/hmwz/bot.env` und die Schema-Owner-Zugangsdaten aus
+`/etc/hmwz/migration.env`, bei anderen Instanzen aus dem jeweiligen
+Instanz-Unterverzeichnis. Die Dateien müssen für den Dashboard-Dienstbenutzer
+lesbar sein. Bei abweichenden Pfaden können `HMWZ_DATABASE_ENV_FILE` und
+`HMWZ_MIGRATION_ENV_FILE` in der Dashboard-Dienstumgebung gesetzt werden.
+Die Migrations- und Bot-URL müssen auf dieselbe Datenbank zeigen. Ohne eigene
+Migrations-URL verwendet Alembic die Bot-Zugangsdaten. Diese benötigen dann
+Schema-Rechte. Der Dienstbenutzer erhält Zugriff auf die Migrationszugangsdaten.
+Schütze den Dashboard-Zugang und die Umgebungsdateien entsprechend. Bestehende
+Datenbanken ohne Alembic-Stand werden nicht automatisch gestempelt.
+
+Führe bei bestehenden Installationen `install_dashboard.bash` erneut aus.
+Der Installer setzt `HMWZ_INSTANCE` für die eindeutige Datenbankauswahl und
+verlängert das Gunicorn-Timeout für die Migration. Ohne `HMWZ_INSTANCE` wird
+das Update aus Sicherheitsgründen abgebrochen.
 
 Der Installer startet zusätzlich einen systemd-Backup-Worker. Er verarbeitet
 Bot- und Datenbankexporte außerhalb des Gunicorn-Webprozesses, sodass lange

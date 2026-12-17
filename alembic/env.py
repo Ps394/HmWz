@@ -3,16 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import inspect, pool, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from hmwz.configuration import config
 from hmwz.db.base import Base
 from hmwz.db.engine import database_url
 from hmwz.db.models import *  # noqa: F403
+
+dashboard_update = (
+    context.get_x_argument(as_dictionary=True).get("dashboard_update") == "1"
+)
+if dashboard_update:
+    with Path("configuration.json").open(encoding="utf-8") as file:
+        config = json.load(file)
+    if not isinstance(config, dict) or not isinstance(config.get("database", {}), dict):
+        raise ValueError("Ungültige Datenbankkonfiguration.")
+else:
+    from hmwz.configuration import config
 
 alembic_config = context.config
 configured_url = alembic_config.attributes.get("database_url")
@@ -29,8 +43,31 @@ else:
     settings = config.get("database", {})
     if not isinstance(settings, dict):
         raise ValueError("Configuration key 'database' must be an object.")
+    url = database_url(settings)
+    if dashboard_update:
+        migration_url = os.environ.get("HMWZ_MIGRATION_DATABASE_URL")
+        if url.get_backend_name() == "postgresql" and migration_url:
+            target = make_url(migration_url)
+            if (
+                target.get_backend_name() != "postgresql"
+                or target.host != url.host
+                or (target.port or 5432) != (url.port or 5432)
+                or target.database != url.database
+                or target.query != url.query
+            ):
+                raise RuntimeError(
+                    "Migrationszugang und Bot verwenden verschiedene Datenbanken."
+                )
+            url = target.set(drivername=url.drivername)
+        if url.get_backend_name() == "sqlite" and (
+            not url.database
+            or url.database == ":memory:"
+            or not Path(url.database).is_file()
+        ):
+            raise RuntimeError("Die konfigurierte SQLite-Datenbankdatei fehlt.")
     alembic_config.set_main_option(
-        "sqlalchemy.url", database_url(settings).render_as_string(hide_password=False)
+        "sqlalchemy.url",
+        url.render_as_string(hide_password=False).replace("%", "%%"),
     )
 
 
@@ -50,6 +87,17 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection) -> None:
     """Run migrations for one synchronous-adapter connection."""
+    if dashboard_update:
+        tables = set(inspect(connection).get_table_names())
+        has_revision = "alembic_version" in tables and connection.scalar(
+            text("SELECT 1 FROM alembic_version LIMIT 1")
+        )
+        if tables - {"alembic_version"} and not has_revision:
+            raise RuntimeError(
+                "Die bestehende Datenbank hat keinen Alembic-Migrationsstand. "
+                "Vor dem Update prüfen, sichern und einmalig stempeln."
+            )
+        connection.commit()  # Finish the preflight transaction before Alembic starts.
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

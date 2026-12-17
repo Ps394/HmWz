@@ -64,6 +64,12 @@ class ServiceActionTests(TestCase):
             subprocess.CompletedProcess(
                 [],
                 0,
+                stdout="Database upgraded.\n",
+                stderr="",
+            ),
+            subprocess.CompletedProcess(
+                [],
+                0,
                 stdout="3 static files copied.\n",
                 stderr="",
             ),
@@ -72,8 +78,11 @@ class ServiceActionTests(TestCase):
         result = update_bot_code()
 
         self.assertTrue(result.succeeded)
+        self.assertIn("Datenbank", result.output)
         self.assertIn("Dashboard-Assets aktualisiert", result.output)
-        static_command = command_mock.call_args_list[2].args[0]
+        migration_command = command_mock.call_args_list[2].args[0]
+        self.assertIn("migrate_dashboard_update.bash", migration_command[1])
+        static_command = command_mock.call_args_list[3].args[0]
         self.assertIn("collectstatic", static_command)
         self.assertIn("--noinput", static_command)
 
@@ -88,6 +97,7 @@ class ServiceActionTests(TestCase):
         command_mock.side_effect = [
             subprocess.CompletedProcess([], 0, stdout="main\n", stderr=""),
             subprocess.CompletedProcess([], 0, stdout="Updated.\n", stderr=""),
+            subprocess.CompletedProcess([], 0, stdout="", stderr=""),
             subprocess.CompletedProcess(
                 [],
                 1,
@@ -100,6 +110,45 @@ class ServiceActionTests(TestCase):
 
         self.assertFalse(result.succeeded)
         self.assertIn("Permission denied", result.output)
+
+    @override_settings(HMWZ_BOT_PROJECT="/tmp/hmwz-test")
+    @patch("operations.service.Path.is_dir", return_value=True)
+    @patch("operations.service._run_command")
+    def test_update_bot_code_stops_when_migration_fails(
+        self,
+        command_mock,
+        _is_dir_mock,
+    ) -> None:
+        command_mock.side_effect = [
+            subprocess.CompletedProcess([], 0, stdout="main\n", stderr=""),
+            subprocess.CompletedProcess([], 0, stdout="Updated.\n", stderr=""),
+            subprocess.CompletedProcess([], 1, stdout="", stderr="Migration failed"),
+        ]
+
+        result = update_bot_code()
+
+        self.assertFalse(result.succeeded)
+        self.assertIn("Migration failed", result.output)
+        self.assertIn("Git", result.output)
+        self.assertEqual(command_mock.call_count, 3)
+
+    @override_settings(HMWZ_BOT_PROJECT="/tmp/hmwz-test")
+    @patch("operations.service.Path.is_dir", return_value=True)
+    @patch("operations.service._run_command")
+    def test_update_bot_code_skips_migration_after_pull_failure(
+        self,
+        command_mock,
+        _is_dir_mock,
+    ) -> None:
+        command_mock.side_effect = [
+            subprocess.CompletedProcess([], 0, stdout="main\n", stderr=""),
+            subprocess.CompletedProcess([], 1, stdout="", stderr="Pull failed"),
+        ]
+
+        result = update_bot_code()
+
+        self.assertFalse(result.succeeded)
+        self.assertEqual(command_mock.call_count, 2)
 
     def test_service_action_requires_explicit_permission(self) -> None:
         response = self.client.post("/service/restart/", {})

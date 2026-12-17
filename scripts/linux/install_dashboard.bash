@@ -143,6 +143,7 @@ hmwz_set_env_value "$environment_file" DJANGO_ALLOWED_HOSTS "$allowed_hosts"
 hmwz_set_env_value "$environment_file" DJANGO_CSRF_TRUSTED_ORIGINS "$csrf_origins"
 hmwz_set_env_value "$environment_file" DJANGO_COOKIE_SECURE "$cookie_secure"
 hmwz_set_env_value "$environment_file" DJANGO_DEBUG "0"
+hmwz_set_env_value "$environment_file" HMWZ_INSTANCE "$instance"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_SERVICE "$bot_service"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_PROJECT "$PROJECT_DIR"
 hmwz_set_env_value "$environment_file" HMWZ_BOT_LOG "$PROJECT_DIR/logs/bot.log"
@@ -266,7 +267,7 @@ Group=$(id -gn)
 Environment=HOME=$HOME
 EnvironmentFile=$environment_file
 WorkingDirectory=$PROJECT_DIR/dashboard
-ExecStart=$PROJECT_DIR/venv/bin/gunicorn --workers 2 --bind 127.0.0.1:$dashboard_port config.wsgi:application
+ExecStart=$PROJECT_DIR/venv/bin/gunicorn --workers 2 --timeout 480 --bind 127.0.0.1:$dashboard_port config.wsgi:application
 ExecReload=/bin/kill -s HUP \$MAINPID
 TimeoutStopSec=30
 UMask=0007

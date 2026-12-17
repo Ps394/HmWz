@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import runpy
-import sqlite3
+import json
 import os
+import runpy
+import shutil
+import sqlite3
+import subprocess
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
 
 import pytest
 import pytest_asyncio
+import psycopg
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -20,6 +25,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.engine import make_url
 
 from hmwz.db.base import Base
 from hmwz.db.engine import create_engine_and_sessionmaker, database_url
@@ -33,6 +39,230 @@ from hmwz.db.legacy import (
     _translate_postgres_sql,
     create_database,
 )
+
+
+@pytest.fixture
+def dashboard_migration_project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
+    root = Path(__file__).resolve().parents[1]
+    shutil.copytree(root / "alembic", tmp_path / "alembic")
+    shutil.copy(root / "alembic.ini", tmp_path / "alembic.ini")
+    database = tmp_path / "bot.db"
+    database.touch()
+    (tmp_path / "configuration.json").write_text(
+        json.dumps({"database": {"url": "sqlite+aiosqlite:///bot.db"}}),
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    for key in ("DB_URL", "HMWZ_DATABASE_URL", "HMWZ_MIGRATION_DATABASE_URL"):
+        env.pop(key, None)
+    env["PYTHONPATH"] = str(root / "src")
+    return tmp_path, database, env
+
+
+def _run_dashboard_migration_module(
+    project: Path, env: dict[str, str], *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", *arguments],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def _run_dashboard_upgrade(
+    project: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    root = Path(__file__).resolve().parents[1]
+    return _run_dashboard_migration_module(
+        project, env, "alembic", "-c", str(root / "alembic.ini"),
+        "-x", "dashboard_update=1", "upgrade", "head",
+    )
+
+
+def test_dashboard_migration_applies_pending_revision_and_is_repeatable(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    project, database, env = dashboard_migration_project
+    root = Path(__file__).resolve().parents[1]
+    baseline = _run_dashboard_migration_module(
+        project, env, "alembic", "-c", str(root / "alembic.ini"),
+        "upgrade", "9337f8696815",
+    )
+    assert baseline.returncode == 0, baseline.stderr
+
+    for _ in range(2):
+        result = _run_dashboard_upgrade(project, env)
+        assert result.returncode == 0, result.stderr
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone() == ("8b7d4f1a2c63",)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert {"snapshot_channels", "snapshot_routes"} <= tables
+
+
+def test_dashboard_migration_launcher_uses_configured_environment_files(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    project, database, env = dashboard_migration_project
+    bash = shutil.which("bash")
+    if os.name == "nt":
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        bash = str(git_bash) if git_bash.is_file() else None
+    if bash is None:
+        pytest.skip("Bash is required")
+    root = Path(__file__).resolve().parents[1]
+    script_dir = project / "scripts" / "linux"
+    script_dir.mkdir(parents=True)
+    for name in ("common.bash", "migrate_dashboard_update.bash"):
+        shutil.copy(root / "scripts" / "linux" / name, script_dir / name)
+    bot_env = project / "bot.env"
+    bot_env.write_text("HMWZ_DATABASE_URL=sqlite+aiosqlite:///bot.db\n")
+    migration_env = project / "migration.env"
+    migration_env.write_text(
+        "HMWZ_MIGRATION_DATABASE_URL=sqlite+aiosqlite:///bot.db\n"
+    )
+    env.pop("HMWZ_INSTANCE", None)
+    missing_instance = subprocess.run(
+        [bash, str(script_dir / "migrate_dashboard_update.bash"), sys.executable],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert missing_instance.returncode != 0
+    assert "HMWZ_INSTANCE" in missing_instance.stderr
+
+    env.update(
+        HMWZ_INSTANCE="test",
+        HMWZ_DATABASE_ENV_FILE=str(bot_env),
+        HMWZ_MIGRATION_ENV_FILE=str(project / "missing.env"),
+    )
+    missing_environment = subprocess.run(
+        [bash, str(script_dir / "migrate_dashboard_update.bash"), sys.executable],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert missing_environment.returncode != 0
+    assert "Migrationsumgebung nicht gefunden" in missing_environment.stderr
+    env["HMWZ_MIGRATION_ENV_FILE"] = str(migration_env)
+
+    result = subprocess.run(
+        [bash, str(script_dir / "migrate_dashboard_update.bash"), sys.executable],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()
+
+
+def test_dashboard_migration_rejects_unversioned_existing_database(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    project, database, env = dashboard_migration_project
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE legacy_data (value TEXT)")
+        connection.execute("INSERT INTO legacy_data VALUES ('preserved')")
+
+    result = _run_dashboard_upgrade(project, env)
+
+    assert result.returncode != 0
+    assert "keinen Alembic-Migrationsstand" in result.stderr
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT value FROM legacy_data").fetchone() == (
+            "preserved",
+        )
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE name='alembic_version'"
+        ).fetchone() is None
+
+
+def test_dashboard_migration_rejects_different_migration_database(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    project, _, env = dashboard_migration_project
+    env["HMWZ_DATABASE_URL"] = "postgresql://bot@127.0.0.1:1/botdb"
+    env["HMWZ_MIGRATION_DATABASE_URL"] = "postgresql://owner@127.0.0.1:1/otherdb"
+
+    result = _run_dashboard_upgrade(project, env)
+
+    assert result.returncode != 0
+    assert "verschiedene Datenbanken" in result.stderr
+
+
+def test_dashboard_migration_does_not_create_missing_sqlite_database(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    project, _, env = dashboard_migration_project
+    env["HMWZ_DATABASE_URL"] = "sqlite+aiosqlite:///missing.db"
+
+    result = _run_dashboard_upgrade(project, env)
+
+    assert result.returncode != 0
+    assert "SQLite-Datenbankdatei fehlt" in result.stderr
+    assert not (project / "missing.db").exists()
+
+
+def test_dashboard_migration_upgrades_postgresql_with_separate_roles(
+    dashboard_migration_project: tuple[Path, Path, dict[str, str]],
+) -> None:
+    owner_url = os.environ.get("HMWZ_TEST_MIGRATION_DATABASE_URL")
+    bot_url = os.environ.get("HMWZ_TEST_BOT_DATABASE_URL")
+    if not owner_url or not bot_url:
+        pytest.skip("A dedicated PostgreSQL migration test database is required.")
+    project, _, env = dashboard_migration_project
+    connection_url = make_url(owner_url).set(drivername="postgresql")
+    with psycopg.connect(connection_url.render_as_string(hide_password=False)) as conn:
+        tables = conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        ).fetchall()
+        assert not tables, "The PostgreSQL migration test database must be empty."
+
+    root = Path(__file__).resolve().parents[1]
+    env["HMWZ_DATABASE_URL"] = owner_url
+    baseline = _run_dashboard_migration_module(
+        project, env, "alembic", "-c", str(root / "alembic.ini"),
+        "upgrade", "9337f8696815",
+    )
+    assert baseline.returncode == 0, baseline.stderr
+    env["HMWZ_DATABASE_URL"] = bot_url
+    without_owner = _run_dashboard_upgrade(project, env)
+    assert without_owner.returncode != 0
+    env["HMWZ_MIGRATION_DATABASE_URL"] = owner_url
+
+    for _ in range(2):
+        result = _run_dashboard_upgrade(project, env)
+        assert result.returncode == 0, result.stderr
+
+    connection_url = make_url(bot_url).set(drivername="postgresql")
+    with psycopg.connect(connection_url.render_as_string(hide_password=False)) as conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "8b7d4f1a2c63",
+        )
+        conn.execute("SELECT * FROM snapshot_channels LIMIT 1")
+        conn.execute("SELECT * FROM snapshot_routes LIMIT 1")
 
 
 def test_metadata_matches_postgres_legacy_identifier_casing() -> None:

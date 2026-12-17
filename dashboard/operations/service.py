@@ -77,7 +77,7 @@ def run_service_action(action: str) -> CommandResult:
 
 
 def update_bot_code() -> CommandResult:
-    """Pull the configured repository and publish updated dashboard assets."""
+    """Pull the repository, migrate the bot database and publish assets."""
     project = Path(settings.HMWZ_BOT_PROJECT)
     if not project.is_dir() or not (project / ".git").is_dir():
         return CommandResult(
@@ -106,6 +106,27 @@ def update_bot_code() -> CommandResult:
         return CommandResult(False, output or "Git-Update fehlgeschlagen.")
 
     try:
+        migration_result = _run_command(
+            [
+                "bash",
+                str(project / "scripts" / "linux" / "migrate_dashboard_update.bash"),
+                sys.executable,
+            ],
+            timeout=300,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return CommandResult(
+            False,
+            f"Git-Update erfolgreich, aber Datenbankmigration fehlgeschlagen: {error}",
+        )
+    if migration_result.returncode != 0:
+        return CommandResult(
+            False,
+            "Git-Update erfolgreich, aber Datenbankmigration fehlgeschlagen: "
+            + (_command_output(migration_result) or "Unbekannter Fehler."),
+        )
+
+    try:
         static_result = _run_command(
             [
                 sys.executable,
@@ -132,7 +153,7 @@ def update_bot_code() -> CommandResult:
         True,
         f"Bot-Update auf Branch {branch}: "
         f"{output or 'Update erfolgreich durchgeführt.'} "
-        "Dashboard-Assets aktualisiert.",
+        "Datenbank auf aktuellem Alembic-Stand. Dashboard-Assets aktualisiert.",
     )
 
 
