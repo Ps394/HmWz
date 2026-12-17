@@ -100,6 +100,12 @@ class Manager:
                 if handler is not None:
                     await handler()
 
+    async def on_message_create(self, message: discord.Message) -> bool:
+        """Dispatch a newly created Discord message to guild modules."""
+        if message.guild is None:
+            return True
+        return await self._dispatch(message.guild, "on_message_create", message)
+
     async def on_guild_timezone_update(self, guild: discord.Guild) -> bool:
         """Refresh modules after a guild's shared timezone changes."""
         return await self._dispatch(guild, "on_guild_timezone_update")

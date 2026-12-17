@@ -113,6 +113,19 @@ class DiscordJsonSnapshotReader:
                 "The message has multiple JSON attachments; selection is ambiguous."
             )
         attachment = attachments[0]
+        existing = self.storage.find_by_source(
+            self.guild.id,
+            message_id=message.id,
+            attachment_id=attachment.id,
+        )
+        if existing is not None:
+            content = existing.read_bytes()
+            return self._build_document(
+                channel_id=channel_id,
+                message=message,
+                attachment=attachment,
+                content=content,
+            )
         if attachment.size > self.max_size:
             raise SnapshotValidationError(
                 f"The snapshot exceeds the {self.max_size}-byte limit."
@@ -130,6 +143,29 @@ class DiscordJsonSnapshotReader:
                 "Discord failed to download the snapshot attachment.",
                 retryable=error.status == 429,
             ) from error
+        digest = hashlib.sha256(content).hexdigest()
+        await self.storage.save(
+            self.guild.id,
+            filename=f"m{message.id}-a{attachment.id}-{digest}-{attachment.filename}",
+            content=content,
+            message_id=message.id,
+            attachment_id=attachment.id,
+        )
+        return self._build_document(
+            channel_id=channel_id,
+            message=message,
+            attachment=attachment,
+            content=content,
+        )
+
+    def _build_document(
+        self,
+        *,
+        channel_id: int,
+        message: discord.Message,
+        attachment: discord.Attachment,
+        content: bytes,
+    ) -> SnapshotDocument:
         try:
             decoded = json.loads(content.decode("utf-8"))
         except UnicodeDecodeError as error:
@@ -139,11 +175,6 @@ class DiscordJsonSnapshotReader:
         if not isinstance(decoded, dict):
             raise SnapshotValidationError("Snapshot payload must be a JSON object.")
         digest = hashlib.sha256(content).hexdigest()
-        await self.storage.save(
-            self.guild.id,
-            filename=f"{digest}-{attachment.filename}",
-            content=content,
-        )
         return SnapshotDocument(
             source_type="discord",
             source_id=str(message.id),

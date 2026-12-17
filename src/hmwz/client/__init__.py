@@ -164,6 +164,11 @@ class Client(discord.Client):
         await self.module_manager.startup()
         await self.api_server.start()
 
+    async def on_message(self, message: discord.Message) -> None:
+        """Dispatch newly created Discord messages to guild modules."""
+        if message.guild is not None:
+            await self.module_manager.on_message_create(message)
+
     async def on_guild_join(self, guild: discord.Guild):
         """
         Persist a guild and initialize its modules when the bot joins it.

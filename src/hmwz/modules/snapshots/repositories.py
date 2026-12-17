@@ -313,17 +313,18 @@ class SnapshotRepository(SessionRepository):
         self,
         *,
         guild: discord.Guild,
-        module_key: str,
         direction: SnapshotDirection,
+        module_key: str | None = None,
         source_channel_id: int | None = None,
     ) -> tuple[SnapshotRoute, ...]:
         """Return active routes, optionally falling back to guild scope."""
         statement = select(SnapshotRoute).where(
             SnapshotRoute.guild == guild.id,
-            SnapshotRoute.module_key == module_key,
             SnapshotRoute.direction == direction,
             SnapshotRoute.enabled.is_(True),
         )
+        if module_key is not None:
+            statement = statement.where(SnapshotRoute.module_key == module_key)
         if source_channel_id is not None:
             statement = statement.where(
                 SnapshotRoute.source_channel.in_((0, source_channel_id))
