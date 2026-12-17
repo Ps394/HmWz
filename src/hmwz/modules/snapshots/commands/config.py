@@ -8,6 +8,8 @@ from typing import Literal
 import discord
 from discord.app_commands import checks, command
 
+
+from hmwz.configuration import MODERATOR_ROLES
 from hmwz.modules.snapshots.module import SnapshotModule
 from hmwz.ui.components.entity_selection import EntitySelectionView
 from hmwz.ui.components.ephemeral_view import EphemeralView
@@ -317,8 +319,7 @@ class SnapshotConfigView(EphemeralView):
         status = "bereit" if required else "fehlende Berechtigungen"
         return f"- {channel.mention} — {status}"
 
-
-@checks.has_permissions(manage_guild=True)
+@checks.has_any_role(*MODERATOR_ROLES)
 @command(name="config", description="Snapshot-Lese- und Schreibkanäle konfigurieren")
 async def config(interaction: discord.Interaction) -> None:
     """Open the central snapshot channel panel."""
