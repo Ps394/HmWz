@@ -199,9 +199,7 @@ class SnapshotChannel(Base):
         "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
     channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
-    direction: Mapped[str] = mapped_column(
-        "direction", String(16), primary_key=True
-    )
+    direction: Mapped[str] = mapped_column("direction", String(16), primary_key=True)
     name: Mapped[str | None] = mapped_column("name", Text)
     enabled: Mapped[bool] = mapped_column(
         "enabled", Boolean, default=True, server_default=true(), nullable=False
@@ -228,16 +226,12 @@ class SnapshotRoute(Base):
     guild: Mapped[int] = mapped_column(
         "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
     )
-    module_key: Mapped[str] = mapped_column(
-        "modulekey", String(64), primary_key=True
-    )
+    module_key: Mapped[str] = mapped_column("modulekey", String(64), primary_key=True)
     source_channel: Mapped[int] = mapped_column(
         "sourcechannel", DiscordId, default=0, server_default="0", primary_key=True
     )
     channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
-    direction: Mapped[str] = mapped_column(
-        "direction", String(16), primary_key=True
-    )
+    direction: Mapped[str] = mapped_column("direction", String(16), primary_key=True)
     enabled: Mapped[bool] = mapped_column(
         "enabled", Boolean, default=True, server_default=true(), nullable=False
     )
@@ -279,6 +273,10 @@ class HsQsEvent(Base):
     ping_phase_start: Mapped[int] = mapped_column(
         "pingphasestart", Integer, default=1, server_default="1", nullable=False
     )
+    hs_webhook_active: Mapped[int] = mapped_column(
+        "hswebhookactive", Integer, default=0, server_default="0", nullable=False
+    )
+    hs_corporation_name: Mapped[str | None] = mapped_column("hscorporationname", Text)
 
 
 class HsQsPhase(Base):

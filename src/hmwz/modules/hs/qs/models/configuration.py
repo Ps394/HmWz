@@ -20,6 +20,8 @@ class Configuration:
     end_notified: bool = False
     state: str = "active"
     ping_settings: PingSettings = PingSettings()
+    hs_webhook_active: bool = False
+    hs_corporation_name: str | None = None
 
     @property
     def eruption_end(self) -> int:

@@ -135,9 +135,10 @@ class BaseReportRepository(SessionRepository):
         game_account: str | None,
         display_name: str,
         created_at: int,
+        report_key: str | None = None,
     ) -> None:
         """Save one report after ownership, duplicate, and limit checks."""
-        report_key = (
+        report_key = report_key or (
             f"member:{member_id}" if game_account is None else f"account:{game_account}"
         )
         async with self._write_lock:

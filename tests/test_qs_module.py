@@ -49,6 +49,8 @@ from hmwz.modules.hs.qs.setup import (
     setup_view,
     SetupButton,
 )
+from hmwz.modules.hs.qs.snapshot_processor import HsWebhookBaseDestroyedProcessor
+from hmwz.modules.snapshots import SnapshotDocument
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
 from hmwz.modules.manager import Manager
@@ -417,6 +419,7 @@ async def test_setup_menu_keeps_overview_and_separates_phase_controls(
                 "Eruptionsstart festlegen",
                 "Phasen Einstellung",
                 "Ping Einstellungen",
+                "HS-Webhook",
                 "Speichern",
                 "Abbrechen",
             ]
@@ -430,6 +433,7 @@ async def test_setup_menu_keeps_overview_and_separates_phase_controls(
                 "Set eruption start",
                 "Phase settings",
                 "Ping settings",
+                "HS webhook",
                 "Save",
                 "Cancel",
             ]
@@ -575,7 +579,7 @@ async def test_setup_role_and_date_actions_keep_the_overview(
     assert panel.date == "2026-11-02"
     assert panel.eruption_start == int(datetime(2026, 11, 2, tzinfo=UTC).timestamp())
     assert context.response.edit_message.await_args.kwargs["view"] is panel
-    assert len(panel.children) == 6
+    assert len(panel.children) == 7
     panel.stop()
 
 
@@ -3446,3 +3450,109 @@ async def test_withdrawal_database_error_keeps_report_and_notifies(
         await retract_base_report(module, context, 1, 100)
     assert len(await module.qs.reports(10, 20)) == 1
     assert context.followup.send.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_maps_account_and_corporation(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+    )
+    phase = (await module.qs.phases(10, 20))[0]
+    processor = HsWebhookBaseDestroyedProcessor(module)
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="1",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {
+                "PlayerID": "player-123",
+                "PlayerName": "Account-1000",
+            },
+            "ArtifactsMadeQuantum": 26,
+            "QuantumStarID": "star-1",
+            "Corporation": {"CorporationName": "Hinterm Mars"},
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": datetime.fromtimestamp(phase.starts_at + 60, UTC).isoformat(),
+        },
+    )
+
+    assert await processor.process(document)
+    reports = await module.qs.reports(10, 20)
+    assert len(reports) == 1
+    assert reports[0].display_name == "Account-1000"
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_uses_external_identity_when_unmapped(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+    )
+    phase = (await module.qs.phases(10, 20))[0]
+    processor = HsWebhookBaseDestroyedProcessor(module)
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="2",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {"PlayerID": "unknown-player", "PlayerName": "Unknown"},
+            "Corporation": {"CorporationName": "Hinterm Mars"},
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": datetime.fromtimestamp(phase.starts_at + 60, UTC).isoformat(),
+        },
+    )
+
+    assert await processor.process(document)
+    reports = await module.qs.reports(10, 20)
+    assert len(reports) == 1
+    assert reports[0].member_id == 0
+    assert reports[0].display_name == "Unknown"
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_ignores_other_corporation(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+    )
+    phase = (await module.qs.phases(10, 20))[0]
+    processor = HsWebhookBaseDestroyedProcessor(module)
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="3",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {"PlayerID": "unknown-player", "PlayerName": "Unknown"},
+            "Corporation": {"CorporationName": "Andromeda"},
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": datetime.fromtimestamp(phase.starts_at + 60, UTC).isoformat(),
+        },
+    )
+
+    assert not await processor.process(document)
+    assert await module.qs.reports(10, 20) == ()

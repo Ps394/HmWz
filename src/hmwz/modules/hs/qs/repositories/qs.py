@@ -76,6 +76,8 @@ class QsRepository(SessionRepository):
                 ("PingEnd", "INTEGER NOT NULL DEFAULT 1"),
                 ("PingGoal", "INTEGER NOT NULL DEFAULT 1"),
                 ("PingPhaseStart", "INTEGER NOT NULL DEFAULT 1"),
+                ("HsWebhookActive", "INTEGER NOT NULL DEFAULT 0"),
+                ("HsCorporationName", "TEXT"),
             )
         ):
             return False
@@ -122,6 +124,8 @@ class QsRepository(SessionRepository):
         durations: tuple[int, ...] | None = None,
         reset: bool = False,
         ping_settings: PingSettings | None = None,
+        hs_webhook_active: bool | None = None,
+        hs_corporation_name: str | None = None,
     ) -> None:
         """Create or update an event atomically."""
         durations = durations if durations is not None else (2,) * len(starts)
@@ -155,6 +159,10 @@ class QsRepository(SessionRepository):
                 event.ping_end = int(ping_settings.end)
                 event.ping_goal = int(ping_settings.goal)
                 event.ping_phase_start = int(ping_settings.phase_start)
+            if hs_webhook_active is not None:
+                event.hs_webhook_active = int(hs_webhook_active)
+            if hs_corporation_name is not None:
+                event.hs_corporation_name = hs_corporation_name.strip() or None
             if reset:
                 await session.execute(
                     delete(HsQsMember).where(
@@ -233,6 +241,8 @@ class QsRepository(SessionRepository):
                 goal=bool(row.ping_goal),
                 phase_start=bool(row.ping_phase_start),
             ),
+            bool(row.hs_webhook_active),
+            row.hs_corporation_name,
         )
 
     async def get(self, guild_id: int, channel_id: int) -> Configuration | None:
@@ -426,6 +436,7 @@ class QsRepository(SessionRepository):
         game_account: str | None,
         display_name: str,
         created_at: int,
+        report_key: str | None = None,
     ) -> None:
         """Insert one unique destroyed-base report."""
         await self._bases.add(
@@ -436,6 +447,7 @@ class QsRepository(SessionRepository):
             game_account,
             display_name,
             created_at,
+            report_key,
         )
 
     async def remove(self, guild_id: int, channel_id: int | None = None) -> bool:

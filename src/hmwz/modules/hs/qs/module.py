@@ -28,6 +28,8 @@ from .phases.signups.service import SignupService
 from .pings import QsPings
 from .publishing import QsPublisher
 from .repositories import QsRepository
+from hmwz.modules.snapshots.module import SnapshotModule
+from .snapshot_processor import HsWebhookBaseDestroyedProcessor
 
 if TYPE_CHECKING:
     from hmwz.client import Client
@@ -54,6 +56,7 @@ class QsModule(Module):
         self.pings = QsPings(self)
         self.phase_pings = PhasePings(self)
         self.notifications = QsNotifications(self)
+        self.hs_base_processor = HsWebhookBaseDestroyedProcessor(self)
 
     async def sync(self, startup: bool = False) -> bool:
         """Create only the independent Qs schema."""
@@ -74,6 +77,8 @@ class QsModule(Module):
         eruption_start: int | None = None,
         durations: tuple[int, ...] | None = None,
         ping_settings: PingSettings | None = None,
+        hs_webhook_active: bool | None = None,
+        hs_corporation_name: str | None = None,
     ) -> bool:
         """Configure one event, preserving existing signups and base reports."""
         timezone = await self.client.get_guild_timezone(self.guild.id)
@@ -122,6 +127,8 @@ class QsModule(Module):
                     eruption_start=eruption_start,
                     durations=durations,
                     ping_settings=ping_settings,
+                    hs_webhook_active=hs_webhook_active,
+                    hs_corporation_name=hs_corporation_name,
                 )
             except (DatabaseError, discord.HTTPException, RuntimeError):
                 _logger.exception(
@@ -132,6 +139,17 @@ class QsModule(Module):
 
     async def ensure(self) -> bool:
         """Restore all messages and register persistent buttons after restart."""
+        manager = getattr(self.client, "module_manager", None)
+        if manager is not None:
+            try:
+                snapshot_module = await manager.get_module(self.guild, SnapshotModule)
+                snapshot_module.processor_registry.register(
+                    "qs",
+                    "QuantumStarBaseDestroyed",
+                    self.hs_base_processor,
+                )
+            except LookupError:
+                pass
         success = True
         for configuration in await self.qs.all(self.guild.id):
             if configuration.state != "active":

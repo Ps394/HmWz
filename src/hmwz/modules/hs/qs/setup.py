@@ -219,6 +219,68 @@ class PhaseTimeButton(LocalizedButton):
         await send_modal(interaction, PhaseTimeModal(self.panel))
 
 
+class HsWebhookCorporationModal(discord.ui.Modal):
+    """Edit the H&S corporation name used by incoming base snapshots."""
+
+    def __init__(self, panel: QsSetupView) -> None:
+        super().__init__(title="HS-Webhook · Corporation")
+        self.panel = panel
+        self.corporation_input: discord.ui.TextInput = discord.ui.TextInput(
+            label="CorporationName",
+            default=panel.hs_corporation_name or "",
+            required=False,
+            max_length=100,
+            placeholder="Hinterm Mars",
+        )
+        self.add_item(self.corporation_input)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await self.panel.interaction_check(interaction):
+            return
+        self.panel.hs_corporation_name = self.corporation_input.value.strip() or None
+        await self.panel.update(interaction)
+
+
+class HsWebhookToggleButton(LocalizedButton):
+    """Toggle automatic destroyed-base processing for this QS event."""
+
+    def __init__(self, panel: QsSetupView) -> None:
+        super().__init__(
+            panel.module.guild,
+            "qs.admin.hs_webhook",
+            row=0,
+            emoji="🟢" if panel.hs_webhook_active else "⚪",
+            style=discord.ButtonStyle.success
+            if panel.hs_webhook_active
+            else discord.ButtonStyle.secondary,
+        )
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await self.panel.interaction_check(interaction):
+            return
+        self.panel.hs_webhook_active = not self.panel.hs_webhook_active
+        await self.panel.update(interaction)
+
+
+class HsWebhookCorporationButton(LocalizedButton):
+    """Open the corporation-name modal."""
+
+    def __init__(self, panel: QsSetupView) -> None:
+        super().__init__(
+            panel.module.guild,
+            "qs.admin.hs_corporation",
+            row=1,
+            emoji="🏢",
+        )
+        self.panel = panel
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await self.panel.interaction_check(interaction):
+            return
+        await send_modal(interaction, HsWebhookCorporationModal(self.panel))
+
+
 class DurationSelect(LocalizedSelect):
     """Select a one-, two- or three-hour duration."""
 
@@ -262,6 +324,8 @@ class QsSetupView(EphemeralView):
         durations: tuple[int, ...],
         reset_mode: bool = False,
         ping_settings: PingSettings = PingSettings(),
+        hs_webhook_active: bool = False,
+        hs_corporation_name: str | None = None,
     ) -> None:
         super().__init__(timeout=600)
         self.module = module
@@ -276,7 +340,9 @@ class QsSetupView(EphemeralView):
         self.durations = list(durations)
         self.reset_mode = reset_mode
         self.ping_settings = ping_settings
-        self.page: Literal["menu", "phases", "pings"] = "menu"
+        self.hs_webhook_active = hs_webhook_active
+        self.hs_corporation_name = hs_corporation_name
+        self.page: Literal["menu", "phases", "pings", "webhook"] = "menu"
         self.selected_phase = 1
         self._rebuild()
 
@@ -291,6 +357,10 @@ class QsSetupView(EphemeralView):
             for index, event in enumerate(PING_EVENTS):
                 self.add_item(PingButton(self, event, index // 2))
             self.add_item(SetupButton(self, "back", 2))
+        elif self.page == "webhook":
+            self.add_item(HsWebhookToggleButton(self))
+            self.add_item(HsWebhookCorporationButton(self))
+            self.add_item(SetupButton(self, "back", 2))
         elif self.reset_mode:
             for action in ("date", "phases"):
                 self.add_item(SetupButton(self, action, 0))
@@ -302,6 +372,7 @@ class QsSetupView(EphemeralView):
                 ("date", 0),
                 ("phases", 0),
                 ("pings", 1),
+                ("webhook", 1),
                 ("save", 2),
                 ("cancel", 2),
             ):
@@ -401,6 +472,14 @@ class QsSetupView(EphemeralView):
             inline=False,
         )
         embed.add_field(
+            name=t(self.module.guild, "qs.admin.hs_webhook"),
+            value=(
+                f"{t(self.module.guild, 'qs.admin.enabled') if self.hs_webhook_active else t(self.module.guild, 'qs.admin.disabled')}"
+                f"\nCorporationName: {self.hs_corporation_name or t(self.module.guild, 'qs.event.none')}"
+            ),
+            inline=False,
+        )
+        embed.add_field(
             name=t(self.module.guild, "qs.admin.draft"),
             value=t(self.module.guild, "qs.admin.draft_summary"),
             inline=False,
@@ -467,6 +546,7 @@ class SetupButton(LocalizedButton):
                 "date": "📅",
                 "phases": "⚙️",
                 "pings": "🔔",
+                "webhook": "🛰️",
                 "save": "✅",
                 "cancel": "❌",
                 "back": "↩️",
@@ -487,11 +567,13 @@ class SetupButton(LocalizedButton):
         if self.action == "cancel":
             await self.panel.dismiss(interaction)
             return
-        if self.action in ("phases", "pings", "back"):
+        if self.action in ("phases", "pings", "webhook", "back"):
             if self.action == "phases":
                 self.panel.page = "phases"
             elif self.action == "pings":
                 self.panel.page = "pings"
+            elif self.action == "webhook":
+                self.panel.page = "webhook"
             else:
                 self.panel.page = "menu"
             if self.view is not None and self.view is not self.panel:
@@ -570,6 +652,8 @@ class SetupButton(LocalizedButton):
             eruption_start=self.panel.eruption_start,
             durations=tuple(self.panel.durations),
             ping_settings=self.panel.ping_settings,
+            hs_webhook_active=self.panel.hs_webhook_active,
+            hs_corporation_name=self.panel.hs_corporation_name or "",
         )
         if success:
             await self.panel.finish(interaction, t(interaction, "qs.event.saved"))
@@ -629,4 +713,10 @@ async def setup_view(
         ping_settings=configuration.ping_settings
         if configuration is not None
         else PingSettings(),
+        hs_webhook_active=configuration.hs_webhook_active
+        if configuration is not None
+        else False,
+        hs_corporation_name=configuration.hs_corporation_name
+        if configuration is not None
+        else None,
     )

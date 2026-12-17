@@ -61,6 +61,50 @@ class BaseService:
     def __init__(self, module: QsModule) -> None:
         self.module = module
 
+    async def record_external_base(
+        self,
+        channel_id: int,
+        phase_index: int,
+        *,
+        player_id: str,
+        player_name: str,
+        created_at: int,
+    ) -> BaseReportResult:
+        """Persist an external base report without requiring a Discord mapping."""
+        module = self.module
+        async with module.publisher.lock(channel_id):
+            configuration = await module.qs.get(module.guild.id, channel_id)
+            if configuration is None or configuration.state != "active":
+                raise QsEventUnavailable("The Qs event is missing or inactive.")
+            phase = next(
+                (
+                    item
+                    for item in await module.qs.phases(module.guild.id, channel_id)
+                    if item.index == phase_index
+                ),
+                None,
+            )
+            if phase is None:
+                raise QsPhaseUnavailable("The selected Qs phase is not configured.")
+            if phase.starts_at > created_at:
+                raise QsPhaseNotStarted("The selected Qs phase has not started.")
+            await module.qs.report(
+                module.guild.id,
+                channel_id,
+                phase_index,
+                0,
+                None,
+                player_name,
+                created_at,
+                f"external:{player_id or player_name.casefold()}",
+            )
+            notified = await module.notifications.goals(channel_id)
+            update = module.publisher.queue_update(channel_id, phase_index, bases=True)
+        refreshed = all(
+            await asyncio.gather(*(asyncio.shield(task) for task in {update}))
+        )
+        return BaseReportResult(refreshed=refreshed, notified=notified)
+
     async def record_base(
         self,
         channel_id: int,
