@@ -21,6 +21,7 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("service/<str:action>/", views.service_action, name="service-action"),
     path("dashboard_api.php", views.dashboard_api, name="dashboard-api"),
+    path("temp_snapshots_api.php", views.temp_snapshots_api, name="temp-snapshots-api"),
     path(
         "exports/<str:kind>/start/",
         views.start_backup,

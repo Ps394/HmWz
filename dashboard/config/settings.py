@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
@@ -157,6 +158,7 @@ HMWZ_BOT_DATABASE_URL = os.environ.get("HMWZ_BOT_DATABASE_URL", "")
 HMWZ_BOT_DATABASE = Path(
     os.environ.get("HMWZ_BOT_DATABASE", str(HMWZ_BOT_PROJECT / "data" / "data.db"))
 ).resolve()
+HMWZ_SNAPSHOT_TEMP_ROOT = Path(tempfile.gettempdir()) / "hmwz-snapshots"
 HMWZ_BACKUP_ROOT = Path(
     os.environ.get("HMWZ_BACKUP_ROOT", str(PROJECT_DIR / "backups"))
 ).resolve()

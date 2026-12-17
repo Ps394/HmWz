@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,9 @@ from .service import (
     service_status,
     update_bot_code,
 )
+
+_MAX_TEMP_SNAPSHOT_BYTES = 10 * 1024 * 1024
+
 
 def _source_ip(request: HttpRequest) -> str | None:
     """Return the immediate client address for audit records."""
@@ -185,6 +190,96 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
             "can_maintain": True,
         }
     )
+
+
+@staff_member_required(login_url=settings.LOGIN_URL)
+@require_GET
+def temp_snapshots_api(request: HttpRequest) -> JsonResponse:
+    """List temporary JSON snapshots or return one selected snapshot."""
+    root = settings.HMWZ_SNAPSHOT_TEMP_ROOT.resolve()
+    guild_id = request.GET.get("guild_id")
+    filename = request.GET.get("filename")
+    if guild_id is None and filename is None:
+        snapshots: list[dict[str, Any]] = []
+        if not root.is_dir():
+            return _json_response({"snapshots": snapshots})
+        for guild_directory in root.iterdir():
+            if not guild_directory.name.isdecimal() or not guild_directory.is_dir():
+                continue
+            resolved_guild_directory = guild_directory.resolve()
+            if not resolved_guild_directory.is_relative_to(root):
+                continue
+            for path in guild_directory.iterdir():
+                if path.suffix.casefold() != ".json" or not path.is_file():
+                    continue
+                resolved_path = path.resolve()
+                if not resolved_path.is_relative_to(resolved_guild_directory):
+                    continue
+                stat = resolved_path.stat()
+                snapshots.append(
+                    {
+                        "guild_id": guild_directory.name,
+                        "filename": path.name,
+                        "size": stat.st_size,
+                        "modified_at": datetime.fromtimestamp(
+                            stat.st_mtime,
+                            tz=UTC,
+                        ).isoformat(),
+                    }
+                )
+        snapshots.sort(key=lambda snapshot: snapshot["modified_at"], reverse=True)
+        return _json_response({"snapshots": snapshots})
+
+    if (
+        guild_id is None
+        or filename is None
+        or not guild_id.isascii()
+        or not guild_id.isdecimal()
+        or not filename
+        or Path(filename).name != filename
+        or "/" in filename
+        or "\\" in filename
+        or "\x00" in filename
+        or Path(filename).suffix.casefold() != ".json"
+    ):
+        return _json_response(
+            {"message": "Ungültige Snapshot-Auswahl."},
+            status=400,
+        )
+
+    guild_directory = root / guild_id
+    try:
+        resolved_guild_directory = guild_directory.resolve(strict=True)
+        snapshot_path = (guild_directory / filename).resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError):
+        return _json_response({"message": "Snapshot nicht gefunden."}, status=404)
+    if (
+        not resolved_guild_directory.is_relative_to(root)
+        or not snapshot_path.is_relative_to(resolved_guild_directory)
+        or not snapshot_path.is_file()
+    ):
+        return _json_response({"message": "Snapshot nicht gefunden."}, status=404)
+
+    with snapshot_path.open("rb") as snapshot_file:
+        content = snapshot_file.read(_MAX_TEMP_SNAPSHOT_BYTES + 1)
+    if len(content) > _MAX_TEMP_SNAPSHOT_BYTES:
+        return _json_response(
+            {"message": "Snapshot ist größer als 10 MiB."},
+            status=413,
+        )
+    try:
+        payload = json.loads(content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _json_response(
+            {"message": "Snapshot ist kein gültiges UTF-8-JSON."},
+            status=422,
+        )
+    if not isinstance(payload, dict):
+        return _json_response(
+            {"message": "Snapshot enthält kein JSON-Objekt."},
+            status=422,
+        )
+    return _json_response({"content": payload})
 
 
 @staff_member_required(login_url=settings.LOGIN_URL)

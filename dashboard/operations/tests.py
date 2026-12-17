@@ -217,6 +217,70 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "--accent: #6eeeff;")
         self.assertContains(response, "Dashboard")
         self.assertContains(response, "SSD Temperatur")
+        self.assertContains(response, "TempSnapshots")
+        self.assertContains(response, 'id="snapshotJson"')
+
+    def test_temp_snapshots_api_lists_and_reads_json_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            guild_directory = root / "123456"
+            guild_directory.mkdir()
+            (guild_directory / "snapshot.json").write_text(
+                '{"members": [{"id": 1}]}',
+                encoding="utf-8",
+            )
+            (guild_directory / "notes.txt").write_text("not JSON", encoding="utf-8")
+            (root / "root.json").write_text("{}", encoding="utf-8")
+            with override_settings(HMWZ_SNAPSHOT_TEMP_ROOT=root):
+                listing = self.client.get("/temp_snapshots_api.php")
+                content = self.client.get(
+                    "/temp_snapshots_api.php",
+                    {"guild_id": "123456", "filename": "snapshot.json"},
+                )
+
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(
+            [item["filename"] for item in listing.json()["snapshots"]],
+            ["snapshot.json"],
+        )
+        self.assertEqual(content.status_code, 200)
+        self.assertEqual(content.json()["content"], {"members": [{"id": 1}]})
+
+    def test_temp_snapshots_api_rejects_path_traversal(self) -> None:
+        response = self.client.get(
+            "/temp_snapshots_api.php",
+            {"guild_id": "123456", "filename": "../snapshot.json"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_temp_snapshots_api_reports_invalid_json(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            guild_directory = root / "123456"
+            guild_directory.mkdir()
+            (guild_directory / "broken.json").write_text(
+                "{not json",
+                encoding="utf-8",
+            )
+            with override_settings(HMWZ_SNAPSHOT_TEMP_ROOT=root):
+                response = self.client.get(
+                    "/temp_snapshots_api.php",
+                    {"guild_id": "123456", "filename": "broken.json"},
+                )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("gültiges", response.json()["message"])
+
+    def test_temp_snapshots_api_requires_staff_login(self) -> None:
+        self.client.logout()
+
+        response = self.client.get("/temp_snapshots_api.php")
+
+        self.assertRedirects(
+            response,
+            "/login/?next=/temp_snapshots_api.php",
+        )
 
     @patch("operations.views.dashboard_payload")
     def test_dashboard_keeps_exports_enabled_without_systemd_control(

@@ -118,6 +118,21 @@
         <div class="bar"><div id="ssdTempBar" class="fill"></div></div>
       </section>
 
+      <div class="section-heading">TempSnapshots</div>
+
+      <section class="card snapshots">
+        <div class="title">JSON Viewer</div>
+        <div class="snapshot-controls">
+          <select id="snapshotSelect" aria-label="TempSnapshot auswählen" disabled>
+            <option>Snapshots werden geladen...</option>
+          </select>
+          <button id="refreshSnapshots" class="btn secondary" type="button">Liste aktualisieren</button>
+          <button id="viewSnapshot" class="btn secondary" type="button" disabled>Anzeigen</button>
+        </div>
+        <div id="snapshotStatus" class="meta" aria-live="polite">Snapshots werden geladen...</div>
+        <pre id="snapshotJson" aria-label="Snapshot JSON">JSON wird hier angezeigt.</pre>
+      </section>
+
       <section class="card logs">
         <div class="title">{{ bot_service_name }} Logs</div>
         <div id="logSource" class="source">Quelle: -</div>
@@ -128,6 +143,7 @@
 
   <script>
     const apiUrl = "{% url 'operations:dashboard-api' %}";
+    const snapshotApiUrl = "{% url 'operations:temp-snapshots-api' %}";
     const fullBackupUrl = "{% url 'operations:start-backup' 'full' %}";
     const databaseExportUrl = "{% url 'operations:start-backup' 'database' %}";
     const csrfToken = document.querySelector("#csrf-form input[name=csrfmiddlewaretoken]").value;
@@ -445,10 +461,74 @@
       }
     }
 
+    async function loadSnapshots() {
+      const select = byId("snapshotSelect");
+      const previousSelection = select.value;
+      byId("snapshotStatus").textContent = "TempSnapshots werden geladen...";
+      try {
+        const response = await fetch(snapshotApiUrl, { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.message || "HTTP " + response.status);
+        }
+        const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+        select.replaceChildren();
+        for (const snapshot of snapshots) {
+          const option = document.createElement("option");
+          option.value = JSON.stringify([snapshot.guild_id, snapshot.filename]);
+          option.textContent = "Guild " + snapshot.guild_id + " · " + snapshot.filename
+            + " · " + snapshot.size + " B · " + fmtDate(snapshot.modified_at);
+          select.append(option);
+        }
+        select.disabled = snapshots.length === 0;
+        if (snapshots.some(snapshot =>
+          JSON.stringify([snapshot.guild_id, snapshot.filename]) === previousSelection
+        )) {
+          select.value = previousSelection;
+        }
+        byId("viewSnapshot").disabled = snapshots.length === 0;
+        byId("snapshotStatus").textContent = snapshots.length
+          ? snapshots.length + " TempSnapshot(s) gefunden."
+          : "Keine TempSnapshots gefunden.";
+        if (snapshots.length === 0) {
+          byId("snapshotJson").textContent = "Keine JSON-Snapshots verfügbar.";
+        }
+      } catch (err) {
+        select.disabled = true;
+        byId("viewSnapshot").disabled = true;
+        byId("snapshotStatus").textContent =
+          "TempSnapshots konnten nicht geladen werden: "
+          + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    async function viewSnapshot() {
+      try {
+        const [guildId, filename] = JSON.parse(byId("snapshotSelect").value);
+        const params = new URLSearchParams({ guild_id: guildId, filename: filename });
+        const response = await fetch(snapshotApiUrl + "?" + params.toString(), {
+          cache: "no-store"
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.message || "HTTP " + response.status);
+        }
+        byId("snapshotJson").textContent = JSON.stringify(data.content, null, 2);
+        byId("snapshotStatus").textContent = "Angezeigt: " + filename;
+      } catch (err) {
+        byId("snapshotStatus").textContent =
+          "Snapshot konnte nicht angezeigt werden: "
+          + (err && err.message ? err.message : String(err));
+      }
+    }
+
     refresh();
     setInterval(refresh, 5000);
+    loadSnapshots();
 
     byId("refreshNow").addEventListener("click", refresh);
+    byId("refreshSnapshots").addEventListener("click", loadSnapshots);
+    byId("viewSnapshot").addEventListener("click", viewSnapshot);
     byId("startService").addEventListener("click", function () {
       serviceAction("start");
     });
