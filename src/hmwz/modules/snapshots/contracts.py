@@ -36,6 +36,12 @@ class SnapshotReader(Protocol):
         """Read and validate a snapshot from one message."""
         ...
 
+    async def read_all_by_message(
+        self, *, channel_id: int, message_id: int
+    ) -> tuple[SnapshotDocument, ...]:
+        """Read and validate all snapshots from one message."""
+        ...
+
     async def read_latest(self, *, channel_id: int) -> SnapshotDocument:
         """Read and validate the latest snapshot in a channel."""
         ...
@@ -52,9 +58,7 @@ class SnapshotProcessor(Protocol):
 class TemporarySnapshotStorage(Protocol):
     """Temporarily retain a validated snapshot payload."""
 
-    async def save(
-        self, guild_id: int, *, filename: str, content: bytes
-    ) -> str:
+    async def save(self, guild_id: int, *, filename: str, content: bytes) -> str:
         """Save content and return its storage path."""
         ...
 

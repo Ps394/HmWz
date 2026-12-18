@@ -40,11 +40,22 @@ class DiscordJsonSnapshotReader:
         self, *, channel_id: int, message_id: int
     ) -> SnapshotDocument:
         """Read one matching JSON attachment from a message."""
+        documents = await self.read_all_by_message(
+            channel_id=channel_id, message_id=message_id
+        )
+        if len(documents) > 1:
+            raise SnapshotValidationError(
+                "The message has multiple JSON attachments; selection is ambiguous."
+            )
+        return documents[0]
+
+    async def read_all_by_message(
+        self, *, channel_id: int, message_id: int
+    ) -> tuple[SnapshotDocument, ...]:
+        """Read all matching JSON attachments from a message."""
         channel = await self._channel(channel_id)
         try:
-            message = await fetch_message(
-                channel, message_id, raise_on_error=True
-            )
+            message = await fetch_message(channel, message_id, raise_on_error=True)
         except discord.NotFound as error:
             raise SnapshotDownloadError("Snapshot message was not found.") from error
         except discord.Forbidden as error:
@@ -53,7 +64,9 @@ class DiscordJsonSnapshotReader:
             ) from error
         if message is None:
             raise SnapshotDownloadError("Snapshot message could not be fetched.")
-        return await self._read_message(channel_id=channel_id, message=message)
+        return await self._read_message_documents(
+            channel_id=channel_id, message=message
+        )
 
     async def read_latest(self, *, channel_id: int) -> SnapshotDocument:
         """Return the newest message containing one supported JSON attachment."""
@@ -80,9 +93,7 @@ class DiscordJsonSnapshotReader:
             "The channel contains no supported JSON attachment."
         )
 
-    async def _channel(
-        self, channel_id: int
-    ) -> discord.TextChannel | discord.Thread:
+    async def _channel(self, channel_id: int) -> discord.TextChannel | discord.Thread:
         channel = await fetch_channel(self.guild, channel_id)
         if not isinstance(channel, (discord.TextChannel, discord.Thread)):
             raise SnapshotConfigurationError(
@@ -101,6 +112,18 @@ class DiscordJsonSnapshotReader:
     async def _read_message(
         self, *, channel_id: int, message: discord.Message
     ) -> SnapshotDocument:
+        documents = await self._read_message_documents(
+            channel_id=channel_id, message=message
+        )
+        if len(documents) > 1:
+            raise SnapshotValidationError(
+                "The message has multiple JSON attachments; selection is ambiguous."
+            )
+        return documents[0]
+
+    async def _read_message_documents(
+        self, *, channel_id: int, message: discord.Message
+    ) -> tuple[SnapshotDocument, ...]:
         attachments = [
             attachment
             for attachment in message.attachments
@@ -108,11 +131,24 @@ class DiscordJsonSnapshotReader:
         ]
         if not attachments:
             raise SnapshotValidationError("The message has no JSON attachment.")
-        if len(attachments) > 1:
-            raise SnapshotValidationError(
-                "The message has multiple JSON attachments; selection is ambiguous."
-            )
-        attachment = attachments[0]
+        return tuple(
+            [
+                await self._read_attachment(
+                    channel_id=channel_id,
+                    message=message,
+                    attachment=attachment,
+                )
+                for attachment in attachments
+            ]
+        )
+
+    async def _read_attachment(
+        self,
+        *,
+        channel_id: int,
+        message: discord.Message,
+        attachment: discord.Attachment,
+    ) -> SnapshotDocument:
         existing = self.storage.find_by_source(
             self.guild.id,
             message_id=message.id,
@@ -169,9 +205,13 @@ class DiscordJsonSnapshotReader:
         try:
             decoded = json.loads(content.decode("utf-8"))
         except UnicodeDecodeError as error:
-            raise SnapshotValidationError("Snapshot attachment is not valid UTF-8.") from error
+            raise SnapshotValidationError(
+                "Snapshot attachment is not valid UTF-8."
+            ) from error
         except json.JSONDecodeError as error:
-            raise SnapshotValidationError("Snapshot attachment is not valid JSON.") from error
+            raise SnapshotValidationError(
+                "Snapshot attachment is not valid JSON."
+            ) from error
         if not isinstance(decoded, dict):
             raise SnapshotValidationError("Snapshot payload must be a JSON object.")
         digest = hashlib.sha256(content).hexdigest()

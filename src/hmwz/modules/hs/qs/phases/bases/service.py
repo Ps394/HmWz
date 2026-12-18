@@ -66,7 +66,7 @@ class BaseService:
         channel_id: int,
         phase_index: int,
         *,
-        player_id: str,
+        player_key: str,
         player_name: str,
         created_at: int,
     ) -> BaseReportResult:
@@ -96,7 +96,7 @@ class BaseService:
                 None,
                 player_name,
                 created_at,
-                f"external:{player_id or player_name.casefold()}",
+                f"external:{player_key}",
             )
             notified = await module.notifications.goals(channel_id)
             update = module.publisher.queue_update(channel_id, phase_index, bases=True)
