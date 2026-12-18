@@ -40,13 +40,16 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
 
         corporation = payload.get("Corporation")
         if not isinstance(corporation, dict):
+            _logger.warning("HS base snapshot has no valid Corporation.")
             return False
         corporation_name = corporation.get("CorporationName")
         if not isinstance(corporation_name, str) or not corporation_name.strip():
+            _logger.warning("HS base snapshot has no valid CorporationName.")
             return False
 
         player = payload.get("Player")
         if not isinstance(player, dict):
+            _logger.warning("HS base snapshot has no valid Player.")
             return False
         player_name = player.get("PlayerName")
         player_id = player.get("PlayerID")
@@ -101,17 +104,37 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
                     )
                 del result
                 processed = True
+                _logger.info(
+                    "HS base snapshot processed for guild %s, QS channel %s, "
+                    "phase %s, player %r.",
+                    self.module.guild.id,
+                    configuration.channel_id,
+                    phase_index,
+                    player_name,
+                )
             except DuplicateBaseReport:
                 processed = True
+                _logger.info(
+                    "HS base snapshot was already processed for guild %s, "
+                    "QS channel %s, phase %s, player %r; duplicate ignored.",
+                    self.module.guild.id,
+                    configuration.channel_id,
+                    phase_index,
+                    player_name,
+                )
             except (
                 BaseLimitReached,
                 QsEventUnavailable,
                 QsPhaseUnavailable,
                 QsPhaseNotStarted,
-            ):
-                _logger.info(
-                    "HS base snapshot could not be applied to QS channel %s.",
+            ) as error:
+                _logger.warning(
+                    "HS base snapshot failed for QS channel %s, phase %s, "
+                    "player %r: %s",
                     configuration.channel_id,
+                    phase_index,
+                    player_name,
+                    error,
                 )
         return processed
 

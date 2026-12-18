@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from .contracts import SnapshotDocument
 from .errors import SnapshotProcessorError
 from .registries import SnapshotProcessorRegistry
+
+_logger = logging.getLogger(__name__)
 
 
 class SnapshotProcessing:
@@ -13,16 +17,62 @@ class SnapshotProcessing:
     def __init__(self, registry: SnapshotProcessorRegistry) -> None:
         self.registry = registry
 
-    async def process(
-        self, document: SnapshotDocument, *, module_key: str
-    ) -> bool:
-        """Dispatch a document using its required string ``type`` field."""
+    async def process(self, document: SnapshotDocument, *, module_key: str) -> bool:
+        """Dispatch a document using its string type metadata."""
         snapshot_type = document.payload.get("type")
-        if not isinstance(snapshot_type, str) or not snapshot_type:
+        if not isinstance(snapshot_type, str) or not snapshot_type.strip():
+            snapshot_type = document.payload.get("EventType")
+        if not isinstance(snapshot_type, str) or not snapshot_type.strip():
+            _logger.error(
+                "Snapshot processing failed for module=%s, source=%s/%s: "
+                "payload has no valid type.",
+                module_key,
+                document.source_type,
+                document.source_id,
+            )
             raise SnapshotProcessorError("Snapshot payload has no valid type.")
+        snapshot_type = snapshot_type.strip()
         processor = self.registry.get(module_key, snapshot_type)
         if processor is None:
-            raise SnapshotProcessorError(
+            error = SnapshotProcessorError(
                 f"No processor is registered for {module_key}/{snapshot_type}."
             )
-        return await processor.process(document)
+            _logger.error(
+                "Snapshot processing failed for module=%s, type=%s, source=%s/%s: %s",
+                module_key,
+                snapshot_type,
+                document.source_type,
+                document.source_id,
+                error,
+            )
+            raise error
+        try:
+            processed = await processor.process(document)
+        except Exception:
+            _logger.exception(
+                "Snapshot processing failed with an exception for module=%s, "
+                "type=%s, source=%s/%s.",
+                module_key,
+                snapshot_type,
+                document.source_type,
+                document.source_id,
+            )
+            raise
+        if processed:
+            _logger.info(
+                "Snapshot processing succeeded for module=%s, type=%s, source=%s/%s.",
+                module_key,
+                snapshot_type,
+                document.source_type,
+                document.source_id,
+            )
+        else:
+            _logger.warning(
+                "Snapshot processing failed for module=%s, type=%s, source=%s/%s: "
+                "the processor did not apply the payload.",
+                module_key,
+                snapshot_type,
+                document.source_type,
+                document.source_id,
+            )
+        return processed

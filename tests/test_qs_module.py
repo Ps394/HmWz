@@ -50,7 +50,8 @@ from hmwz.modules.hs.qs.setup import (
     SetupButton,
 )
 from hmwz.modules.hs.qs.snapshot_processor import HsWebhookBaseDestroyedProcessor
-from hmwz.modules.snapshots import SnapshotDocument
+from hmwz.modules.snapshots import SnapshotDocument, SnapshotProcessorRegistry
+from hmwz.modules.snapshots.processing import SnapshotProcessing
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
 from hmwz.modules.manager import Manager
@@ -3489,6 +3490,105 @@ async def test_hs_base_processor_maps_account_and_corporation(
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
     assert reports[0].display_name == "Account-1000"
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_dispatches_exact_webhook_payload(
+    environment: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-12-18",
+        (8, 10, 12, 14, 16),
+        durations=(2, 2, 2, 2, 2),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mond",
+    )
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="webhook-message",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {
+                "PlayerID": (
+                    "6565f28a1ffd6a53ecb51de784b94b6a9a0e3e883ecbefec8fe15258fdc4724f"
+                ),
+                "PlayerName": "Dax",
+            },
+            "ArtifactsMadeQuantum": 31,
+            "QuantumStarID": (
+                "a7c0093c4d21037e7a81a775b7b99a491539dff7707af0aaf611388ef7a8aa12"
+            ),
+            "Corporation": {
+                "CorporationID": (
+                    "3a4286c6f512d1e0b6d9866b1a1bb0f29abc36fd4a82b7b2cb39df192fce125d"
+                ),
+                "CorporationName": "Hinterm Mond",
+                "SymbolIdx": 41,
+                "BorderIdx": 5,
+                "Color1Idx": 5,
+                "Color2Idx": 11,
+            },
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": "2026-12-18T08:05:26.9065017Z",
+        },
+    )
+    registry = SnapshotProcessorRegistry()
+    registry.register(
+        "qs", "QuantumStarBaseDestroyed", HsWebhookBaseDestroyedProcessor(module)
+    )
+
+    with caplog.at_level("INFO"):
+        assert await SnapshotProcessing(registry).process(document, module_key="qs")
+
+    reports = await module.qs.reports(10, 20)
+    assert len(reports) == 1
+    assert reports[0].display_name == "Dax"
+    assert reports[0].member_id == 0
+    assert "HS base snapshot processed" in caplog.text
+    assert "Snapshot processing succeeded" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_logs_failed_dispatch(
+    environment: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-12-18",
+        (8, 10, 12, 14, 16),
+        durations=(2, 2, 2, 2, 2),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+    )
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="wrong-corporation",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {"PlayerID": "player", "PlayerName": "Dax"},
+            "Corporation": {"CorporationName": "Hinterm Mond"},
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": "2026-12-18T08:05:26.9065017Z",
+        },
+    )
+    registry = SnapshotProcessorRegistry()
+    registry.register(
+        "qs", "QuantumStarBaseDestroyed", HsWebhookBaseDestroyedProcessor(module)
+    )
+
+    with caplog.at_level("WARNING"):
+        assert not await SnapshotProcessing(registry).process(document, module_key="qs")
+
+    assert "Snapshot processing failed" in caplog.text
 
 
 @pytest.mark.asyncio
