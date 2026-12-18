@@ -25,10 +25,12 @@ class SnapshotProcessing:
         if not isinstance(snapshot_type, str) or not snapshot_type.strip():
             _logger.error(
                 "Snapshot processing failed for module=%s, source=%s/%s: "
-                "payload has no valid type.",
+                "attachment=%s, filename=%s; payload has no valid type.",
                 module_key,
                 document.source_type,
                 document.source_id,
+                document.attachment_id,
+                document.filename,
             )
             raise SnapshotProcessorError("Snapshot payload has no valid type.")
         snapshot_type = snapshot_type.strip()
@@ -38,11 +40,14 @@ class SnapshotProcessing:
                 f"No processor is registered for {module_key}/{snapshot_type}."
             )
             _logger.error(
-                "Snapshot processing failed for module=%s, type=%s, source=%s/%s: %s",
+                "Snapshot processing failed for module=%s, type=%s, source=%s/%s, "
+                "attachment=%s, filename=%s: %s",
                 module_key,
                 snapshot_type,
                 document.source_type,
                 document.source_id,
+                document.attachment_id,
+                document.filename,
                 error,
             )
             raise error
@@ -51,28 +56,35 @@ class SnapshotProcessing:
         except Exception:
             _logger.exception(
                 "Snapshot processing failed with an exception for module=%s, "
-                "type=%s, source=%s/%s.",
+                "type=%s, source=%s/%s, attachment=%s, filename=%s.",
                 module_key,
                 snapshot_type,
                 document.source_type,
                 document.source_id,
+                document.attachment_id,
+                document.filename,
             )
             raise
         if processed:
             _logger.info(
-                "Snapshot processing succeeded for module=%s, type=%s, source=%s/%s.",
+                "Snapshot processing succeeded for module=%s, type=%s, "
+                "source=%s/%s, attachment=%s, filename=%s.",
                 module_key,
                 snapshot_type,
                 document.source_type,
                 document.source_id,
+                document.attachment_id,
+                document.filename,
             )
         else:
             _logger.warning(
                 "Snapshot processing failed for module=%s, type=%s, source=%s/%s: "
-                "the processor did not apply the payload.",
+                "attachment=%s, filename=%s; the processor did not apply the payload.",
                 module_key,
                 snapshot_type,
                 document.source_type,
                 document.source_id,
+                document.attachment_id,
+                document.filename,
             )
         return processed

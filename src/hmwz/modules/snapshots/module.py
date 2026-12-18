@@ -92,9 +92,11 @@ class SnapshotModule(Module, MessageModuleProtocol):
         read_channels = await self.repository.list_channels(
             guild=self.guild, direction="read"
         )
-        return message.channel.id not in {
-            channel.channel for channel in read_channels
-        } or not message.attachments or await self._validate_message(message)
+        return (
+            message.channel.id not in {channel.channel for channel in read_channels}
+            or not message.attachments
+            or await self._validate_message(message)
+        )
 
     async def on_message_update(
         self, before: discord.Message, after: discord.Message
@@ -125,7 +127,7 @@ class SnapshotModule(Module, MessageModuleProtocol):
 
     async def _validate_message(self, message: discord.Message) -> bool:
         try:
-            document = await self.reader.read_by_message(
+            documents = await self.reader.read_all_by_message(
                 channel_id=message.channel.id, message_id=message.id
             )
             routes = await self.repository.list_routes(
@@ -133,11 +135,14 @@ class SnapshotModule(Module, MessageModuleProtocol):
                 direction="read",
                 source_channel_id=message.channel.id,
             )
-            for module_key in sorted({route.module_key for route in routes}):
-                if not await self.processing.process(
-                    document, module_key=module_key
-                ):
-                    return False
+            success = True
+            for document in documents:
+                for module_key in sorted({route.module_key for route in routes}):
+                    if not await self.processing.process(
+                        document, module_key=module_key
+                    ):
+                        success = False
+            return success
         except (SnapshotError, OSError):
             _logger.exception(
                 "%s Snapshot inbound message %s could not be processed.",
@@ -145,4 +150,3 @@ class SnapshotModule(Module, MessageModuleProtocol):
                 message.id,
             )
             return False
-        return True

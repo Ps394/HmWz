@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -51,7 +52,10 @@ from hmwz.modules.hs.qs.setup import (
 )
 from hmwz.modules.hs.qs.snapshot_processor import HsWebhookBaseDestroyedProcessor
 from hmwz.modules.snapshots import SnapshotDocument, SnapshotProcessorRegistry
+from hmwz.modules.snapshots.discord_reader import DiscordJsonSnapshotReader
+from hmwz.modules.snapshots.module import SnapshotModule
 from hmwz.modules.snapshots.processing import SnapshotProcessing
+from hmwz.modules.snapshots.storage import TemporarySnapshotStore
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
 from hmwz.modules.manager import Manager
@@ -3476,7 +3480,7 @@ async def test_hs_base_processor_maps_account_and_corporation(
         payload={
             "Player": {
                 "PlayerID": "player-123",
-                "PlayerName": "Account-1000",
+                "PlayerName": "Account-100",
             },
             "ArtifactsMadeQuantum": 26,
             "QuantumStarID": "star-1",
@@ -3489,7 +3493,44 @@ async def test_hs_base_processor_maps_account_and_corporation(
     assert await processor.process(document)
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
-    assert reports[0].display_name == "Account-1000"
+    assert reports[0].member_id == 100
+    assert reports[0].display_name == "Account-100"
+
+
+@pytest.mark.asyncio
+async def test_hs_base_processor_matches_account_despite_emoji(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+    )
+    phase = (await module.qs.phases(10, 20))[0]
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="emoji-player",
+        guild_id=10,
+        channel_id=999,
+        payload={
+            "Player": {
+                "PlayerID": "unrelated-player-id",
+                "PlayerName": "👑Account-100✨",
+            },
+            "Corporation": {"CorporationName": "Hinterm Mars"},
+            "EventType": "QuantumStarBaseDestroyed",
+            "Timestamp": datetime.fromtimestamp(phase.starts_at + 60, UTC).isoformat(),
+        },
+    )
+
+    assert await HsWebhookBaseDestroyedProcessor(module).process(document)
+    report = (await module.qs.reports(10, 20))[0]
+    assert report.member_id == 100
+    assert report.game_account == "Account-100"
 
 
 @pytest.mark.asyncio
@@ -3624,6 +3665,83 @@ async def test_hs_base_processor_uses_external_identity_when_unmapped(
     assert len(reports) == 1
     assert reports[0].member_id == 0
     assert reports[0].display_name == "Unknown"
+
+    changed_id_document = SnapshotDocument(
+        source_type=document.source_type,
+        source_id="new-player-id",
+        guild_id=document.guild_id,
+        channel_id=document.channel_id,
+        payload={
+            **document.payload,
+            "Player": {"PlayerID": "different-id", "PlayerName": "Unknown"},
+        },
+    )
+    assert await processor.process(changed_id_document)
+    assert len(await module.qs.reports(10, 20)) == 1
+
+
+@pytest.mark.asyncio
+async def test_snapshot_reader_reads_every_json_attachment(
+    tmp_path: Path,
+) -> None:
+    guild = Mock(spec=discord.Guild)
+    guild.id = 10
+    reader = DiscordJsonSnapshotReader(guild, storage=TemporarySnapshotStore(tmp_path))
+    attachments = []
+    for attachment_id, player_name in ((1, "First"), (2, "Second")):
+        attachment = Mock()
+        attachment.id = attachment_id
+        attachment.filename = f"event-{attachment_id}.json"
+        attachment.size = 128
+        attachment.read = AsyncMock(
+            return_value=json.dumps({"PlayerName": player_name}).encode()
+        )
+        attachments.append(attachment)
+    message = Mock(spec=discord.Message)
+    message.id = 123
+    message.attachments = attachments
+
+    documents = await reader._read_message_documents(channel_id=20, message=message)
+
+    assert [document.attachment_id for document in documents] == [1, 2]
+    assert [document.payload["PlayerName"] for document in documents] == [
+        "First",
+        "Second",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_module_processes_every_message_document(
+    environment: SimpleNamespace,
+) -> None:
+    module = SnapshotModule(environment.guild, environment.client)
+    documents = tuple(
+        SnapshotDocument(
+            source_type="discord",
+            source_id="123",
+            guild_id=10,
+            channel_id=20,
+            attachment_id=attachment_id,
+            payload={"EventType": "QuantumStarBaseDestroyed"},
+        )
+        for attachment_id in (1, 2)
+    )
+    module.reader.read_all_by_message = AsyncMock(return_value=documents)
+    module.repository.list_routes = AsyncMock(
+        return_value=(SimpleNamespace(module_key="qs"),)
+    )
+    module.processing.process = AsyncMock(return_value=True)
+    message = Mock(spec=discord.Message)
+    message.id = 123
+    message.channel = environment.channel
+
+    assert await module._validate_message(message)
+    assert [
+        call.args[0].attachment_id for call in module.processing.process.await_args_list
+    ] == [
+        1,
+        2,
+    ]
 
 
 @pytest.mark.asyncio

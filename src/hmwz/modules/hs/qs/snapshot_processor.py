@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 import discord
 from sqlalchemy import select
@@ -19,13 +21,16 @@ from .phases.bases.service import (
 )
 from .repositories.bases import DuplicateBaseReport
 
+if TYPE_CHECKING:
+    from .module import QsModule
+
 _logger = logging.getLogger(__name__)
 
 
 class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
     """Apply one QuantumStarBaseDestroyed payload to matching QS events."""
 
-    def __init__(self, module: object) -> None:
+    def __init__(self, module: QsModule) -> None:
         self.module = module
 
     async def process(self, document: SnapshotDocument) -> bool:
@@ -52,12 +57,14 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             _logger.warning("HS base snapshot has no valid Player.")
             return False
         player_name = player.get("PlayerName")
-        player_id = player.get("PlayerID")
         if not isinstance(player_name, str) or not player_name.strip():
-            player_name = str(player_id or "Unbekannter Spieler")
-        else:
-            player_name = player_name.strip()
-        player_id_text = str(player_id).strip() if player_id is not None else ""
+            _logger.warning("HS base snapshot has no valid PlayerName.")
+            return False
+        player_name = player_name.strip()
+        player_key = self._normalize_player_name(player_name)
+        if not player_key:
+            _logger.warning("HS base snapshot has no matchable PlayerName.")
+            return False
 
         processed = False
         configurations = await self.module.qs.all(self.module.guild.id)
@@ -79,16 +86,13 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             if phase_index is None:
                 continue
 
-            mapping = await self._resolve_player(
-                player_name=player_name,
-                player_id=player_id_text,
-            )
+            mapping = await self._resolve_player(player_name=player_name)
             try:
                 if mapping is None:
                     result = await self.module.bases.record_external_base(
                         configuration.channel_id,
                         phase_index,
-                        player_id=player_id_text or player_name,
+                        player_key=player_key,
                         player_name=player_name,
                         created_at=timestamp,
                     )
@@ -142,9 +146,9 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
         self,
         *,
         player_name: str,
-        player_id: str,
     ) -> tuple[int, str | None] | None:
-        del player_id
+        exact_name = player_name.strip().casefold()
+        normalized_name = self._normalize_player_name(player_name)
         async with self.module.game_accounts.session_factory() as session:
             records = (
                 await session.scalars(
@@ -153,9 +157,19 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
                     )
                 )
             ).all()
+        candidates: set[tuple[int, str | None]] = set()
         for record in records:
-            if record.account.strip().casefold() == player_name.casefold():
-                return record.member, record.account
+            account = record.account.strip()
+            if account.casefold() == exact_name:
+                candidates.add((record.member, record.account))
+        if len(candidates) == 1:
+            return candidates.pop()
+        if not candidates:
+            for record in records:
+                if self._normalize_player_name(record.account) == normalized_name:
+                    candidates.add((record.member, record.account))
+            if len(candidates) == 1:
+                return candidates.pop()
 
         members = getattr(self.module.guild, "members", None)
         if not isinstance(members, (list, tuple, set)):
@@ -163,18 +177,29 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
         for member in members:
             if not isinstance(member, discord.Member):
                 continue
-            names = (
-                getattr(member, "display_name", ""),
-                getattr(member, "name", ""),
-                getattr(member, "global_name", ""),
-            )
-            if any(
-                isinstance(name, str)
-                and name.strip().casefold() == player_name.casefold()
-                for name in names
+            display_name = getattr(member, "display_name", "")
+            if isinstance(display_name, str) and (
+                display_name.strip().casefold() == exact_name
+                or self._normalize_player_name(display_name) == normalized_name
             ):
-                return member.id, None
+                candidates.add((member.id, None))
+        if len(candidates) == 1:
+            return candidates.pop()
+        if len(candidates) > 1:
+            _logger.warning(
+                "HS base snapshot player %r matched multiple Discord identities.",
+                player_name,
+            )
         return None
+
+    @staticmethod
+    def _normalize_player_name(value: str) -> str:
+        normalized = unicodedata.normalize("NFKC", value).casefold()
+        return "".join(
+            character
+            for character in normalized
+            if unicodedata.category(character)[0] in {"L", "N"}
+        )
 
     @staticmethod
     def _timestamp(value: object) -> int | None:
