@@ -220,6 +220,12 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "TempSnapshots")
         self.assertContains(response, 'id="snapshotJson"')
 
+    def test_dashboard_includes_snapshot_gallery_and_highlighting_styles(self) -> None:
+        response = self.client.get("/")
+
+        self.assertContains(response, ".snapshot-gallery {")
+        self.assertContains(response, ".json-key {")
+
     def test_temp_snapshots_api_lists_and_reads_json_files(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

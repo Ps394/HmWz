@@ -122,11 +122,6 @@ a {
   width: 58px;
   height: 58px;
   object-fit: contain;
-  filter:
-    brightness(0) saturate(100%)
-    invert(85%) sepia(98%) saturate(1214%) hue-rotate(151deg)
-    brightness(105%) contrast(102%)
-    drop-shadow(0 0 8px rgba(110, 238, 255, 0.32));
 }
 
 .brand-copy h1 {
