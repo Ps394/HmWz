@@ -3727,9 +3727,8 @@ async def test_snapshot_module_processes_every_message_document(
         for attachment_id in (1, 2)
     )
     module.reader.read_all_by_message = AsyncMock(return_value=documents)
-    module.repository.list_routes = AsyncMock(
-        return_value=(SimpleNamespace(module_key="qs"),)
-    )
+    module.repository.list_routes = AsyncMock(return_value=())
+    module.processor_registry.register("qs", "QuantumStarBaseDestroyed", Mock())
     module.processing.process = AsyncMock(return_value=True)
     message = Mock(spec=discord.Message)
     message.id = 123

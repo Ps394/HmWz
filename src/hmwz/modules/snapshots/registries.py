@@ -30,7 +30,9 @@ class Registry(Generic[_Item]):
         try:
             return self._items[key]
         except KeyError as error:
-            raise LookupError(f"Snapshot component {key!r} is not registered.") from error
+            raise LookupError(
+                f"Snapshot component {key!r} is not registered."
+            ) from error
 
 
 class ReaderRegistry(Registry[SnapshotReader]):
@@ -57,6 +59,10 @@ class SnapshotProcessorRegistry:
     def get(self, module_key: str, snapshot_type: str) -> SnapshotProcessor | None:
         """Return a matching processor."""
         return self._items.get((module_key, snapshot_type))
+
+    def module_keys(self) -> tuple[str, ...]:
+        """Return module keys that have at least one processor."""
+        return tuple(sorted({module_key for module_key, _ in self._items}))
 
 
 ProcessorFactory = Callable[[], SnapshotProcessor]

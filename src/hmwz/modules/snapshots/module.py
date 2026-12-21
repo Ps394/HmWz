@@ -137,7 +137,10 @@ class SnapshotModule(Module, MessageModuleProtocol):
             )
             success = True
             for document in documents:
-                for module_key in sorted({route.module_key for route in routes}):
+                module_keys = {route.module_key for route in routes} | set(
+                    self.processor_registry.module_keys()
+                )
+                for module_key in sorted(module_keys):
                     if not await self.processing.process(
                         document, module_key=module_key
                     ):
