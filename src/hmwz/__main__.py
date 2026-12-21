@@ -14,9 +14,9 @@ from .token_storage import Token
 def main() -> None:
     """Configure logging and start the bot."""
     setup_logging(
-        log_file="bot.log", level=logging.INFO, file_logging=True, async_logging=True
+        log_file="bot.log", level=logging.DEBUG, file_logging=True, async_logging=True
     )
-    logging.getLogger("discord").setLevel(logging.INFO)
+    logging.getLogger("discord").setLevel(logging.DEBUG)
     logging.getLogger("asyncio").setLevel(logging.INFO)
     logging.getLogger("aiosqlite").setLevel(logging.INFO)
 
