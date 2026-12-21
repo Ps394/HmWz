@@ -129,8 +129,11 @@
           </select>
           <button id="refreshSnapshots" class="btn secondary" type="button">Liste aktualisieren</button>
         </div>
-        <div id="snapshotList" class="snapshot-list" aria-label="TempSnapshots">Snapshots werden geladen...</div>
-        <button id="viewSnapshot" class="btn secondary" type="button" disabled>Ausgewählten Snapshot anzeigen</button>
+        <div class="snapshot-gallery">
+          <button id="previousSnapshots" class="btn secondary" type="button" aria-label="Vorherige Snapshots" aria-controls="snapshotList" disabled>‹</button>
+          <div id="snapshotList" class="snapshot-list" role="region" aria-label="TempSnapshots" tabindex="0">Snapshots werden geladen...</div>
+          <button id="nextSnapshots" class="btn secondary" type="button" aria-label="Weitere Snapshots" aria-controls="snapshotList" disabled>›</button>
+        </div>
         <div id="snapshotStatus" class="meta" aria-live="polite">Snapshots werden geladen...</div>
         <pre id="snapshotJson" aria-label="Snapshot JSON">JSON wird hier angezeigt.</pre>
       </section>
@@ -487,6 +490,7 @@
 
     let snapshots = [];
     let selectedSnapshot = null;
+    let snapshotRequestId = 0;
     const defaultEventTypes = [
       "QuantumStarFlareupSchedule",
       "QuantumStarArtifactBoosted",
@@ -532,6 +536,9 @@
         && snapshot.filename === selectedSnapshot.filename
       )) {
         selectedSnapshot = null;
+        snapshotRequestId++;
+        byId("snapshotJson").textContent = "Wähle einen Snapshot aus.";
+        byId("snapshotStatus").textContent = "Wähle einen Snapshot aus.";
       }
       list.replaceChildren();
       for (const snapshot of matches) {
@@ -556,7 +563,7 @@
           for (const item of list.querySelectorAll(".snapshot-item")) {
             item.setAttribute("aria-pressed", String(item === button));
           }
-          byId("viewSnapshot").disabled = false;
+          viewSnapshot(snapshot);
         });
         list.append(button);
       }
@@ -565,11 +572,25 @@
           ? "Keine passenden TempSnapshots gefunden."
           : "Keine TempSnapshots gefunden.";
       }
-      byId("viewSnapshot").disabled = !selectedSnapshot;
+      updateSnapshotScrollControls();
+    }
+
+    function updateSnapshotScrollControls() {
+      const list = byId("snapshotList");
+      byId("previousSnapshots").disabled = list.scrollLeft <= 0;
+      byId("nextSnapshots").disabled =
+        list.scrollLeft + list.clientWidth >= list.scrollWidth - 1;
+    }
+
+    function scrollSnapshots(direction) {
+      const list = byId("snapshotList");
+      list.scrollBy({ left: direction * list.clientWidth * 0.8, behavior: "auto" });
     }
 
     async function loadSnapshots() {
-      byId("snapshotStatus").textContent = "TempSnapshots werden geladen...";
+      if (!selectedSnapshot) {
+        byId("snapshotStatus").textContent = "TempSnapshots werden geladen...";
+      }
       try {
         const response = await fetch(snapshotApiUrl, { cache: "no-store" });
         const data = await response.json();
@@ -579,31 +600,35 @@
         snapshots = data.snapshots;
         renderEventTypes();
         renderSnapshotList();
-        byId("snapshotStatus").textContent = snapshots.length
-          ? snapshots.length + " TempSnapshot(s) gefunden."
-          : "Keine TempSnapshots gefunden.";
+        if (!selectedSnapshot) {
+          byId("snapshotStatus").textContent = snapshots.length
+            ? snapshots.length + " TempSnapshot(s) gefunden."
+            : "Keine TempSnapshots gefunden.";
+        }
         if (snapshots.length === 0) {
           byId("snapshotJson").textContent = "Keine JSON-Snapshots verfügbar.";
         }
       } catch (err) {
         snapshots = [];
         selectedSnapshot = null;
+        snapshotRequestId++;
         renderEventTypes();
         byId("snapshotList").textContent = "Dateiliste nicht verfügbar.";
-        byId("viewSnapshot").disabled = true;
+        updateSnapshotScrollControls();
+        byId("snapshotJson").textContent = "Snapshot-Auswahl nicht verfügbar.";
         byId("snapshotStatus").textContent =
           "TempSnapshots konnten nicht geladen werden: "
           + (err && err.message ? err.message : String(err));
       }
     }
 
-    async function viewSnapshot() {
+    async function viewSnapshot(snapshot) {
+      const requestId = ++snapshotRequestId;
+      const guildId = snapshot.guild_id;
+      const filename = snapshot.filename;
+      byId("snapshotStatus").textContent = "Snapshot wird geladen: " + filename;
+      byId("snapshotJson").textContent = "Snapshot wird geladen...";
       try {
-        if (!selectedSnapshot) {
-          return;
-        }
-        const guildId = selectedSnapshot.guild_id;
-        const filename = selectedSnapshot.filename;
         const params = new URLSearchParams({ guild_id: guildId, filename: filename });
         const response = await fetch(snapshotApiUrl + "?" + params.toString(), {
           cache: "no-store"
@@ -612,11 +637,18 @@
         if (!response.ok) {
           throw new Error(data.message || "HTTP " + response.status);
         }
+        if (requestId !== snapshotRequestId) {
+          return;
+        }
         byId("snapshotJson").innerHTML = highlightJson(
           JSON.stringify(data.content, null, 2)
         );
         byId("snapshotStatus").textContent = "Angezeigt: " + filename;
       } catch (err) {
+        if (requestId !== snapshotRequestId) {
+          return;
+        }
+        byId("snapshotJson").textContent = "Snapshot konnte nicht angezeigt werden.";
         byId("snapshotStatus").textContent =
           "Snapshot konnte nicht angezeigt werden: "
           + (err && err.message ? err.message : String(err));
@@ -631,7 +663,14 @@
     byId("refreshNow").addEventListener("click", refresh);
     byId("snapshotEventType").addEventListener("change", renderSnapshotList);
     byId("refreshSnapshots").addEventListener("click", loadSnapshots);
-    byId("viewSnapshot").addEventListener("click", viewSnapshot);
+    byId("snapshotList").addEventListener("scroll", updateSnapshotScrollControls);
+    byId("previousSnapshots").addEventListener("click", function () {
+      scrollSnapshots(-1);
+    });
+    byId("nextSnapshots").addEventListener("click", function () {
+      scrollSnapshots(1);
+    });
+    window.addEventListener("resize", updateSnapshotScrollControls);
     byId("startService").addEventListener("click", function () {
       serviceAction("start");
     });

@@ -572,25 +572,44 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-.snapshot-list {
-  max-height: 240px;
-  overflow: auto;
+.snapshot-gallery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 10px;
+}
+
+.snapshot-list {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px;
   color: var(--muted);
   border: 1px solid var(--line);
   background: rgba(0, 7, 11, 0.42);
+  scroll-behavior: smooth;
+  scroll-padding-left: 8px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
 }
 
 .snapshot-item {
   display: block;
-  width: 100%;
+  min-width: 0;
+  flex: 0 0 min(300px, 85%);
   padding: 9px 12px;
   color: var(--text);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
+  border: 1px solid var(--line);
+  background: rgba(0, 7, 11, 0.42);
   text-align: left;
   cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.snapshot-item:focus-visible {
+  outline-offset: -3px;
 }
 
 .snapshot-item:hover,
