@@ -123,12 +123,14 @@
       <section class="card snapshots">
         <div class="title">JSON Viewer</div>
         <div class="snapshot-controls">
-          <select id="snapshotSelect" aria-label="TempSnapshot auswählen" disabled>
-            <option>Snapshots werden geladen...</option>
+          <label for="snapshotEventType">EventType</label>
+          <select id="snapshotEventType">
+            <option value="">Alle EventTypes</option>
           </select>
           <button id="refreshSnapshots" class="btn secondary" type="button">Liste aktualisieren</button>
-          <button id="viewSnapshot" class="btn secondary" type="button" disabled>Anzeigen</button>
         </div>
+        <div id="snapshotList" class="snapshot-list" aria-label="TempSnapshots">Snapshots werden geladen...</div>
+        <button id="viewSnapshot" class="btn secondary" type="button" disabled>Ausgewählten Snapshot anzeigen</button>
         <div id="snapshotStatus" class="meta" aria-live="polite">Snapshots werden geladen...</div>
         <pre id="snapshotJson" aria-label="Snapshot JSON">JSON wird hier angezeigt.</pre>
       </section>
@@ -159,6 +161,28 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function highlightJson(jsonText) {
+      const tokenPattern = /("(?:\\.|[^"\\])*")|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|null)|([{}\[\],:])/g;
+      return jsonText.replace(
+        tokenPattern,
+        (token, stringToken, numberToken, literalToken, punctuationToken, offset) => {
+          let tokenClass = "json-punctuation";
+          if (stringToken) {
+            tokenClass = /^\s*:/.test(jsonText.slice(offset + token.length))
+              ? "json-key"
+              : "json-string";
+          } else if (numberToken) {
+            tokenClass = "json-number";
+          } else if (literalToken === "null") {
+            tokenClass = "json-null";
+          } else if (literalToken) {
+            tokenClass = "json-boolean";
+          }
+          return '<span class="' + tokenClass + '">' + escapeHtml(token) + "</span>";
+        }
+      );
     }
 
     function renderLogLine(line) {
@@ -461,9 +485,90 @@
       }
     }
 
+    let snapshots = [];
+    let selectedSnapshot = null;
+    const defaultEventTypes = [
+      "QuantumStarFlareupSchedule",
+      "QuantumStarArtifactBoosted",
+      "QuantumStarBaseDestroyed"
+    ];
+
+    function renderEventTypes() {
+      const select = byId("snapshotEventType");
+      const selectedType = select.value;
+      const eventTypes = [...new Set([
+        ...defaultEventTypes,
+        ...snapshots.map(snapshot => snapshot.event_type).filter(type => type !== null)
+      ])].sort((a, b) => a.localeCompare(b));
+      const all = document.createElement("option");
+      all.value = "";
+      all.textContent = "Alle EventTypes";
+      select.replaceChildren(all);
+      for (const type of eventTypes) {
+        const option = document.createElement("option");
+        option.value = JSON.stringify(type);
+        option.textContent = type;
+        select.append(option);
+      }
+      if (snapshots.some(snapshot => snapshot.event_type === null)) {
+        const option = document.createElement("option");
+        option.value = "null";
+        option.textContent = "Ohne EventType / nicht verfügbar";
+        select.append(option);
+      }
+      if ([...select.options].some(option => option.value === selectedType)) {
+        select.value = selectedType;
+      }
+    }
+
+    function renderSnapshotList() {
+      const list = byId("snapshotList");
+      const eventType = byId("snapshotEventType").value;
+      const matches = snapshots.filter(snapshot =>
+        !eventType || JSON.stringify(snapshot.event_type) === eventType
+      );
+      if (selectedSnapshot && !matches.some(snapshot =>
+        snapshot.guild_id === selectedSnapshot.guild_id
+        && snapshot.filename === selectedSnapshot.filename
+      )) {
+        selectedSnapshot = null;
+      }
+      list.replaceChildren();
+      for (const snapshot of matches) {
+        const button = document.createElement("button");
+        const name = document.createElement("span");
+        const meta = document.createElement("span");
+        button.type = "button";
+        button.className = "snapshot-item";
+        button.setAttribute("aria-pressed", String(Boolean(selectedSnapshot
+          && snapshot.guild_id === selectedSnapshot.guild_id
+          && snapshot.filename === selectedSnapshot.filename)));
+        button.title = snapshot.filename;
+        name.className = "snapshot-name";
+        name.textContent = snapshot.filename.replace(/^m\d+-a\d+-[a-f0-9]{64}-/i, "");
+        meta.className = "snapshot-meta";
+        meta.textContent = "Guild " + snapshot.guild_id + " · " + snapshot.size
+          + " B · " + fmtDate(snapshot.modified_at) + " · "
+          + (snapshot.event_type || snapshot.event_type_error || "Ohne EventType");
+        button.append(name, meta);
+        button.addEventListener("click", function () {
+          selectedSnapshot = snapshot;
+          for (const item of list.querySelectorAll(".snapshot-item")) {
+            item.setAttribute("aria-pressed", String(item === button));
+          }
+          byId("viewSnapshot").disabled = false;
+        });
+        list.append(button);
+      }
+      if (matches.length === 0) {
+        list.textContent = snapshots.length
+          ? "Keine passenden TempSnapshots gefunden."
+          : "Keine TempSnapshots gefunden.";
+      }
+      byId("viewSnapshot").disabled = !selectedSnapshot;
+    }
+
     async function loadSnapshots() {
-      const select = byId("snapshotSelect");
-      const previousSelection = select.value;
       byId("snapshotStatus").textContent = "TempSnapshots werden geladen...";
       try {
         const response = await fetch(snapshotApiUrl, { cache: "no-store" });
@@ -471,22 +576,9 @@
         if (!response.ok) {
           throw new Error(data.message || "HTTP " + response.status);
         }
-        const snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
-        select.replaceChildren();
-        for (const snapshot of snapshots) {
-          const option = document.createElement("option");
-          option.value = JSON.stringify([snapshot.guild_id, snapshot.filename]);
-          option.textContent = "Guild " + snapshot.guild_id + " · " + snapshot.filename
-            + " · " + snapshot.size + " B · " + fmtDate(snapshot.modified_at);
-          select.append(option);
-        }
-        select.disabled = snapshots.length === 0;
-        if (snapshots.some(snapshot =>
-          JSON.stringify([snapshot.guild_id, snapshot.filename]) === previousSelection
-        )) {
-          select.value = previousSelection;
-        }
-        byId("viewSnapshot").disabled = snapshots.length === 0;
+        snapshots = data.snapshots;
+        renderEventTypes();
+        renderSnapshotList();
         byId("snapshotStatus").textContent = snapshots.length
           ? snapshots.length + " TempSnapshot(s) gefunden."
           : "Keine TempSnapshots gefunden.";
@@ -494,7 +586,10 @@
           byId("snapshotJson").textContent = "Keine JSON-Snapshots verfügbar.";
         }
       } catch (err) {
-        select.disabled = true;
+        snapshots = [];
+        selectedSnapshot = null;
+        renderEventTypes();
+        byId("snapshotList").textContent = "Dateiliste nicht verfügbar.";
         byId("viewSnapshot").disabled = true;
         byId("snapshotStatus").textContent =
           "TempSnapshots konnten nicht geladen werden: "
@@ -504,7 +599,11 @@
 
     async function viewSnapshot() {
       try {
-        const [guildId, filename] = JSON.parse(byId("snapshotSelect").value);
+        if (!selectedSnapshot) {
+          return;
+        }
+        const guildId = selectedSnapshot.guild_id;
+        const filename = selectedSnapshot.filename;
         const params = new URLSearchParams({ guild_id: guildId, filename: filename });
         const response = await fetch(snapshotApiUrl + "?" + params.toString(), {
           cache: "no-store"
@@ -513,7 +612,9 @@
         if (!response.ok) {
           throw new Error(data.message || "HTTP " + response.status);
         }
-        byId("snapshotJson").textContent = JSON.stringify(data.content, null, 2);
+        byId("snapshotJson").innerHTML = highlightJson(
+          JSON.stringify(data.content, null, 2)
+        );
         byId("snapshotStatus").textContent = "Angezeigt: " + filename;
       } catch (err) {
         byId("snapshotStatus").textContent =
@@ -524,9 +625,11 @@
 
     refresh();
     setInterval(refresh, 5000);
+    renderEventTypes();
     loadSnapshots();
 
     byId("refreshNow").addEventListener("click", refresh);
+    byId("snapshotEventType").addEventListener("change", renderSnapshotList);
     byId("refreshSnapshots").addEventListener("click", loadSnapshots);
     byId("viewSnapshot").addEventListener("click", viewSnapshot);
     byId("startService").addEventListener("click", function () {

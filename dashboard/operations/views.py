@@ -192,6 +192,28 @@ def dashboard_api(request: HttpRequest) -> JsonResponse:
     )
 
 
+def _snapshot_event_type(path: Path) -> tuple[str | None, str | None]:
+    try:
+        with path.open("rb") as snapshot_file:
+            content = snapshot_file.read(_MAX_TEMP_SNAPSHOT_BYTES + 1)
+    except OSError:
+        return None, "Datei konnte nicht gelesen werden."
+    if len(content) > _MAX_TEMP_SNAPSHOT_BYTES:
+        return None, "Snapshot ist größer als 10 MiB."
+    try:
+        payload = json.loads(content.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None, "Snapshot ist kein gültiges UTF-8-JSON."
+    if not isinstance(payload, dict):
+        return None, "Snapshot enthält kein JSON-Objekt."
+    event_type = payload.get("EventType")
+    if event_type is None or event_type == "":
+        return None, None
+    if not isinstance(event_type, str):
+        return None, "EventType ist keine Zeichenfolge."
+    return event_type, None
+
+
 @staff_member_required(login_url=settings.LOGIN_URL)
 @require_GET
 def temp_snapshots_api(request: HttpRequest) -> JsonResponse:
@@ -216,10 +238,13 @@ def temp_snapshots_api(request: HttpRequest) -> JsonResponse:
                 if not resolved_path.is_relative_to(resolved_guild_directory):
                     continue
                 stat = resolved_path.stat()
+                event_type, event_type_error = _snapshot_event_type(resolved_path)
                 snapshots.append(
                     {
                         "guild_id": guild_directory.name,
                         "filename": path.name,
+                        "event_type": event_type,
+                        "event_type_error": event_type_error,
                         "size": stat.st_size,
                         "modified_at": datetime.fromtimestamp(
                             stat.st_mtime,

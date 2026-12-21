@@ -254,6 +254,39 @@ class ServiceActionTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def test_temp_snapshots_api_reports_event_types_and_unreadable_json(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            guild_directory = root / "123456"
+            guild_directory.mkdir()
+            files = {
+                "event.json": '{"EventType": "QuantumStarBaseDestroyed"}',
+                "other.json": '{"EventType": "QuantumStarFlareupSchedule"}',
+                "missing.json": '{"type": "registration"}',
+                "invalid.json": "{invalid",
+                "wrong_type.json": '{"EventType": 42}',
+            }
+            for name, content in files.items():
+                (guild_directory / name).write_text(content, encoding="utf-8")
+            (guild_directory / "large.json").write_bytes(b" " * (10 * 1024 * 1024 + 1))
+            with override_settings(HMWZ_SNAPSHOT_TEMP_ROOT=root):
+                response = self.client.get("/temp_snapshots_api.php")
+
+        self.assertEqual(response.status_code, 200)
+        snapshots = {item["filename"]: item for item in response.json()["snapshots"]}
+        self.assertEqual(
+            snapshots["event.json"]["event_type"], "QuantumStarBaseDestroyed"
+        )
+        self.assertEqual(
+            snapshots["other.json"]["event_type"], "QuantumStarFlareupSchedule"
+        )
+        self.assertIsNone(snapshots["missing.json"]["event_type"])
+        self.assertIsNone(snapshots["missing.json"]["event_type_error"])
+        self.assertIsNone(snapshots["invalid.json"]["event_type"])
+        self.assertIn("gültiges", snapshots["invalid.json"]["event_type_error"])
+        self.assertIn("10 MiB", snapshots["large.json"]["event_type_error"])
+        self.assertIn("Zeichenfolge", snapshots["wrong_type.json"]["event_type_error"])
+
     def test_temp_snapshots_api_reports_invalid_json(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

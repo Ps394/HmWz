@@ -552,14 +552,15 @@ a:focus-visible {
 
 .snapshot-controls {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
 }
 
 .snapshot-controls select {
-  min-width: min(100%, 300px);
-  flex: 1;
+  min-width: 0;
+  max-width: 100%;
   padding: 8px 10px;
   color: var(--text);
   border: 1px solid var(--line);
@@ -571,9 +572,75 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+.snapshot-list {
+  max-height: 240px;
+  overflow: auto;
+  margin-bottom: 10px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: rgba(0, 7, 11, 0.42);
+}
+
+.snapshot-item {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.snapshot-item:hover,
+.snapshot-item[aria-pressed="true"] {
+  background: rgba(65, 201, 222, 0.16);
+}
+
+.snapshot-item[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.snapshot-name,
+.snapshot-meta {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.snapshot-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 #snapshotJson {
   min-height: 180px;
   max-height: 460px;
+}
+
+.json-key {
+  color: #75d8e8;
+}
+
+.json-string {
+  color: var(--ok);
+}
+
+.json-number {
+  color: #ffd36a;
+}
+
+.json-boolean {
+  color: #b8a4ff;
+}
+
+.json-null {
+  color: #81aebb;
+  font-style: italic;
+}
+
+.json-punctuation {
+  color: #cbeaf0;
 }
 
 pre {
@@ -797,6 +864,7 @@ pre {
   }
 
   .service-card,
+  .snapshots,
   .logs {
     grid-column: span 12;
   }
