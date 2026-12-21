@@ -21,6 +21,7 @@ dependencies = [
     "hmlogger>=0.0.2",
     "psutil>=5.9.5",
     "tzdata>=2024.1",
+    "pynacl>=1.6.0",
 ]
 
 [project.optional-dependencies]
