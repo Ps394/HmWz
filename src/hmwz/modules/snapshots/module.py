@@ -130,21 +130,10 @@ class SnapshotModule(Module, MessageModuleProtocol):
             documents = await self.reader.read_all_by_message(
                 channel_id=message.channel.id, message_id=message.id
             )
-            routes = await self.repository.list_routes(
-                guild=self.guild,
-                direction="read",
-                source_channel_id=message.channel.id,
-            )
             success = True
             for document in documents:
-                module_keys = {route.module_key for route in routes} | set(
-                    self.processor_registry.module_keys()
-                )
-                for module_key in sorted(module_keys):
-                    if not await self.processing.process(
-                        document, module_key=module_key
-                    ):
-                        success = False
+                if not await self.processing.process(document):
+                    success = False
             return success
         except (SnapshotError, OSError):
             _logger.exception(

@@ -16,6 +16,8 @@ class SnapshotGroup(Group):
     def __init__(self) -> None:
         super().__init__(
             name="snapshot",
-            description=locale_str("Snapshot configuration", key="snapshot.description"),
+            description=locale_str(
+                "Snapshot configuration", key="snapshot.description"
+            ),
         )
         self.add_command(config)

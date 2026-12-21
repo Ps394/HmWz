@@ -3584,7 +3584,7 @@ async def test_hs_base_processor_dispatches_exact_webhook_payload(
     )
 
     with caplog.at_level("INFO"):
-        assert await SnapshotProcessing(registry).process(document, module_key="qs")
+        assert await SnapshotProcessing(registry).process(document)
 
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
@@ -3627,7 +3627,7 @@ async def test_hs_base_processor_logs_failed_dispatch(
     )
 
     with caplog.at_level("WARNING"):
-        assert not await SnapshotProcessing(registry).process(document, module_key="qs")
+        assert not await SnapshotProcessing(registry).process(document)
 
     assert "Snapshot processing failed" in caplog.text
 
@@ -3727,8 +3727,11 @@ async def test_snapshot_module_processes_every_message_document(
         for attachment_id in (1, 2)
     )
     module.reader.read_all_by_message = AsyncMock(return_value=documents)
-    module.repository.list_routes = AsyncMock(return_value=())
-    module.processor_registry.register("qs", "QuantumStarBaseDestroyed", Mock())
+    module.processor_registry.register(
+        "qs",
+        "QuantumStarBaseDestroyed",
+        Mock(process=AsyncMock(return_value=True)),
+    )
     module.processing.process = AsyncMock(return_value=True)
     message = Mock(spec=discord.Message)
     message.id = 123

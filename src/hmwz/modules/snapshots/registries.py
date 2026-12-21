@@ -64,5 +64,15 @@ class SnapshotProcessorRegistry:
         """Return module keys that have at least one processor."""
         return tuple(sorted({module_key for module_key, _ in self._items}))
 
+    def processors(
+        self, snapshot_type: str
+    ) -> tuple[tuple[str, SnapshotProcessor], ...]:
+        """Return all module processors registered for one snapshot type."""
+        return tuple(
+            (module_key, processor)
+            for (module_key, registered_type), processor in self._items.items()
+            if registered_type == snapshot_type
+        )
+
 
 ProcessorFactory = Callable[[], SnapshotProcessor]

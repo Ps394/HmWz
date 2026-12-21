@@ -51,7 +51,9 @@ class TemporarySnapshotStore:
         if not guild_directory.is_dir():
             return None
         prefix = f"m{message_id}-a{attachment_id}-"
-        matches = sorted(guild_directory.glob(f"{prefix}*"), key=lambda item: item.stat().st_mtime)
+        matches = sorted(
+            guild_directory.glob(f"{prefix}*"), key=lambda item: item.stat().st_mtime
+        )
         return matches[-1] if matches else None
 
     async def purge_expired(self, *, now: datetime | None = None) -> int:

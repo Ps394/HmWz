@@ -73,7 +73,9 @@ class SnapshotChannelSettingsView(EntitySelectionView):
             description="Auswahl speichern oder abbrechen, um zum Setup-Panel zurückzukehren.",
             color=discord.Color.blurple(),
         )
-        preview = "\n".join(f"<#{channel_id}>" for channel_id in sorted(self.selected_ids))
+        preview = "\n".join(
+            f"<#{channel_id}>" for channel_id in sorted(self.selected_ids)
+        )
         embed.add_field(
             name="Ausgewählte Kanäle",
             value=preview or "Keine",
@@ -159,8 +161,7 @@ class SnapshotConfigView(EphemeralView):
         """Render channel availability and bot permission status."""
         embed = discord.Embed(
             title="Snapshot-Konfiguration",
-            description=self.notice
-            or "Lese- und Schreibkanäle zentral verwalten.",
+            description=self.notice or "Lese- und Schreibkanäle zentral verwalten.",
             color=discord.Color.blurple(),
         )
         for direction in ("read", "write"):
@@ -168,8 +169,7 @@ class SnapshotConfigView(EphemeralView):
                 guild=self.module.guild, direction=direction
             )
             lines = [
-                self._channel_status(channel.channel, direction)
-                for channel in channels
+                self._channel_status(channel.channel, direction) for channel in channels
             ]
             embed.add_field(
                 name="Lesekanäle" if direction == "read" else "Schreibkanäle",
@@ -233,7 +233,9 @@ class SnapshotConfigView(EphemeralView):
         """Restore the navigation panel after saving or cancelling."""
         embed = await self.build_embed()
         if interaction.response.is_done():
-            await edit_original_response(interaction, content=None, embed=embed, view=self)
+            await edit_original_response(
+                interaction, content=None, embed=embed, view=self
+            )
         else:
             await edit_interaction_response(
                 interaction, content=None, embed=embed, view=self
@@ -298,7 +300,9 @@ class SnapshotConfigView(EphemeralView):
 
     def _channel_label(self, channel_id: int) -> str:
         channel = self.module.guild.get_channel_or_thread(channel_id)
-        return channel.name if channel is not None else f"Nicht verfügbar ({channel_id})"
+        return (
+            channel.name if channel is not None else f"Nicht verfügbar ({channel_id})"
+        )
 
     def _channel_status(self, channel_id: int, direction: Direction) -> str:
         channel = self.module.guild.get_channel_or_thread(channel_id)
@@ -309,8 +313,7 @@ class SnapshotConfigView(EphemeralView):
             return f"- {channel.mention} — Bot nicht verfügbar"
         permissions = channel.permissions_for(bot_member)
         required = (
-            permissions.view_channel
-            and permissions.read_message_history
+            permissions.view_channel and permissions.read_message_history
             if direction == "read"
             else permissions.view_channel
             and permissions.send_messages
@@ -318,6 +321,7 @@ class SnapshotConfigView(EphemeralView):
         )
         status = "bereit" if required else "fehlende Berechtigungen"
         return f"- {channel.mention} — {status}"
+
 
 @checks.has_any_role(*MODERATOR_ROLES)
 @command(name="config", description="Snapshot-Lese- und Schreibkanäle konfigurieren")
