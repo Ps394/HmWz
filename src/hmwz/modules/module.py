@@ -9,6 +9,7 @@ from __future__ import annotations
 import discord
 
 from hmwz import client
+from hmwz.client.resources import DiscordResources, resources_for
 from hmwz.db.runtime import DatabaseBackend
 
 
@@ -25,6 +26,7 @@ class Module:
         self.guild = guild
         self.client = client
         self.database: DatabaseBackend | None = getattr(client, "_database", None)
+        self.resources: DiscordResources = resources_for(self)
 
     @classmethod
     async def create(cls, guild: discord.Guild, client):

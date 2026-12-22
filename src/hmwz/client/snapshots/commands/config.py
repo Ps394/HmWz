@@ -10,7 +10,7 @@ from discord.app_commands import checks, command
 
 
 from hmwz.configuration import MODERATOR_ROLES
-from hmwz.modules.snapshots.module import SnapshotModule
+from hmwz.client.snapshots.service import SnapshotService
 from hmwz.ui.components.entity_selection import EntitySelectionView
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import (
@@ -103,14 +103,14 @@ class SnapshotChannelSettingsView(EntitySelectionView):
                 (channel_id, self._channel_name(channel_id))
                 for channel_id in selected_ids
             ]
-            success = await self.panel.module.repository.add_channels(
-                guild=self.panel.module.guild,
+            success = await self.panel.service.repository.add_channels(
+                guild=self.panel.service.guild,
                 channels=channels,
                 direction=self.direction,
             )
         else:
-            success = await self.panel.module.repository.remove_channels(
-                guild=self.panel.module.guild,
+            success = await self.panel.service.repository.remove_channels(
+                guild=self.panel.service.guild,
                 channel_ids=selected_ids,
                 direction=self.direction,
             )
@@ -135,16 +135,16 @@ class SnapshotChannelSettingsView(EntitySelectionView):
         await self.panel.return_from_settings(interaction)
 
     def _channel_name(self, channel_id: int) -> str | None:
-        channel = self.panel.module.guild.get_channel_or_thread(channel_id)
+        channel = self.panel.service.guild.get_channel_or_thread(channel_id)
         return channel.name if channel is not None else None
 
 
 class SnapshotConfigView(EphemeralView):
     """Owner-locked main panel containing navigation actions only."""
 
-    def __init__(self, module: SnapshotModule, owner_id: int) -> None:
+    def __init__(self, service: SnapshotService, owner_id: int) -> None:
         super().__init__(timeout=300)
-        self.module = module
+        self.service = service
         self.owner_id = owner_id
         self.notice: str | None = None
 
@@ -165,8 +165,8 @@ class SnapshotConfigView(EphemeralView):
             color=discord.Color.blurple(),
         )
         for direction in ("read", "write"):
-            channels = await self.module.repository.list_channels(
-                guild=self.module.guild, direction=direction
+            channels = await self.service.repository.list_channels(
+                guild=self.service.guild, direction=direction
             )
             lines = [
                 self._channel_status(channel.channel, direction) for channel in channels
@@ -187,8 +187,8 @@ class SnapshotConfigView(EphemeralView):
         """Replace the panel with one owner-protected channel settings view."""
         if not await self.interaction_check(interaction):
             return
-        configured = await self.module.repository.list_channels(
-            guild=self.module.guild, direction=direction
+        configured = await self.service.repository.list_channels(
+            guild=self.service.guild, direction=direction
         )
         configured_ids = {record.channel for record in configured}
         if action == "remove":
@@ -202,7 +202,7 @@ class SnapshotConfigView(EphemeralView):
         else:
             allowed_ids = sorted(
                 channel.id
-                for channel in self.module.guild.text_channels
+                for channel in self.service.guild.text_channels
                 if channel.id not in configured_ids
             )
             options = None
@@ -299,16 +299,16 @@ class SnapshotConfigView(EphemeralView):
         await self.dismiss(interaction)
 
     def _channel_label(self, channel_id: int) -> str:
-        channel = self.module.guild.get_channel_or_thread(channel_id)
+        channel = self.service.guild.get_channel_or_thread(channel_id)
         return (
             channel.name if channel is not None else f"Nicht verfügbar ({channel_id})"
         )
 
     def _channel_status(self, channel_id: int, direction: Direction) -> str:
-        channel = self.module.guild.get_channel_or_thread(channel_id)
+        channel = self.service.guild.get_channel_or_thread(channel_id)
         if channel is None:
             return f"- <#{channel_id}> — nicht verfügbar"
-        bot_member = self.module.guild.me
+        bot_member = self.service.guild.me
         if bot_member is None:
             return f"- {channel.mention} — Bot nicht verfügbar"
         permissions = channel.permissions_for(bot_member)
@@ -328,15 +328,15 @@ class SnapshotConfigView(EphemeralView):
 async def config(interaction: discord.Interaction) -> None:
     """Open the central snapshot channel panel."""
     guild = interaction.guild
-    manager = getattr(interaction.client, "module_manager", None)
-    if guild is None or manager is None:
+    get_snapshot_service = getattr(interaction.client, "get_snapshot_service", None)
+    if guild is None or get_snapshot_service is None:
         await interaction.response.send_message(
             "Die Snapshot-Konfiguration ist nur auf Servern verfügbar.",
             ephemeral=True,
         )
         return
-    module: SnapshotModule = await manager.get_module(guild, SnapshotModule)
-    view = SnapshotConfigView(module, interaction.user.id)
+    service: SnapshotService = get_snapshot_service(guild)
+    view = SnapshotConfigView(service, interaction.user.id)
     await send_initial_response(
         interaction,
         embed=await view.build_embed(),

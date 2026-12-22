@@ -1,4 +1,4 @@
-"""Resolve configured routes and deliver one snapshot to each destination."""
+"""Resolve client-configured routes and deliver a snapshot to each destination."""
 
 from __future__ import annotations
 

@@ -10,7 +10,7 @@ import pytest
 
 from hmwz.modules.donation.overview import DonationOverview
 from hmwz.modules.donation.models import DonationChannel
-from hmwz.modules.overview import OverviewModule
+from hmwz.client.overview import OverviewService
 from hmwz.modules.registration.list_overview import RegistrationListOverview
 from hmwz.modules.registration.repositories import MemberRegistrationRepository
 from hmwz.ui.embeds import DEFAULT_EMBED_COLOR, create_embed
@@ -89,7 +89,7 @@ async def test_registration_list_sends_messages_through_ui_api() -> None:
     overview = RegistrationListOverview(
         guild=cast(discord.Guild, SimpleNamespace(id=1)),
         registrations=cast(MemberRegistrationRepository, SimpleNamespace()),
-        overview_module=cast(OverviewModule, overview_module),
+        overview_module=cast(OverviewService, overview_module),
         overview_id="registration-20",
         module_key="wz",
         max_players=None,

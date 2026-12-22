@@ -8,7 +8,7 @@ import asyncio
 from dataclasses import dataclass
 
 import discord
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from hmwz.db.models import RegistrationSettings
@@ -360,26 +360,5 @@ class RegistrationSettingsRepository(SessionRepository):
         except SQLAlchemyError as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to remove WZ registration records: {e}"
-            )
-            return False
-
-    async def clear_message(self, *, guild: discord.Guild, channel_id: int) -> bool:
-        """Clear the overview-message reference for one registration channel."""
-        try:
-            async with transaction(self.session_factory) as session:
-                await session.execute(
-                    update(RegistrationSettings)
-                    .where(
-                        RegistrationSettings.guild == guild.id,
-                        RegistrationSettings.channel == channel_id,
-                    )
-                    .values(message=None)
-                )
-            return True
-        except SQLAlchemyError:
-            _logger.exception(
-                "%s Failed to clear the registration message for channel %s.",
-                self.log_prefix(guild),
-                channel_id,
             )
             return False

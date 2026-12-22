@@ -281,6 +281,42 @@ class HsWebhookCorporationButton(LocalizedButton):
         await send_modal(interaction, HsWebhookCorporationModal(self.panel))
 
 
+class OptionalThreadToggleButton(LocalizedButton):
+    """Toggle one optional event thread in the unsaved setup draft."""
+
+    def __init__(self, panel: QsSetupView, kind: str, row: int) -> None:
+        enabled = (
+            panel.mission_enabled
+            if kind == "mission"
+            else panel.ice_planet_boost_enabled
+        )
+        super().__init__(
+            panel.module.guild,
+            "qs.admin.mission_thread"
+            if kind == "mission"
+            else "qs.admin.ice_planet_boost_thread",
+            row=row,
+            emoji="🟢" if enabled else "⚪",
+            style=discord.ButtonStyle.success
+            if enabled
+            else discord.ButtonStyle.secondary,
+        )
+        self.panel = panel
+        self.kind = kind
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        """Update the optional thread draft without changing persisted resources."""
+        if not await self.panel.interaction_check(interaction):
+            return
+        if self.kind == "mission":
+            self.panel.mission_enabled = not self.panel.mission_enabled
+        else:
+            self.panel.ice_planet_boost_enabled = (
+                not self.panel.ice_planet_boost_enabled
+            )
+        await self.panel.update(interaction)
+
+
 class DurationSelect(LocalizedSelect):
     """Select a one-, two- or three-hour duration."""
 
@@ -326,6 +362,8 @@ class QsSetupView(EphemeralView):
         ping_settings: PingSettings = PingSettings(),
         hs_webhook_active: bool = False,
         hs_corporation_name: str | None = None,
+        mission_enabled: bool = False,
+        ice_planet_boost_enabled: bool = False,
     ) -> None:
         super().__init__(timeout=600)
         self.module = module
@@ -342,6 +380,8 @@ class QsSetupView(EphemeralView):
         self.ping_settings = ping_settings
         self.hs_webhook_active = hs_webhook_active
         self.hs_corporation_name = hs_corporation_name
+        self.mission_enabled = mission_enabled
+        self.ice_planet_boost_enabled = ice_planet_boost_enabled
         self.page: Literal["menu", "phases", "pings", "webhook"] = "menu"
         self.selected_phase = 1
         self._rebuild()
@@ -377,6 +417,10 @@ class QsSetupView(EphemeralView):
                 ("cancel", 2),
             ):
                 self.add_item(SetupButton(self, action, row))
+            self.add_item(OptionalThreadToggleButton(self, "mission", 1))
+            self.add_item(
+                OptionalThreadToggleButton(self, "ice_planet_boost", 1)
+            )
 
     def content(self) -> str:
         """Show all configured phase windows before committing configuration."""
@@ -476,6 +520,16 @@ class QsSetupView(EphemeralView):
             value=(
                 f"{t(self.module.guild, 'qs.admin.enabled') if self.hs_webhook_active else t(self.module.guild, 'qs.admin.disabled')}"
                 f"\nCorporationName: {self.hs_corporation_name or t(self.module.guild, 'qs.event.none')}"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name=t(self.module.guild, "qs.admin.optional_threads"),
+            value=(
+                f"{t(self.module.guild, 'qs.admin.mission_thread')}: "
+                f"{t(self.module.guild, 'qs.admin.enabled' if self.mission_enabled else 'qs.admin.disabled')}\n"
+                f"{t(self.module.guild, 'qs.admin.ice_planet_boost_thread')}: "
+                f"{t(self.module.guild, 'qs.admin.enabled' if self.ice_planet_boost_enabled else 'qs.admin.disabled')}"
             ),
             inline=False,
         )
@@ -654,6 +708,8 @@ class SetupButton(LocalizedButton):
             ping_settings=self.panel.ping_settings,
             hs_webhook_active=self.panel.hs_webhook_active,
             hs_corporation_name=self.panel.hs_corporation_name or "",
+            mission_enabled=self.panel.mission_enabled,
+            ice_planet_boost_enabled=self.panel.ice_planet_boost_enabled,
         )
         if success:
             await self.panel.finish(interaction, t(interaction, "qs.event.saved"))
@@ -719,4 +775,10 @@ async def setup_view(
         hs_corporation_name=configuration.hs_corporation_name
         if configuration is not None
         else None,
+        mission_enabled=configuration.mission_enabled
+        if configuration is not None
+        else False,
+        ice_planet_boost_enabled=configuration.ice_planet_boost_enabled
+        if configuration is not None
+        else False,
     )

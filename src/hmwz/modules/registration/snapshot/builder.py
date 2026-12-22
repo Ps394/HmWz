@@ -9,7 +9,7 @@ import discord
 
 from hmwz.db.repository import SessionRepository
 
-from hmwz.modules.snapshots import Snapshot
+from hmwz.client.snapshots import Snapshot
 
 if TYPE_CHECKING:
     from hmwz.modules.registration.repositories import (

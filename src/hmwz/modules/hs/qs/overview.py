@@ -8,8 +8,16 @@ import discord
 
 from hmwz.i18n import t
 from hmwz.ui.embeds import create_embed
+from hmwz.utils.text import escape_discord_text
 
-from .models import BASE_TOTAL, BaseReport, Configuration, Phase
+from .models import (
+    BASE_TOTAL,
+    BOOST_TOTAL,
+    BaseReport,
+    BoostParticipant,
+    Configuration,
+    Phase,
+)
 from .phases.embeds import phase_label, report_name
 from .phases.signups.views import PhaseButton, PhaseUnregisterButton
 
@@ -46,6 +54,26 @@ def overview_embed(
                 + f"<t:{phase.starts_at}:F> – <t:{phase.ends_at}:t>\n"
                 + (f"<#{phase.thread_id}>\n" if phase.thread_id is not None else "")
             ),
+            inline=False,
+        )
+    optional_threads = []
+    if configuration.mission_enabled and configuration.mission_thread_id is not None:
+        optional_threads.append(
+            f"{t(guild, 'qs.event.mission_thread')}: "
+            f"<#{configuration.mission_thread_id}>"
+        )
+    if (
+        configuration.ice_planet_boost_enabled
+        and configuration.ice_planet_boost_thread_id is not None
+    ):
+        optional_threads.append(
+            f"{t(guild, 'qs.event.ice_planet_boost_thread')}: "
+            f"<#{configuration.ice_planet_boost_thread_id}>"
+        )
+    if optional_threads:
+        embed.add_field(
+            name=t(guild, "qs.admin.optional_threads"),
+            value="\n".join(optional_threads),
             inline=False,
         )
     return embed
@@ -95,3 +123,39 @@ class OverviewView(discord.ui.View):
             self.add_item(PhaseButton(module, channel_id, phase))
         for phase in phases:
             self.add_item(PhaseUnregisterButton(module, channel_id, phase))
+
+
+def ice_planet_boost_embeds(
+    guild: discord.Guild,
+    participants: tuple[BoostParticipant, ...],
+) -> list[discord.Embed]:
+    """Summarize ice-planet boost events in a read-only overview."""
+    total = sum(participant.boosts for participant in participants)
+    lines = [
+        t(
+            guild,
+            "qs.event.ice_planet_boost_entry",
+            index=index,
+            player=escape_discord_text(participant.player_name[:48]),
+            boosts=participant.boosts,
+        )
+        for index, participant in enumerate(participants, 1)
+    ]
+    pages: list[str] = [""]
+    for line in lines:
+        if len(pages[-1]) + len(line) + 1 > 3000:
+            pages.append("")
+        pages[-1] += line + "\n"
+    return [
+        create_embed(
+            title=t(
+                guild,
+                "qs.event.ice_planet_boost_title",
+                boosts=total,
+                total=BOOST_TOTAL,
+            ),
+            description=page.rstrip()
+            or t(guild, "qs.event.ice_planet_boost_empty"),
+        )
+        for page in pages
+    ]

@@ -1,4 +1,4 @@
-"""Callback protocol for buttons attached to overview messages."""
+"""Callback protocol for buttons attached to client overview messages."""
 
 from __future__ import annotations
 

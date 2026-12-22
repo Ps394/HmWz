@@ -1,4 +1,4 @@
-"""Fachneutral transport and adapter contracts for snapshots."""
+"""Client-level transport and adapter contracts for snapshots."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
+
+import discord
 
 SnapshotDirection = Literal["read", "write"]
 
@@ -52,6 +54,48 @@ class SnapshotProcessor(Protocol):
 
     async def process(self, document: SnapshotDocument) -> bool:
         """Validate and apply a snapshot document."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotMessageReference:
+    """Persisted Discord identifier for a managed snapshot message."""
+
+    message_id: int
+
+
+class SnapshotMessageStore(Protocol):
+    """Persistence boundary for managed outbound snapshot messages."""
+
+    async def get(
+        self,
+        *,
+        guild: discord.Guild,
+        source_channel_id: int,
+        destination_channel_id: int,
+    ) -> SnapshotMessageReference | None:
+        """Return a persisted message identifier."""
+        ...
+
+    async def set(
+        self,
+        *,
+        guild: discord.Guild,
+        source_channel_id: int,
+        destination_channel_id: int,
+        message_id: int,
+    ) -> bool:
+        """Persist a message identifier."""
+        ...
+
+    async def remove(
+        self,
+        *,
+        guild: discord.Guild,
+        source_channel_id: int,
+        destination_channel_id: int,
+    ) -> bool:
+        """Clear a persisted message identifier."""
         ...
 
 

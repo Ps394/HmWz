@@ -1,12 +1,13 @@
-"""Reusable guild-scoped embed overviews with persistent button handlers."""
+"""Client-owned persistent overview service."""
 
 from .models import Overview, OverviewButton
-from .module import OverviewModule
 from .protocols import OverviewButtonHandler
+from .service import OverviewModule, OverviewService
 
 __all__ = [
     "Overview",
     "OverviewButton",
     "OverviewButtonHandler",
     "OverviewModule",
+    "OverviewService",
 ]

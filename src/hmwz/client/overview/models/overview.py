@@ -1,4 +1,4 @@
-"""Data model for persisted guild overview content."""
+"""Data model for persisted client-managed overview content."""
 
 from __future__ import annotations
 

@@ -28,8 +28,10 @@ from .phases.signups.service import SignupService
 from .pings import QsPings
 from .publishing import QsPublisher
 from .repositories import QsRepository
-from hmwz.modules.snapshots.module import SnapshotModule
-from .snapshot_processor import HsWebhookBaseDestroyedProcessor
+from .snapshot_processor import (
+    HsWebhookArtifactBoostedProcessor,
+    HsWebhookBaseDestroyedProcessor,
+)
 
 if TYPE_CHECKING:
     from hmwz.client import Client
@@ -57,6 +59,7 @@ class QsModule(Module):
         self.phase_pings = PhasePings(self)
         self.notifications = QsNotifications(self)
         self.hs_base_processor = HsWebhookBaseDestroyedProcessor(self)
+        self.hs_boost_processor = HsWebhookArtifactBoostedProcessor(self)
 
     async def sync(self, startup: bool = False) -> bool:
         """Create only the independent Qs schema."""
@@ -79,6 +82,8 @@ class QsModule(Module):
         ping_settings: PingSettings | None = None,
         hs_webhook_active: bool | None = None,
         hs_corporation_name: str | None = None,
+        mission_enabled: bool | None = None,
+        ice_planet_boost_enabled: bool | None = None,
     ) -> bool:
         """Configure one event, preserving existing signups and base reports."""
         timezone = await self.client.get_guild_timezone(self.guild.id)
@@ -129,6 +134,8 @@ class QsModule(Module):
                     ping_settings=ping_settings,
                     hs_webhook_active=hs_webhook_active,
                     hs_corporation_name=hs_corporation_name,
+                    mission_enabled=mission_enabled,
+                    ice_planet_boost_enabled=ice_planet_boost_enabled,
                 )
             except (DatabaseError, discord.HTTPException, RuntimeError):
                 _logger.exception(
@@ -139,17 +146,17 @@ class QsModule(Module):
 
     async def ensure(self) -> bool:
         """Restore all messages and register persistent buttons after restart."""
-        manager = getattr(self.client, "module_manager", None)
-        if manager is not None:
-            try:
-                snapshot_module = await manager.get_module(self.guild, SnapshotModule)
-                snapshot_module.processor_registry.register(
-                    "qs",
-                    "QuantumStarBaseDestroyed",
-                    self.hs_base_processor,
-                )
-            except LookupError:
-                pass
+        snapshot_service = self.client.get_snapshot_service(self.guild)
+        snapshot_service.processor_registry.register(
+            "qs",
+            "QuantumStarBaseDestroyed",
+            self.hs_base_processor,
+        )
+        snapshot_service.processor_registry.register(
+            "qs",
+            "QuantumStarArtifactBoosted",
+            self.hs_boost_processor,
+        )
         success = True
         for configuration in await self.qs.all(self.guild.id):
             if configuration.state != "active":
@@ -225,7 +232,7 @@ class QsModule(Module):
         if guild.id != self.guild.id:
             return False
         await self.close()
-        self.publisher.stop_all_views()
+        self.resources.stop_views(f"qs:{self.guild.id}:")
         return await self.qs.remove(self.guild.id)
 
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> bool:
@@ -241,7 +248,7 @@ class QsModule(Module):
                 message_ids = {configuration.message_id}
                 message_ids.update(phase.message_id for phase in phases)
                 for message_id in message_ids:
-                    self.publisher.stop_view(message_id)
+                    self.resources.stop_view(message_id)
             return True
 
     async def on_member_update(
@@ -272,53 +279,3 @@ class QsModule(Module):
             ):
                 success = False
         return success
-
-    async def on_raw_thread_delete(self, payload: events.RawThreadDeleteEvent) -> bool:
-        """Recreate a deleted phase thread while preserving its signups and reports."""
-        if payload.guild_id != self.guild.id:
-            return False
-        for configuration in await self.qs.all(self.guild.id):
-            if configuration.state != "active":
-                continue
-            phases = await self.qs.phases(self.guild.id, configuration.channel_id)
-            for phase in phases:
-                if phase.thread_id != payload.thread_id:
-                    continue
-                async with self.publisher.lock(configuration.channel_id):
-                    self.publisher.stop_view(phase.message_id)
-                    if not await self.qs.clear_thread(
-                        self.guild.id, configuration.channel_id, phase.index
-                    ):
-                        return False
-                    return await self.publisher.refresh(configuration.channel_id)
-        return True
-
-    async def on_message_create(self, message: discord.Message) -> bool:
-        """Ignore ordinary messages; Qs reacts only to its own controls."""
-        return True
-
-    async def on_message_update(
-        self, before: discord.Message, after: discord.Message
-    ) -> bool:
-        """Ignore message edits to avoid refresh loops."""
-        return True
-
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Restore a deleted managed message without altering event data."""
-        return await self.publisher.restore_deleted({message.id})
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Restore managed messages even when absent from the message cache."""
-        if payload.guild_id != self.guild.id:
-            return False
-        return await self.publisher.restore_deleted({payload.message_id})
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Restore a batch of managed messages once per affected channel."""
-        if payload.guild_id != self.guild.id:
-            return False
-        return await self.publisher.restore_deleted(set(payload.message_ids))

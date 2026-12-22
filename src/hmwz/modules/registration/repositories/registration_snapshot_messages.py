@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from hmwz.db.models import RegistrationSnapshotMessage
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
+from hmwz.client.snapshots.contracts import SnapshotMessageReference
 
 _logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ class RegistrationSnapshotMessageRepository(SessionRepository):
     model_type = RegistrationSnapshotMessage
 
     @dataclass(frozen=True)
-    class _Data:
+    class _Data(SnapshotMessageReference):
         message_id: int
 
     @property

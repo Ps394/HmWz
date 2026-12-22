@@ -1,4 +1,4 @@
-"""Persistent Discord views for reusable overview buttons."""
+"""Persistent Discord views for client-managed overview buttons."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 
 import discord
 
-from hmwz.modules.overview.models import Overview
+from .models import Overview
 
 OverviewButtonCallback = Callable[[discord.Interaction, str, str], Awaitable[None]]
 

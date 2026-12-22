@@ -9,10 +9,8 @@ import discord
 
 from hmwz.i18n import t
 from hmwz.ui.messages import send_message
-from hmwz.ui.threads import edit_thread
 from hmwz.utils.interactions import log_guild
 
-from ..maintenance import existing_thread
 from ..models import Phase
 
 if TYPE_CHECKING:
@@ -47,7 +45,9 @@ class PhasePings:
                 "%s Qs participant ping role no longer exists.", log_guild(guild)
             )
             return False
-        thread = await existing_thread(module, channel_id, phase)
+        thread = await module.resources.open_thread(
+            guild, phase.thread_id, parent_id=channel_id
+        )
         if thread is None:
             _logger.warning(
                 "%s Missing phase thread for participant notification.",
@@ -63,8 +63,6 @@ class PhasePings:
                 thread.id,
             )
             return False
-        if thread.archived:
-            thread = await edit_thread(thread, archived=False)
         content = t(
             guild,
             "qs.admin.ping_phase_start",

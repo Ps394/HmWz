@@ -1,7 +1,11 @@
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
+import discord
 import pytest
 
+from hmwz.i18n import t
 from hmwz.i18n.loader import load_translation, load_translations
 
 
@@ -37,6 +41,25 @@ def test_load_translations_loads_json_catalogs_in_filename_order(
         "de": {"greeting": "Hallo"},
         "en": {"greeting": "Hello"},
     }
+
+
+def test_runtime_translation_reports_missing_key_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    guild = cast(
+        discord.Guild,
+        SimpleNamespace(preferred_locale=discord.Locale.american_english),
+    )
+
+    with caplog.at_level("WARNING"):
+        assert t(guild, "test.logging.missing_translation") == (
+            "test.logging.missing_translation"
+        )
+        assert t(guild, "test.logging.missing_translation") == (
+            "test.logging.missing_translation"
+        )
+
+    assert caplog.text.count("test.logging.missing_translation") == 1
 
 
 @pytest.mark.parametrize("language", ["de", "en"])

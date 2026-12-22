@@ -37,6 +37,7 @@
   "registration.setup.config.role_saved_refresh_error": "⚠️ The roles were removed, but the registration overview could not be refreshed.",
   "registration.setup.config.role_summary": "{role} · {permanence}",
   "registration.setup.config.roles": "🎭 Registration roles ({count})",
+  "registration.setup.config.save": "Save",
   "registration.setup.config.save_error": "❌ The change could not be saved.",
   "registration.setup.config.partial_save_error": "⚠️ Saving was only partially completed. Reopen setup and verify the current settings.",
   "registration.setup.config.role_count_invalid": "⚠️ Configure at least {minimum} and at most {maximum} registration roles.",

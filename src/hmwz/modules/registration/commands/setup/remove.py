@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import logging
+from typing import cast
 
 import discord
 from discord import app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
+from hmwz.client.resources import DiscordResources, resources_for
 from hmwz.ui.messages import send_initial_response
 from hmwz.i18n import CommandLocalizations, t
-from hmwz.utils.loaders import fetch_channel, fetch_member, fetch_message
+from hmwz.utils.loaders import fetch_channel, fetch_member
 from hmwz.utils.interactions import log_interaction
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import delete_temporary_message
@@ -151,12 +153,12 @@ class RegistrationRemoveConfirmation(EphemeralView):
 
             bot_user = interaction.client.user
             message_removal_failed = await self._remove_messages(
-                message_ids, bot_id=bot_user.id if bot_user is not None else None
+                message_ids,
+                bot_id=bot_user.id if bot_user is not None else None,
+                resources=resources_for(module),
             )
 
             overview = module._overview_for(self.channel_id)
-            for message_id in message_ids:
-                overview.forget_message(message_id)
 
             overview_module = getattr(module, "_overview_module", None)
             overview_id = getattr(overview, "overview_id", None)
@@ -209,7 +211,11 @@ class RegistrationRemoveConfirmation(EphemeralView):
         return failed
 
     async def _remove_messages(
-        self, message_ids: set[int], *, bot_id: int | None
+        self,
+        message_ids: set[int],
+        *,
+        bot_id: int | None,
+        resources: DiscordResources,
     ) -> bool:
         channel = await fetch_channel(self.guild, self.channel_id)
         if channel is None:
@@ -221,7 +227,6 @@ class RegistrationRemoveConfirmation(EphemeralView):
             )
             return True
 
-        failed = bot_id is None
         if bot_id is None:
             _logger.error(
                 "Could not identify the bot user to remove its messages from "
@@ -230,55 +235,11 @@ class RegistrationRemoveConfirmation(EphemeralView):
                 self.guild.id,
             )
 
-        handled_message_ids: set[int] = set()
-
-        async def delete_message(message: discord.Message) -> None:
-            """Delete a message and record whether the operation failed."""
-            nonlocal failed
-            handled_message_ids.add(message.id)
-            try:
-                await message.delete()
-            except discord.NotFound:
-                pass
-            except discord.HTTPException:
-                failed = True
-                _logger.exception(
-                    "Failed to delete registration message %s in channel %s.",
-                    message.id,
-                    self.channel_id,
-                )
-
-        for message_id in message_ids:
-            try:
-                message = await fetch_message(channel, message_id, raise_on_error=True)
-            except discord.NotFound:
-                handled_message_ids.add(message_id)
-                continue
-            except discord.HTTPException:
-                failed = True
-                _logger.exception(
-                    "Failed to delete registration message %s in channel %s.",
-                    message_id,
-                    self.channel_id,
-                )
-                continue
-            await delete_message(message)
-
-        if bot_id is not None:
-            try:
-                async for message in channel.history(limit=None):
-                    if (
-                        message.id not in handled_message_ids
-                        and message.author.id == bot_id
-                    ):
-                        await delete_message(message)
-            except discord.HTTPException:
-                failed = True
-                _logger.exception(
-                    "Failed to scan bot messages in registration channel %s.",
-                    self.channel_id,
-                )
-        return failed
+        return not await resources.remove_channel_messages(
+            cast(discord.TextChannel | discord.Thread, channel),
+            message_ids=message_ids,
+            author_id=bot_id,
+        )
 
     def _disable_buttons(self) -> None:
         for item in self.children:

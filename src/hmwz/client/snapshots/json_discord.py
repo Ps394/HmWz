@@ -1,24 +1,20 @@
-"""Discord delivery backend for JSON snapshots."""
+"""Client-owned Discord delivery backend for JSON snapshots."""
 
 from __future__ import annotations
 
 import io
 import json
 import logging
-from typing import TYPE_CHECKING
 
 import discord
 
+from hmwz.client.resources import DiscordResources, MessageSpec, resources_for
 from hmwz.db.repository import SessionRepository
-from hmwz.ui.messages import edit_message, send_message
-from hmwz.utils.loaders import fetch_channel, fetch_message
+from hmwz.ui.messages import send_message
+from hmwz.utils.loaders import fetch_channel
 
 from . import Snapshot
-
-if TYPE_CHECKING:
-    from hmwz.modules.registration.repositories import (
-        RegistrationSnapshotMessageRepository,
-    )
+from .contracts import SnapshotMessageStore
 
 _logger = logging.getLogger(__name__)
 
@@ -29,10 +25,12 @@ class DiscordJsonSnapshotExporter:
     def __init__(
         self,
         guild: discord.Guild,
-        snapshot_messages: RegistrationSnapshotMessageRepository | None = None,
+        snapshot_messages: SnapshotMessageStore | None = None,
+        resources: DiscordResources | None = None,
     ) -> None:
         self.guild = guild
         self.snapshot_messages = snapshot_messages
+        self.resources = resources
 
     async def export(self, snapshot: Snapshot) -> bool:
         """Serialize and deliver one snapshot as a JSON attachment."""
@@ -61,27 +59,9 @@ class DiscordJsonSnapshotExporter:
             "utf-8"
         )
         try:
-            existing_message = (
-                await self._startup_message(channel, snapshot)
-                if isinstance(channel, (discord.TextChannel, discord.Thread))
-                else None
-            )
-            file = discord.File(io.BytesIO(data), filename=snapshot.filename)
-            if existing_message is None:
-                message = await send_message(channel, file=file)
-            else:
-                message = await edit_message(existing_message, attachments=[file])
-            if message is None:
-                _logger.error(
-                    "%s Failed to send snapshot %s to channel %s.",
-                    SessionRepository.log_prefix(self.guild),
-                    snapshot.filename,
-                    snapshot.destination_channel_id,
-                )
-                return False
-            if self._is_startup_snapshot(snapshot):
-                if self.snapshot_messages is None:
-                    return True
+            if tracks_startup_snapshot:
+                if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+                    return False
                 source_channel_id = snapshot.payload["channel-id"]
                 if not isinstance(source_channel_id, int):
                     _logger.error(
@@ -90,14 +70,56 @@ class DiscordJsonSnapshotExporter:
                         snapshot.filename,
                     )
                     return False
-                return await self.snapshot_messages.set(
-                    guild=self.guild,
+                existing = await self._startup_message(
+                    channel,
                     source_channel_id=source_channel_id,
                     destination_channel_id=snapshot.destination_channel_id,
-                    message_id=message.id,
                 )
+
+                async def write_message_id(message_id: int | None) -> bool:
+                    if self.snapshot_messages is None:
+                        return False
+                    if message_id is None:
+                        return await self.snapshot_messages.remove(
+                            guild=self.guild,
+                            source_channel_id=source_channel_id,
+                            destination_channel_id=snapshot.destination_channel_id,
+                        )
+                    return await self.snapshot_messages.set(
+                        guild=self.guild,
+                        source_channel_id=source_channel_id,
+                        destination_channel_id=snapshot.destination_channel_id,
+                        message_id=message_id,
+                    )
+
+                await (self.resources or resources_for(self)).publish_message(
+                    key=(
+                        f"snapshot:{self.guild.id}:{source_channel_id}:"
+                        f"{snapshot.destination_channel_id}"
+                    ),
+                    target=channel,
+                    message_id=existing.id
+                    if existing is not None and not isinstance(existing, int)
+                    else existing,
+                    spec=MessageSpec(attachment=(snapshot.filename, data)),
+                    write_id=write_message_id,
+                    known_message=existing
+                    if not isinstance(existing, int) and existing is not None
+                    else None,
+                )
+                return True
+
+            file = discord.File(io.BytesIO(data), filename=snapshot.filename)
+            if await send_message(channel, file=file) is None:
+                _logger.error(
+                    "%s Failed to send snapshot %s to channel %s.",
+                    SessionRepository.log_prefix(self.guild),
+                    snapshot.filename,
+                    snapshot.destination_channel_id,
+                )
+                return False
             return True
-        except discord.HTTPException:
+        except (discord.HTTPException, RuntimeError):
             _logger.exception(
                 "%s Failed to send snapshot %s to channel %s.",
                 SessionRepository.log_prefix(self.guild),
@@ -109,30 +131,18 @@ class DiscordJsonSnapshotExporter:
     async def _startup_message(
         self,
         channel: discord.TextChannel | discord.Thread,
-        snapshot: Snapshot,
-    ) -> discord.Message | None:
-        if not self._is_startup_snapshot(snapshot) or self.snapshot_messages is None:
-            return None
-
-        source_channel_id = snapshot.payload["channel-id"]
-        if not isinstance(source_channel_id, int):
+        source_channel_id: int,
+        destination_channel_id: int,
+    ) -> discord.Message | int | None:
+        if self.snapshot_messages is None:
             return None
         saved_message = await self.snapshot_messages.get(
             guild=self.guild,
             source_channel_id=source_channel_id,
-            destination_channel_id=snapshot.destination_channel_id,
+            destination_channel_id=destination_channel_id,
         )
         if saved_message is not None:
-            try:
-                return await fetch_message(
-                    channel, saved_message.message_id, raise_on_error=True
-                )
-            except discord.NotFound:
-                await self.snapshot_messages.remove(
-                    guild=self.guild,
-                    source_channel_id=source_channel_id,
-                    destination_channel_id=snapshot.destination_channel_id,
-                )
+            return saved_message.message_id
 
         return await self._find_legacy_startup_message(
             channel,

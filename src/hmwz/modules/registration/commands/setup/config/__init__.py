@@ -237,16 +237,44 @@ class RegistrationConfigView(RegistrationSetupView):
         await interaction.delete_original_response()
 
     async def save(self, interaction: discord.Interaction) -> None:
+        _logger.info(
+            "%s - channel %s - user %s Registration setup save started.",
+            self.guild.id,
+            self.channel_id,
+            self.draft.owner_id,
+        )
         await interaction.response.defer()
-        if not await _save_registration_draft(self.draft, interaction):
+        result = await _save_registration_draft(self.draft, interaction)
+        if result is None:
+            _logger.warning(
+                "%s - channel %s - user %s Registration setup save was rejected.",
+                self.guild.id,
+                self.channel_id,
+                self.draft.owner_id,
+            )
             return
         self.stop()
         await interaction.delete_original_response()
         await send_followup(
             interaction,
-            t(interaction, "registration.setup.config.saved"),
+            result,
             ephemeral=True,
         )
+        if result == t(interaction, "registration.setup.config.saved"):
+            _logger.info(
+                "%s - user %s Registration setup saved for channel %s.",
+                self.guild.id,
+                self.draft.owner_id,
+                self.channel_id,
+            )
+        else:
+            _logger.warning(
+                "%s - user %s Registration setup saved with a follow-up warning "
+                "for channel %s.",
+                self.guild.id,
+                self.draft.owner_id,
+                self.channel_id,
+            )
 
 
 class RegistrationExportChannelSelect(discord.ui.ChannelSelect):

@@ -1,4 +1,4 @@
-"""Persistence repositories for the overview service."""
+"""Persistence repositories for the client overview service."""
 
 from .overview import OverviewRepository
 

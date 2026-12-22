@@ -22,6 +22,11 @@ class Configuration:
     ping_settings: PingSettings = PingSettings()
     hs_webhook_active: bool = False
     hs_corporation_name: str | None = None
+    mission_enabled: bool = False
+    mission_thread_id: int | None = None
+    ice_planet_boost_enabled: bool = False
+    ice_planet_boost_thread_id: int | None = None
+    ice_planet_boost_message_id: int | None = None
 
     @property
     def eruption_end(self) -> int:

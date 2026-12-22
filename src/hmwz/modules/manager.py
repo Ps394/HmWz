@@ -9,7 +9,7 @@ import discord
 
 from hmwz import events
 
-from .protocols import ModuleProtocol, Modules, ModuleType, MessageModuleProtocol
+from .protocols import ContentModuleProtocol, ModuleProtocol, Modules, ModuleType
 from .registry import REGISTRY
 
 _logger = logging.getLogger(__name__)
@@ -48,6 +48,12 @@ class Manager:
                         f"{guild.name} ({guild.id}) - Failed to create module {getattr(factory, '__name__', factory)}: {e}"
                     )
             self._modules_by_guild[guild.id] = modules
+            _logger.info(
+                "%s Created %s domain module(s): %s.",
+                self._guild_label(guild),
+                len(modules),
+                ", ".join(module.__class__.__name__ for module in modules),
+            )
         return self._modules_by_guild[guild.id]
 
     async def get_module(self, guild: discord.Guild, module_type: ModuleType):
@@ -75,7 +81,10 @@ class Manager:
     async def startup(self) -> None:
         """Initialize modules for all currently connected guilds."""
         await asyncio.gather(*(self.init_guild(guild) for guild in self.client.guilds))
-        _logger.info("Module manager startup complete.")
+        _logger.info(
+            "Module manager startup complete for %s guild(s).",
+            len(self.client.guilds),
+        )
 
     async def close(self) -> None:
         """Stop optional background workers owned by guild modules."""
@@ -100,12 +109,6 @@ class Manager:
                 if handler is not None:
                     await handler()
 
-    async def on_message_create(self, message: discord.Message) -> bool:
-        """Dispatch a newly created Discord message to guild modules."""
-        if message.guild is None:
-            return True
-        return await self._dispatch(message.guild, "on_message_create", message)
-
     async def on_guild_timezone_update(self, guild: discord.Guild) -> bool:
         """Refresh modules after a guild's shared timezone changes."""
         return await self._dispatch(guild, "on_guild_timezone_update")
@@ -119,9 +122,25 @@ class Manager:
         modules = await self.get_modules(guild)
         for module in modules:
             try:
-                await module.sync(startup=True)
-                if isinstance(module, MessageModuleProtocol):
-                    await module.ensure()
+                synced = await module.sync(startup=True)
+                if isinstance(module, ContentModuleProtocol):
+                    ensured = await module.ensure()
+                else:
+                    ensured = True
+                if synced and ensured:
+                    _logger.info(
+                        "%s Initialized %s.",
+                        self._guild_label(guild),
+                        module.__class__.__name__,
+                    )
+                else:
+                    _logger.warning(
+                        "%s Initialization incomplete for %s (sync=%s, ensure=%s).",
+                        self._guild_label(guild),
+                        module.__class__.__name__,
+                        synced,
+                        ensured,
+                    )
             except Exception as e:
                 _logger.exception(
                     f"{guild.name} ({guild.id}) - Failed to initialize module {module.__class__.__name__}: {e}"
@@ -141,15 +160,37 @@ class Manager:
         status = True
         for module in modules:
             try:
-                await module.sync(startup=startup)
-                if isinstance(module, MessageModuleProtocol):
-                    await module.ensure()
+                synced = await module.sync(startup=startup)
+                if isinstance(module, ContentModuleProtocol):
+                    ensured = await module.ensure()
+                else:
+                    ensured = True
+                if not synced or not ensured:
+                    _logger.warning(
+                        "%s Synchronization incomplete for %s (sync=%s, ensure=%s).",
+                        self._guild_label(guild),
+                        module.__class__.__name__,
+                        synced,
+                        ensured,
+                    )
+                    status = False
+                else:
+                    _logger.debug(
+                        "%s Synchronized %s.",
+                        self._guild_label(guild),
+                        module.__class__.__name__,
+                    )
             except Exception as e:
                 _logger.exception(
                     f"{guild.name} ({guild.id}) - Failed to sync module {module.__class__.__name__}: {e}"
                 )
                 status = False
         return status
+
+    @staticmethod
+    def _guild_label(guild: discord.Guild) -> str:
+        """Return a stable guild label for log messages."""
+        return f"{guild.name} ({guild.id})"
 
     async def _dispatch(self, guild: discord.Guild, method_name: str, *args) -> bool:
         """Dispatch an event handler to every module associated with a guild.
@@ -237,28 +278,3 @@ class Manager:
         if guild is None:
             return False
         return await self._dispatch(guild, "on_raw_member_remove", payload)
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Dispatch a raw message-deletion event when its guild is cached."""
-        guild = self.client.get_guild(payload.guild_id)
-        if guild is None:
-            return False
-        return await self._dispatch(guild, "on_raw_message_delete", payload)
-
-    async def on_raw_thread_delete(self, payload: events.RawThreadDeleteEvent) -> bool:
-        """Dispatch raw thread deletions to modules that own persistent threads."""
-        guild = self.client.get_guild(payload.guild_id)
-        if guild is None:
-            return False
-        return await self._dispatch(guild, "on_raw_thread_delete", payload)
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Dispatch a raw bulk message-deletion event when its guild is cached."""
-        guild = self.client.get_guild(payload.guild_id)
-        if guild is None:
-            return False
-        return await self._dispatch(guild, "on_raw_bulk_message_delete", payload)

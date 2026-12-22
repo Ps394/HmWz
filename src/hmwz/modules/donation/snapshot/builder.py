@@ -7,7 +7,7 @@ from typing import Literal
 
 import discord
 
-from hmwz.modules.snapshots import Snapshot
+from hmwz.client.snapshots import Snapshot
 
 from ..models import DonationChannel
 from ..repositories import DonationRepository

@@ -37,6 +37,7 @@
   "registration.setup.config.role_saved_refresh_error": "⚠️ Die Rollen wurden entfernt, aber die Anmeldungsübersicht konnte nicht aktualisiert werden.",
   "registration.setup.config.role_summary": "{role} · {permanence}",
   "registration.setup.config.roles": "🎭 Anmelderollen ({count})",
+  "registration.setup.config.save": "Speichern",
   "registration.setup.config.save_error": "❌ Die Änderung konnte nicht gespeichert werden.",
   "registration.setup.config.partial_save_error": "⚠️ Das Speichern wurde teilweise ausgeführt. Bitte öffne das Setup erneut und prüfe die aktuellen Einstellungen.",
   "registration.setup.config.role_count_invalid": "⚠️ Es müssen mindestens {minimum} und höchstens {maximum} Anmelderollen festgelegt sein.",

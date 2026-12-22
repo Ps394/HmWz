@@ -21,6 +21,7 @@ from hmwz.modules.hs.qs.commands import QsGroup
 from hmwz.modules.hs.qs.models import BaseReport, Configuration, Phase, PingSettings
 from hmwz.modules.hs.qs.models.ping_settings import PING_EVENTS, PingEvent
 from hmwz.modules.hs.qs.commands.maintenance import QsMaintenanceConfirmation
+from hmwz.modules.hs.player_matching import resolve_hs_player
 from hmwz.modules.hs.qs.module import QsModule
 from hmwz.modules.hs.qs.notifications import QsNotifications
 from hmwz.modules.hs.qs.overview import (
@@ -44,6 +45,7 @@ from hmwz.modules.hs.qs.setup import (
     PhaseSelect,
     PhaseTimeButton,
     PhaseTimeModal,
+    OptionalThreadToggleButton,
     QsRoleSelection,
     QsSetupView,
     PingButton,
@@ -51,11 +53,11 @@ from hmwz.modules.hs.qs.setup import (
     SetupButton,
 )
 from hmwz.modules.hs.qs.snapshot_processor import HsWebhookBaseDestroyedProcessor
-from hmwz.modules.snapshots import SnapshotDocument, SnapshotProcessorRegistry
-from hmwz.modules.snapshots.discord_reader import DiscordJsonSnapshotReader
-from hmwz.modules.snapshots.module import SnapshotModule
-from hmwz.modules.snapshots.processing import SnapshotProcessing
-from hmwz.modules.snapshots.storage import TemporarySnapshotStore
+from hmwz.client.snapshots import SnapshotDocument, SnapshotProcessorRegistry
+from hmwz.client.snapshots.discord_reader import DiscordJsonSnapshotReader
+from hmwz.client.snapshots import SnapshotService
+from hmwz.client.snapshots.processing import SnapshotProcessing
+from hmwz.client.snapshots.storage import TemporarySnapshotStore
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
 from hmwz.modules.manager import Manager
@@ -427,6 +429,8 @@ async def test_setup_menu_keeps_overview_and_separates_phase_controls(
                 "HS-Webhook",
                 "Speichern",
                 "Abbrechen",
+                "Mission-Thread",
+                "Eisplanet-Boost-Thread",
             ]
         )
     else:
@@ -441,10 +445,14 @@ async def test_setup_menu_keeps_overview_and_separates_phase_controls(
                 "HS webhook",
                 "Save",
                 "Cancel",
+                "Mission thread",
+                "Ice planet boost thread",
             ]
         )
     assert [item.label for item in panel.children] == expected
-    assert all(isinstance(item, SetupButton) and item.emoji for item in panel.children)
+    assert all(item.emoji for item in panel.children)
+    if reset_mode:
+        assert all(isinstance(item, SetupButton) for item in panel.children)
     assert all(len(row["components"]) <= 5 for row in panel.to_components())
     summary = panel.embed().to_dict()["fields"]
     assert all(len(field["value"]) <= 1024 for field in summary)
@@ -584,7 +592,7 @@ async def test_setup_role_and_date_actions_keep_the_overview(
     assert panel.date == "2026-11-02"
     assert panel.eruption_start == int(datetime(2026, 11, 2, tzinfo=UTC).timestamp())
     assert context.response.edit_message.await_args.kwargs["view"] is panel
-    assert len(panel.children) == 7
+    assert len(panel.children) == 9
     panel.stop()
 
 
@@ -931,9 +939,7 @@ async def test_deleted_overview_restored_without_losing_data(
     await module.qs.report(10, 20, 1, 100, game_account(100), "Player", 1)
     configuration = await module.qs.get(10, 20)
     del environment.messages[configuration.message_id]
-    assert await module.on_raw_message_delete(
-        SimpleNamespace(guild_id=10, message_id=configuration.message_id)
-    )
+    assert await module.resources.restore_deleted_messages({configuration.message_id})
     new_configuration = await module.qs.get(10, 20)
     assert new_configuration.message_id != configuration.message_id
     assert await module.qs.members(10, 20, 1) == (100,)
@@ -948,9 +954,7 @@ async def test_deleted_phase_thread_restored_and_link_updated(
     phase = (await module.qs.phases(10, 20))[0]
     del environment.threads[phase.thread_id]
     del environment.messages[phase.message_id]
-    assert await module.on_raw_thread_delete(
-        SimpleNamespace(guild_id=10, thread_id=phase.thread_id)
-    )
+    assert await module.resources.restore_deleted_threads({phase.thread_id})
     replacement = (await module.qs.phases(10, 20))[0]
     assert replacement.thread_id != phase.thread_id
     assert replacement.message_id != phase.message_id
@@ -2204,17 +2208,15 @@ def test_catalogs_cover_all_new_qs_keys_in_both_languages() -> None:
 
 
 @pytest.mark.asyncio
-async def test_manager_routes_raw_phase_thread_deletion(
+async def test_client_routes_raw_phase_thread_deletion(
     environment: SimpleNamespace,
 ) -> None:
-    client = Mock()
-    client.get_guild.return_value = environment.guild
-    manager = Manager(client)
-    receiver = SimpleNamespace(on_raw_thread_delete=AsyncMock(return_value=True))
-    manager._modules_by_guild[10] = [receiver]
+    client = SimpleNamespace(
+        resources=SimpleNamespace(restore_deleted_threads=AsyncMock(return_value=True))
+    )
     payload = SimpleNamespace(guild_id=10, thread_id=123)
-    assert await manager.on_raw_thread_delete(payload)
-    receiver.on_raw_thread_delete.assert_awaited_once_with(payload)
+    await Client.on_raw_thread_delete(client, payload)
+    client.resources.restore_deleted_threads.assert_awaited_once_with({123})
 
 
 @pytest.mark.asyncio
@@ -2324,6 +2326,259 @@ async def test_reset_preserves_threads_clears_all_messages_data_and_notification
 
 
 @pytest.mark.asyncio
+async def test_optional_threads_are_created_with_read_only_boost_overview(
+    environment: SimpleNamespace,
+) -> None:
+    assert await environment.module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        mission_enabled=True,
+        ice_planet_boost_enabled=True,
+    )
+    configuration = await environment.module.qs.get(10, 20)
+    assert configuration is not None
+    assert configuration.mission_enabled
+    assert configuration.ice_planet_boost_enabled
+    mission = environment.threads[configuration.mission_thread_id]
+    boost = environment.threads[configuration.ice_planet_boost_thread_id]
+    mission_messages = [
+        message
+        for message in environment.messages.values()
+        if message.channel is mission
+    ]
+    assert all("embeds" not in message.sent_kwargs for message in mission_messages)
+    assert any(
+        "Dieser Qs-Thread ist bereit" in message.sent_kwargs.get("content", "")
+        for message in mission_messages
+    )
+    overview_messages = [
+        message
+        for message in environment.messages.values()
+        if message.channel is boost and "embeds" in message.sent_kwargs
+    ]
+    assert len(overview_messages) == 1
+    assert overview_messages[0].sent_kwargs["embeds"][0].title == (
+        "🧊 Eisplanet Boost · 0 von 80"
+    )
+    boost.edit.assert_any_await(locked=True)
+    assert mission.send.await_args.kwargs["content"] == (
+        "<@&30> · Dieser Qs-Thread ist bereit."
+    )
+    boost_content_calls = [
+        call.kwargs["content"]
+        for call in boost.send.await_args_list
+        if "content" in call.kwargs
+    ]
+    assert boost_content_calls == [
+        "<@&30> · Dieser Qs-Thread ist bereit."
+    ]
+    overview = environment.messages[configuration.message_id]
+    overview_edit = overview.edit.await_args
+    overview_fields = overview_edit.kwargs["embeds"][0].fields
+    optional_field = next(
+        field for field in overview_fields if field.name == "💬 Zusätzliche Threads"
+    )
+    assert f"<#{configuration.mission_thread_id}>" in optional_field.value
+    assert f"<#{configuration.ice_planet_boost_thread_id}>" in optional_field.value
+    ready_text = "<@&30> · Dieser Qs-Thread ist bereit."
+    mission_ready_pings = sum(
+        call.kwargs.get("content") == ready_text
+        for call in mission.send.await_args_list
+    )
+    boost_ready_pings = sum(
+        call.kwargs.get("content") == ready_text
+        for call in boost.send.await_args_list
+    )
+    await mission.send(content="missionsbesprechung")
+    await boost.send(content="unrelated")
+    assert await environment.module.reset_tool(
+        20,
+        "2026-11-02",
+        (0, 2, 4, 6, 22),
+        eruption_start=1793577600,
+        durations=(2,) * 5,
+    )
+    refreshed = await environment.module.qs.get(10, 20)
+    assert refreshed is not None
+    assert refreshed.mission_thread_id == configuration.mission_thread_id
+    assert refreshed.ice_planet_boost_thread_id == (
+        configuration.ice_planet_boost_thread_id
+    )
+    mission.purge.assert_awaited()
+    boost.purge.assert_awaited()
+    assert (
+        sum(
+            call.kwargs.get("content") == ready_text
+            for call in mission.send.await_args_list
+        )
+        == mission_ready_pings + 1
+    )
+    assert (
+        sum(
+            call.kwargs.get("content") == ready_text
+            for call in boost.send.await_args_list
+        )
+        == boost_ready_pings + 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_optional_thread_toggles_are_persisted_from_setup(
+    environment: SimpleNamespace,
+) -> None:
+    panel = await setup_view(environment.module, 20, 100)
+    context = interaction(environment)
+    for kind in ("mission", "ice_planet_boost"):
+        toggle = next(
+            item
+            for item in panel.children
+            if isinstance(item, OptionalThreadToggleButton) and item.kind == kind
+        )
+        await toggle.callback(context)
+    with patch.object(panel, "finish", AsyncMock()):
+        await setup_button(panel, "save").callback(context)
+    configuration = await environment.module.qs.get(10, 20)
+    assert configuration is not None
+    assert configuration.mission_enabled
+    assert configuration.ice_planet_boost_enabled
+    panel.stop()
+
+
+@pytest.mark.asyncio
+async def test_boost_snapshot_is_deduplicated_and_updates_read_only_overview(
+    environment: SimpleNamespace,
+) -> None:
+    assert await environment.module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        hs_webhook_active=True,
+        hs_corporation_name="Hinterm Mars",
+        ice_planet_boost_enabled=True,
+    )
+    document = SnapshotDocument(
+        source_type="discord",
+        source_id="boost-1",
+        guild_id=10,
+        sha256="event-key-1",
+        payload={
+            "EventType": "QuantumStarArtifactBoosted",
+            "Timestamp": "2026-11-01T01:00:00Z",
+            "Corporation": {"CorporationName": "Hinterm Mars"},
+            "Player": {"PlayerID": "ignored", "PlayerName": "Account-100"},
+        },
+    )
+    assert await environment.module.hs_boost_processor.process(document)
+    assert await environment.module.hs_boost_processor.process(document)
+    renamed_document = SnapshotDocument(
+        source_type="discord",
+        source_id="boost-2",
+        guild_id=10,
+        sha256="event-key-2",
+        payload={
+            "EventType": "QuantumStarArtifactBoosted",
+            "Timestamp": "2026-11-01T02:00:00Z",
+            "Corporation": {"CorporationName": "Hinterm Mars"},
+            "Player": {"PlayerID": "different", "PlayerName": "Account 100"},
+        },
+    )
+    assert await environment.module.hs_boost_processor.process(renamed_document)
+    participants = await environment.module.qs.boost_participants(10, 20)
+    assert [(item.player_name, item.boosts) for item in participants] == [
+        ("Account-100", 2)
+    ]
+    configuration = await environment.module.qs.get(10, 20)
+    assert configuration is not None
+    message = environment.messages[configuration.ice_planet_boost_message_id]
+    edited = message.edit.await_args.kwargs["embeds"][0]
+    assert edited.title == (
+        "🧊 Eisplanet Boost · 2 von 80"
+    )
+    assert "Account-100 · **2 Boosts**" in edited.description
+
+
+@pytest.mark.asyncio
+async def test_event_notifications_use_mission_thread_when_enabled(
+    environment: SimpleNamespace,
+) -> None:
+    assert await environment.module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        mission_enabled=True,
+    )
+    configuration = await environment.module.qs.get(10, 20)
+    assert configuration is not None
+    mission = environment.threads[configuration.mission_thread_id]
+    channel_sends = environment.channel.send.await_count
+
+    assert await environment.module.pings.ping(20, event="start")
+
+    assert environment.channel.send.await_count == channel_sends
+    assert mission.send.await_args.kwargs["content"] == (
+        "<@&30> · Die Eruption beginnt jetzt."
+    )
+
+
+@pytest.mark.asyncio
+async def test_eruption_start_pings_each_enabled_auxiliary_thread_once(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.configure(
+        20,
+        30,
+        "2026-11-01",
+        (0, 2, 4, 6, 22),
+        mission_enabled=True,
+        ice_planet_boost_enabled=True,
+    )
+    configuration = await module.qs.get(10, 20)
+    assert configuration is not None
+    mission = environment.threads[configuration.mission_thread_id]
+    boost = environment.threads[configuration.ice_planet_boost_thread_id]
+    mission_count = mission.send.await_count
+    boost_count = boost.send.await_count
+    start = configuration.eruption_start
+
+    await module.notifications.tick(start + 1, start - 1)
+
+    assert mission.send.await_count == mission_count + 1
+    assert boost.send.await_count == boost_count + 1
+    assert mission.send.await_args.kwargs["content"] == (
+        "<@&30> · Die Eruption beginnt jetzt."
+    )
+    assert boost.send.await_args.kwargs["content"] == (
+        "<@&30> · Dieser Qs-Thread ist bereit."
+    )
+
+
+@pytest.mark.asyncio
+async def test_hs_player_utility_resolves_unique_display_name(
+    environment: SimpleNamespace,
+) -> None:
+    member = Mock(spec=discord.Member)
+    member.id = 4242
+    member.display_name = "Moon [Pilot]"
+    environment.guild.members = [member]
+
+    resolved = await resolve_hs_player(
+        guild=environment.guild,
+        game_accounts=environment.module.game_accounts,
+        player_name="moon pilot",
+    )
+
+    assert resolved is not None
+    assert resolved.member_id == 4242
+    assert resolved.game_account is None
+    assert resolved.display_name == "Moon [Pilot]"
+
+
+@pytest.mark.asyncio
 async def test_remove_deletes_only_managed_resources_and_data(
     environment: SimpleNamespace,
 ) -> None:
@@ -2387,9 +2642,7 @@ async def test_partial_cleanup_blocks_restoration_and_is_retryable(
     configuration = await module.qs.get(10, 20)
     assert configuration.state == ("removing" if action == "remove" else "resetting")
     sends = environment.channel.send.await_count
-    assert await module.on_raw_message_delete(
-        SimpleNamespace(guild_id=10, message_id=configuration.message_id)
-    )
+    assert await module.resources.restore_deleted_messages({configuration.message_id})
     assert await module.ensure()
     assert environment.channel.send.await_count == sends
     operation.side_effect = original
@@ -2850,9 +3103,7 @@ async def test_deleted_participant_embed_is_restored_without_duplicate_status(
     phase = (await module.qs.phases(10, 20))[0]
     old_id = phase.members_message_id
     del environment.messages[old_id]
-    assert await module.on_raw_message_delete(
-        SimpleNamespace(guild_id=10, message_id=old_id)
-    )
+    assert await module.resources.restore_deleted_messages({old_id})
     restored = (await module.qs.phases(10, 20))[0]
     assert restored.members_message_id != old_id
     assert restored.message_id == phase.message_id
@@ -3711,10 +3962,10 @@ async def test_snapshot_reader_reads_every_json_attachment(
 
 
 @pytest.mark.asyncio
-async def test_snapshot_module_processes_every_message_document(
+async def test_snapshot_service_processes_every_message_document(
     environment: SimpleNamespace,
 ) -> None:
-    module = SnapshotModule(environment.guild, environment.client)
+    module = SnapshotService(environment.guild, environment.client)
     documents = tuple(
         SnapshotDocument(
             source_type="discord",

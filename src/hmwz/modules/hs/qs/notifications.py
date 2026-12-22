@@ -91,6 +91,17 @@ class QsNotifications:
                             )
                         self.pending.discard(key)
                     elif await module.pings.ping(current.channel_id, event=event):
+                        if event == "start":
+                            excluded = (
+                                {current.mission_thread_id}
+                                if current.mission_enabled
+                                and current.mission_thread_id is not None
+                                else set()
+                            )
+                            if not await module.publisher.ping_auxiliary_threads(
+                                current.channel_id, exclude=excluded
+                            ):
+                                continue
                         if not await module.qs.notified(
                             module.guild.id, current.channel_id, event
                         ):

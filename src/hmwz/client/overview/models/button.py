@@ -1,4 +1,4 @@
-"""Data model for buttons configured on an overview."""
+"""Data model for buttons configured on a client overview."""
 
 from __future__ import annotations
 

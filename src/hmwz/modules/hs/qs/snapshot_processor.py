@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
-import unicodedata
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-import discord
-from sqlalchemy import select
-
-from hmwz.modules.snapshots import SnapshotDocument, SnapshotProcessor
-from hmwz.db.models import MemberGameAccount
+from hmwz.client.snapshots import SnapshotDocument, SnapshotProcessor
+from hmwz.modules.hs.player_matching import (
+    normalize_hs_player_name,
+    resolve_hs_player,
+)
 
 from .phases.bases.service import (
     BaseLimitReached,
@@ -61,7 +62,7 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             _logger.warning("HS base snapshot has no valid PlayerName.")
             return False
         player_name = player_name.strip()
-        player_key = self._normalize_player_name(player_name)
+        player_key = normalize_hs_player_name(player_name)
         if not player_key:
             _logger.warning("HS base snapshot has no matchable PlayerName.")
             return False
@@ -86,7 +87,11 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             if phase_index is None:
                 continue
 
-            mapping = await self._resolve_player(player_name=player_name)
+            mapping = await resolve_hs_player(
+                guild=self.module.guild,
+                game_accounts=self.module.game_accounts,
+                player_name=player_name,
+            )
             try:
                 if mapping is None:
                     result = await self.module.bases.record_external_base(
@@ -97,12 +102,11 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
                         created_at=timestamp,
                     )
                 else:
-                    member_id, game_account = mapping
                     result = await self.module.bases.record_base(
                         configuration.channel_id,
                         phase_index,
-                        member_id,
-                        game_account,
+                        mapping.member_id,
+                        mapping.game_account,
                         player_name,
                         created_at=timestamp,
                     )
@@ -142,65 +146,6 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
                 )
         return processed
 
-    async def _resolve_player(
-        self,
-        *,
-        player_name: str,
-    ) -> tuple[int, str | None] | None:
-        exact_name = player_name.strip().casefold()
-        normalized_name = self._normalize_player_name(player_name)
-        async with self.module.game_accounts.session_factory() as session:
-            records = (
-                await session.scalars(
-                    select(MemberGameAccount).where(
-                        MemberGameAccount.guild == self.module.guild.id
-                    )
-                )
-            ).all()
-        candidates: set[tuple[int, str | None]] = set()
-        for record in records:
-            account = record.account.strip()
-            if account.casefold() == exact_name:
-                candidates.add((record.member, record.account))
-        if len(candidates) == 1:
-            return candidates.pop()
-        if not candidates:
-            for record in records:
-                if self._normalize_player_name(record.account) == normalized_name:
-                    candidates.add((record.member, record.account))
-            if len(candidates) == 1:
-                return candidates.pop()
-
-        members = getattr(self.module.guild, "members", None)
-        if not isinstance(members, (list, tuple, set)):
-            members = tuple()
-        for member in members:
-            if not isinstance(member, discord.Member):
-                continue
-            display_name = getattr(member, "display_name", "")
-            if isinstance(display_name, str) and (
-                display_name.strip().casefold() == exact_name
-                or self._normalize_player_name(display_name) == normalized_name
-            ):
-                candidates.add((member.id, None))
-        if len(candidates) == 1:
-            return candidates.pop()
-        if len(candidates) > 1:
-            _logger.warning(
-                "HS base snapshot player %r matched multiple Discord identities.",
-                player_name,
-            )
-        return None
-
-    @staticmethod
-    def _normalize_player_name(value: str) -> str:
-        normalized = unicodedata.normalize("NFKC", value).casefold()
-        return "".join(
-            character
-            for character in normalized
-            if unicodedata.category(character)[0] in {"L", "N"}
-        )
-
     @staticmethod
     def _timestamp(value: object) -> int | None:
         if not isinstance(value, str):
@@ -227,3 +172,93 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             ):
                 return index
         return None
+
+
+class HsWebhookArtifactBoostedProcessor(SnapshotProcessor):
+    """Apply one QuantumStarArtifactBoosted event to optional QS overviews."""
+
+    def __init__(self, module: QsModule) -> None:
+        self.module = module
+
+    async def process(self, document: SnapshotDocument) -> bool:
+        payload = document.payload
+        if payload.get("EventType") != "QuantumStarArtifactBoosted":
+            return False
+        timestamp = HsWebhookBaseDestroyedProcessor._timestamp(
+            payload.get("Timestamp")
+        )
+        if timestamp is None:
+            _logger.warning("HS boost snapshot has no valid Timestamp.")
+            return False
+        corporation = self._mapping_string(payload.get("Corporation"), "CorporationName")
+        player_name = self._mapping_string(payload.get("Player"), "PlayerName")
+        if corporation is None or player_name is None:
+            _logger.warning(
+                "HS boost snapshot has no valid CorporationName or PlayerName."
+            )
+            return False
+        mapping = await resolve_hs_player(
+            guild=self.module.guild,
+            game_accounts=self.module.game_accounts,
+            player_name=player_name,
+        )
+        resolved_name = mapping.display_name if mapping is not None else player_name
+        event_key = self._event_key(document)
+        processed = False
+        for configuration in await self.module.qs.all(self.module.guild.id):
+            if (
+                not configuration.ice_planet_boost_enabled
+                or not configuration.hs_webhook_active
+                or configuration.hs_corporation_name is None
+                or configuration.hs_corporation_name.strip().casefold()
+                != corporation.casefold()
+                or not (
+                    configuration.eruption_start
+                    <= timestamp
+                    < configuration.eruption_end
+                )
+            ):
+                continue
+            inserted = await self.module.qs.add_boost(
+                self.module.guild.id,
+                configuration.channel_id,
+                event_key,
+                resolved_name,
+                timestamp,
+            )
+            processed = True
+            if inserted:
+                async with self.module.publisher.lock(configuration.channel_id):
+                    if not await self.module.publisher.refresh(
+                        configuration.channel_id,
+                        signup_phases=set(),
+                        base_phases=set(),
+                        ice_boost=True,
+                    ):
+                        _logger.warning(
+                            "HS boost event was saved but its QS overview could "
+                            "not be refreshed for channel %s.",
+                            configuration.channel_id,
+                        )
+        return processed
+
+    @staticmethod
+    def _mapping_string(value: object, key: str) -> str | None:
+        if not isinstance(value, dict):
+            return None
+        result = value.get(key)
+        if not isinstance(result, str) or not result.strip():
+            return None
+        return result.strip()
+
+    @staticmethod
+    def _event_key(document: SnapshotDocument) -> str:
+        if document.sha256:
+            return document.sha256
+        encoded = json.dumps(
+            document.payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode()
+        return hashlib.sha256(encoded).hexdigest()

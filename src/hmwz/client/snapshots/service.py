@@ -8,12 +8,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import events
 from hmwz.db.runtime import DatabaseBackend
-from hmwz.modules.module import Module
-from hmwz.modules.protocols import MessageModuleProtocol
-from hmwz.modules.registry import register
-
 from .discord_reader import DiscordJsonSnapshotReader
 from .errors import SnapshotError
 from .processing import SnapshotProcessing
@@ -27,17 +22,15 @@ if TYPE_CHECKING:
     from hmwz.client import Client
 
 
-@register
-class SnapshotModule(Module, MessageModuleProtocol):
-    """Own centrally configured channels for snapshot transport."""
-
-    module_key = "snapshot"
+class SnapshotService:
+    """Client-owned guild service for snapshot transport and processing."""
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
-        super().__init__(guild, client)
-        database = self.database
+        self.guild = guild
+        self.client = client
+        database = getattr(client, "_database", None)
         if not isinstance(database, DatabaseBackend):
-            raise RuntimeError("Snapshot module requires a database.")
+            raise RuntimeError("Snapshot service requires a database.")
         self.database_backend = database
         self.repository = SnapshotRepository(database)
         self.reader = DiscordJsonSnapshotReader(guild)
@@ -97,33 +90,6 @@ class SnapshotModule(Module, MessageModuleProtocol):
             or not message.attachments
             or await self._validate_message(message)
         )
-
-    async def on_message_update(
-        self, before: discord.Message, after: discord.Message
-    ) -> bool:
-        """Ignore message edits; inbound snapshots are handled on creation."""
-        del before
-        del after
-        return True
-
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Keep temporary snapshot data when a Discord source message is deleted."""
-        del message
-        return True
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Keep temporary snapshot data for raw deletion events."""
-        del payload
-        return True
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Keep temporary snapshot data for raw bulk deletion events."""
-        del payload
-        return True
 
     async def _validate_message(self, message: discord.Message) -> bool:
         try:

@@ -405,30 +405,6 @@ class DonationRepository(SessionRepository):
             )
             return None
 
-    async def get_channels_by_ranking_message(
-        self, *, guild: discord.Guild, message_ids: tuple[int, ...]
-    ) -> tuple[DonationChannel, ...]:
-        """Return channel settings whose ranking message is one of the given IDs."""
-        if not message_ids:
-            return ()
-        try:
-            async with self.session_factory() as session:
-                rows = (
-                    await session.scalars(
-                        select(DonationChannelRecord).where(
-                            DonationChannelRecord.guild == guild.id,
-                            DonationChannelRecord.ranking_message.in_(message_ids),
-                        )
-                    )
-                ).all()
-            return tuple(self._row_to_channel(row) for row in rows)
-        except SQLAlchemyError:
-            _logger.exception(
-                "%s Failed to look up donation ranking messages.",
-                self.log_prefix(guild),
-            )
-            return ()
-
     async def set_message(
         self,
         *,

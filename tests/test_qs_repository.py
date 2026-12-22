@@ -55,6 +55,7 @@ async def test_independent_schema_and_exact_five_phases(
         "HsQsPhases",
         "HsQsMembers",
         "HsQsBases",
+        "HsQsBoosts",
         "GameAccounts",
     }
     phases = await repository.phases(10, 20)
@@ -374,7 +375,8 @@ async def test_configuration_update_retains_event_data(
     assert await repository.toggle(10, 20, 1, 100)
     await repository.report(10, 20, 1, 100, "Account-100", "Player", 123)
     assert await repository.save_thread(10, 20, 1, 300, 301)
-    assert await repository.save_messages(10, 20, 200, 201)
+    assert await repository.save_overview_message(10, 20, 200)
+    assert await repository.save_bases_message(10, 20, 201)
     await repository.configure(10, 20, 31, "2026-11-02", "UTC", (3600,) * 5)
     configuration = await repository.get(10, 20)
     assert configuration is not None

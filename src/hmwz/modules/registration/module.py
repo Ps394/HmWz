@@ -18,12 +18,12 @@ from hmwz.i18n import t
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import (
     MemberModuleProtocol,
-    MessageModuleProtocol,
+    ContentModuleProtocol,
     RoleModuleProtocol,
 )
-from hmwz.modules.overview import OverviewModule
+from hmwz.client.overview import OverviewService
 from hmwz.modules.registry import register
-from hmwz.modules.snapshots.repositories import SnapshotRepository
+from hmwz.client.snapshots.repositories import SnapshotRepository
 from hmwz.modules.registration.snapshot import (
     RegistrationEventType,
     RegistrationSnapshotExporter,
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 @register
 class RegistrationModule(
-    Module, MessageModuleProtocol, RoleModuleProtocol, MemberModuleProtocol
+    Module, ContentModuleProtocol, RoleModuleProtocol, MemberModuleProtocol
 ):
     """Guild-scoped module for independent registration configurations."""
 
@@ -109,7 +109,12 @@ class RegistrationModule(
             snapshot_messages=self.registration_snapshot_messages,
             snapshot_repository=self.snapshot_repository,
         )
-        self._overview_module = OverviewModule(self.guild, self.client)
+        get_overview_service = getattr(self.client, "get_overview_service", None)
+        self._overview_module = (
+            get_overview_service(self.guild)
+            if get_overview_service is not None
+            else OverviewService(self.guild, self.client)
+        )
         self._overviews: dict[int, RegistrationOverview] = {}
         self._registration_locks: dict[int, asyncio.Lock] = {}
 
@@ -362,7 +367,10 @@ class RegistrationModule(
                 ):
                     if name is None or name not in names:
                         continue
-                    def reflect_table(sync: Connection, table_name: str = name) -> Table:
+
+                    def reflect_table(
+                        sync: Connection, table_name: str = name
+                    ) -> Table:
                         return Table(table_name, MetaData(), autoload_with=sync)
 
                     table = await connection.run_sync(reflect_table)
@@ -377,38 +385,6 @@ class RegistrationModule(
                 self._overview_module.guild.name,
             )
         return all(results)
-
-    async def on_message_create(self, message: discord.Message) -> bool:
-        """Ignore newly created messages not managed by the module."""
-        return True
-
-    async def on_message_update(
-        self, before: discord.Message, after: discord.Message
-    ) -> bool:
-        """Ignore edits to messages not managed by the module."""
-        return True
-
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Forward a cached message deletion for this guild to the overview service."""
-        if message.guild is not None and message.guild.id == self.guild.id:
-            return await self._overview_module.on_message_delete(message)
-        return True
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Forward a raw message deletion for this guild to the overview service."""
-        if payload.guild_id != self.guild.id:
-            return False
-        return await self._overview_module.on_raw_message_delete(payload)
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Forward a bulk message deletion for this guild to the overview service."""
-        if payload.guild_id != self.guild.id:
-            return False
-        return await self._overview_module.on_raw_bulk_message_delete(payload)
 
     async def on_guild_role_create(self, role: discord.Role) -> bool:
         """Confirm that a newly created role belongs to this module's guild."""

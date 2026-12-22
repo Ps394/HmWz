@@ -12,7 +12,7 @@ import discord
 
 from hmwz.configuration import registration_defaults
 from hmwz.i18n import t
-from hmwz.modules.overview import Overview, OverviewButton, OverviewModule
+from hmwz.client.overview import Overview, OverviewButton, OverviewService
 from hmwz.utils.loaders import fetch_channel
 
 from . import models
@@ -36,7 +36,7 @@ class RegistrationOverview:
         roles: repositories.RegistrationRoleRepository,
         registrations: repositories.MemberRegistrationRepository,
         registration_handler: RegistrationHandler,
-        overview_module: OverviewModule,
+        overview_module: OverviewService,
         channel_id: int,
         module_key: str = "registration",
         max_players: int | None = None,
@@ -65,10 +65,6 @@ class RegistrationOverview:
             module_key=module_key,
             max_players=max_players,
         )
-
-    def forget_message(self, message_id: int) -> None:
-        """Drop cached message state after Discord reports its deletion."""
-        self._list_overview.forget_message(message_id)
 
     def _translate(self, key: str, **kwargs: object) -> str:
         _, suffix = key.split(".", maxsplit=1)
@@ -286,20 +282,7 @@ class RegistrationOverview:
             )
             return False
         registrations = await self._load_registrations(configuration)
-        if not await self.registration.upsert(
-            guild=self.guild,
-            channel_id=channel.id,
-            message_id=overview.message_id,
-            title=title,
-            description=description,
-        ):
-            _logger.error(
-                "%s (%s) - Failed to save registration overview message %s.",
-                self.guild.name,
-                self.guild.id,
-                overview.message_id,
-            )
-            return False
+
         list_embeds = await self._list_overview.create_embeds(
             registrations,
             get_color=lambda: self.overview_module.client_color,

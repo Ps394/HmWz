@@ -16,7 +16,7 @@ from hmwz.modules.donation.models import (
     DonationSummary,
 )
 from hmwz.modules.donation.snapshot import DonationSnapshotExporter
-from hmwz.modules.snapshots import Snapshot
+from hmwz.client.snapshots import Snapshot
 
 
 @pytest.mark.asyncio

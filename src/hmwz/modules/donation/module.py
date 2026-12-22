@@ -9,20 +9,20 @@ from typing import TYPE_CHECKING
 import discord
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz import events
 from hmwz.db.errors import DatabaseError
 from hmwz.db.runtime import DatabaseBackend
 from hmwz.db.session import transaction
+from hmwz.client.resources import MessageSpec, resources_for
 from hmwz.ui.messages import send_initial_response
 from hmwz.i18n import t
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import (
     ChannelModuleProtocol,
+    ContentModuleProtocol,
     GuildModuleProtocol,
-    MessageModuleProtocol,
 )
 from hmwz.modules.registry import register
-from hmwz.modules.snapshots.repositories import SnapshotRepository
+from hmwz.client.snapshots.repositories import SnapshotRepository
 
 from .overview import DonationOverview
 from .confirmation import DonationConfirmationView
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 @register
 class DonationModule(
-    Module, MessageModuleProtocol, ChannelModuleProtocol, GuildModuleProtocol
+    Module, ContentModuleProtocol, ChannelModuleProtocol, GuildModuleProtocol
 ):
     """Guild-scoped donation tracking with channel-specific summaries."""
 
@@ -65,8 +65,6 @@ class DonationModule(
             donations=self.donations,
             snapshot_repository=self.snapshot_repository,
         )
-        self._views: dict[int, DonationOverviewView] = {}
-        self._registered_message_ids: set[int] = set()
         self._rush_view_states: dict[
             int, tuple[bool, bool, tuple[Decimal | None, ...]]
         ] = {}
@@ -272,31 +270,37 @@ class DonationModule(
         ):
             return False
 
-        self._views.pop(channel_id, None)
         self._rush_view_states.pop(channel_id, None)
-        message_ids = (
-            configuration.overview_message_id,
-            configuration.ranking_message_id,
-            configuration.history_message_id,
-        )
-        for message_id in message_ids:
-            if message_id is not None:
-                self._registered_message_ids.discard(message_id)
-
         success = True
         deletions = (
             (channel, configuration.overview_message_id),
             (ranking_channel, configuration.ranking_message_id),
             (channel, configuration.history_message_id),
         )
-        for target, message_id in deletions:
+        for key, target, message_id in (
+            (
+                f"donation:{self.guild.id}:{channel_id}:overview",
+                channel,
+                deletions[0][1],
+            ),
+            (
+                f"donation:{self.guild.id}:{channel_id}:ranking",
+                ranking_channel,
+                deletions[1][1],
+            ),
+            (
+                f"donation:{self.guild.id}:{channel_id}:history",
+                channel,
+                deletions[2][1],
+            ),
+        ):
             if message_id is None or not isinstance(target, discord.TextChannel):
                 continue
             try:
-                message = await target.fetch_message(message_id)
-                await message.delete()
-            except discord.NotFound:
-                continue
+                if not await resources_for(self).delete_message(
+                    key=key, target=target, message_id=message_id
+                ):
+                    success = False
             except discord.HTTPException:
                 _logger.exception(
                     "%s Failed to remove donation message %s in channel %s.",
@@ -526,7 +530,12 @@ class DonationModule(
             ),
             donations_enabled=configuration.donations_enabled,
         )
-        view = self._views.get(channel_id)
+        stored_view = (
+            self.resources.views.get(configuration.overview_message_id)
+            if configuration.overview_message_id is not None
+            else None
+        )
+        view = stored_view if isinstance(stored_view, DonationOverviewView) else None
         if (
             view is None
             or view.donation_type != donation_type
@@ -534,8 +543,6 @@ class DonationModule(
             or view.rush_prices != rush_prices
             or view.donations_enabled != configuration.donations_enabled
         ):
-            if view is not None and configuration.overview_message_id is not None:
-                self._registered_message_ids.discard(configuration.overview_message_id)
             view = DonationOverviewView(
                 self,
                 channel_id,
@@ -544,7 +551,6 @@ class DonationModule(
                 rush_prices=rush_prices,
                 donations_enabled=configuration.donations_enabled,
             )
-            self._views[channel_id] = view
         overview_ok = await self._sync_message(
             channel=channel,
             channel_id=channel_id,
@@ -655,52 +661,28 @@ class DonationModule(
         history: bool = False,
     ) -> bool:
         """Create or update one persistent message and store its identifier."""
-        message: discord.Message | None = None
-        if message_id is not None:
-            try:
-                message = await channel.fetch_message(message_id)
-            except discord.NotFound:
-                if not await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=channel_id,
-                    message_id=None,
-                    ranking=ranking,
-                    history=history,
-                ):
-                    return False
-            except discord.HTTPException:
-                _logger.exception(
-                    "%s Failed to fetch donation message %s in channel %s.",
-                    self.guild.name,
-                    message_id,
-                    channel_id,
-                )
-                return False
+        resource_kind = "ranking" if ranking else "history" if history else "overview"
+        guild_id = getattr(self.guild, "id", 0)
+
+        async def write_message_id(persisted_id: int | None) -> bool:
+            return await self.donations.set_message(
+                guild=self.guild,
+                channel_id=channel_id,
+                message_id=persisted_id,
+                ranking=ranking,
+                history=history,
+            )
 
         try:
-            if message is None:
-                message = (
-                    await channel.send(embed=embed, view=view)
-                    if view is not None
-                    else await channel.send(embed=embed)
-                )
-                if not await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=channel_id,
-                    message_id=message.id,
-                    ranking=ranking,
-                    history=history,
-                ):
-                    await message.delete()
-                    return False
-            else:
-                await message.edit(embed=embed, view=view)
-
-            if view is not None and message.id not in self._registered_message_ids:
-                self.client.add_view(view, message_id=message.id)
-                self._registered_message_ids.add(message.id)
+            await resources_for(self).publish_message(
+                key=f"donation:{guild_id}:{channel_id}:{resource_kind}",
+                target=channel,
+                message_id=message_id,
+                spec=MessageSpec(embed=embed, view=view),
+                write_id=write_message_id,
+            )
             return True
-        except discord.HTTPException:
+        except (discord.HTTPException, RuntimeError):
             _logger.exception(
                 "%s Failed to publish donation message in channel %s.",
                 self.guild.name,
@@ -711,20 +693,6 @@ class DonationModule(
     async def on_guild_join(self, guild: discord.Guild) -> bool:
         """Initialize this guild's persisted donation schema."""
         return guild.id == self.guild.id and await self.sync(startup=True)
-
-    async def on_message_create(self, message: discord.Message) -> bool:
-        """Ignore new messages that are not managed by this module."""
-        return True
-
-    async def on_message_update(
-        self, before: discord.Message, after: discord.Message
-    ) -> bool:
-        """Ignore message edits; managed messages are refreshed explicitly."""
-        return True
-
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Let raw deletion events restore managed messages without duplicate work."""
-        return True
 
     async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> bool:
         """Confirm that a new channel belongs to this module's guild."""
@@ -771,12 +739,11 @@ class DonationModule(
                 ranking_removed = False
             else:
                 try:
-                    message = await ranking_channel.fetch_message(
-                        configuration.ranking_message_id
+                    ranking_removed = await resources_for(self).delete_message(
+                        key=f"donation:{self.guild.id}:{channel.id}:ranking",
+                        target=ranking_channel,
+                        message_id=configuration.ranking_message_id,
                     )
-                    await message.delete()
-                except discord.NotFound:
-                    pass
                 except discord.HTTPException:
                     _logger.exception(
                         "%s Failed to remove donation ranking in channel %s.",
@@ -792,106 +759,6 @@ class DonationModule(
         results = [await self.compose_overview(channel_id) for channel_id in affected]
         return ranking_removed and all(results)
 
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Recreate a public donation message when Discord reports its deletion."""
-        if payload.guild_id != self.guild.id or payload.channel_id is None:
-            return False
-        configuration = await self.donations.get_channel(
-            guild=self.guild, channel_id=payload.channel_id
-        )
-        if configuration is not None:
-            if payload.message_id == configuration.overview_message_id:
-                if not await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=payload.channel_id,
-                    message_id=None,
-                ):
-                    return False
-                if (
-                    configuration.ranking_channel_id is None
-                    and not await self._clear_ranking_message(
-                        payload.channel_id, configuration.ranking_message_id
-                    )
-                ):
-                    return False
-                return await self.compose_overview(payload.channel_id)
-            if payload.message_id == configuration.history_message_id:
-                return await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=payload.channel_id,
-                    message_id=None,
-                    history=True,
-                ) and await self.compose_overview(payload.channel_id)
-        for owner in await self.donations.get_channels_by_ranking_message(
-            guild=self.guild, message_ids=(payload.message_id,)
-        ):
-            if (owner.ranking_channel_id or owner.channel_id) != payload.channel_id:
-                continue
-            return await self.donations.set_message(
-                guild=self.guild,
-                channel_id=owner.channel_id,
-                message_id=None,
-                ranking=True,
-            ) and await self.compose_overview(owner.channel_id)
-        return True
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Recreate public donation messages that were bulk deleted."""
-        if payload.guild_id != self.guild.id:
-            return False
-        deleted = set(payload.message_ids)
-        refresh: set[int] = set()
-        configuration = await self.donations.get_channel(
-            guild=self.guild, channel_id=payload.channel_id
-        )
-        if configuration is not None:
-            if configuration.overview_message_id in deleted:
-                if not await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=payload.channel_id,
-                    message_id=None,
-                ):
-                    return False
-                if (
-                    configuration.ranking_channel_id is None
-                    and configuration.ranking_message_id not in deleted
-                    and not await self._clear_ranking_message(
-                        payload.channel_id, configuration.ranking_message_id
-                    )
-                ):
-                    return False
-                refresh.add(payload.channel_id)
-            if configuration.history_message_id in deleted:
-                if not await self.donations.set_message(
-                    guild=self.guild,
-                    channel_id=payload.channel_id,
-                    message_id=None,
-                    history=True,
-                ):
-                    return False
-                refresh.add(payload.channel_id)
-        for owner in await self.donations.get_channels_by_ranking_message(
-            guild=self.guild, message_ids=tuple(deleted)
-        ):
-            if (owner.ranking_channel_id or owner.channel_id) != payload.channel_id:
-                continue
-            if not await self.donations.set_message(
-                guild=self.guild,
-                channel_id=owner.channel_id,
-                message_id=None,
-                ranking=True,
-            ):
-                return False
-            refresh.add(owner.channel_id)
-        for channel_id in refresh:
-            if not await self.compose_overview(channel_id):
-                return False
-        return True
-
     async def _clear_ranking_message(
         self,
         channel_id: int,
@@ -903,24 +770,22 @@ class DonationModule(
         if message_id is None:
             return True
         channel = self.guild.get_channel(ranking_channel_id or channel_id)
-        if isinstance(channel, discord.TextChannel):
-            try:
-                message = await channel.fetch_message(message_id)
-                await message.delete()
-            except discord.NotFound:
-                pass
-            except discord.HTTPException:
-                _logger.exception(
-                    "%s Failed to move donation ranking in channel %s.",
-                    self.guild.name,
-                    channel_id,
-                )
-                return False
-        return await self.donations.set_message(
-            guild=self.guild,
-            channel_id=channel_id,
-            message_id=None,
-            ranking=True,
+        if not isinstance(channel, discord.TextChannel):
+            return False
+
+        async def clear_message_id(persisted_id: int | None) -> bool:
+            return await self.donations.set_message(
+                guild=self.guild,
+                channel_id=channel_id,
+                message_id=persisted_id,
+                ranking=True,
+            )
+
+        return await resources_for(self).delete_managed_message(
+            key=f"donation:{self.guild.id}:{channel_id}:ranking",
+            target=channel,
+            message_id=message_id,
+            write_id=clear_message_id,
         )
 
     async def _clear_history_message(
@@ -930,22 +795,20 @@ class DonationModule(
         if message_id is None:
             return True
         channel = self.guild.get_channel(channel_id)
-        if isinstance(channel, discord.TextChannel):
-            try:
-                message = await channel.fetch_message(message_id)
-                await message.delete()
-            except discord.NotFound:
-                pass
-            except discord.HTTPException:
-                _logger.exception(
-                    "%s Failed to hide donation history in channel %s.",
-                    self.guild.name,
-                    channel_id,
-                )
-                return False
-        return await self.donations.set_message(
-            guild=self.guild,
-            channel_id=channel_id,
-            message_id=None,
-            history=True,
+        if not isinstance(channel, discord.TextChannel):
+            return False
+
+        async def clear_message_id(persisted_id: int | None) -> bool:
+            return await self.donations.set_message(
+                guild=self.guild,
+                channel_id=channel_id,
+                message_id=persisted_id,
+                history=True,
+            )
+
+        return await resources_for(self).delete_managed_message(
+            key=f"donation:{self.guild.id}:{channel_id}:history",
+            target=channel,
+            message_id=message_id,
+            write_id=clear_message_id,
         )

@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from hmwz.db.models import Overview as OverviewRecord
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
-from hmwz.modules.overview.models import Overview, OverviewButton
+from hmwz.client.overview.models import Overview, OverviewButton
 
 _logger = logging.getLogger(__name__)
 

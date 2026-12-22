@@ -1,4 +1,4 @@
-"""Discord message and attachment reader for JSON snapshots."""
+"""Client Discord message and attachment reader for JSON snapshots."""
 
 from __future__ import annotations
 

@@ -9,16 +9,14 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz import events
+from hmwz.client.resources import MessageSpec, resources_for
+from hmwz.db.runtime import DatabaseBackend
 from hmwz.ui.messages import send_initial_response
-from hmwz.modules.module import Module
-from hmwz.modules.overview.models import Overview, OverviewButton
-from hmwz.modules.overview.protocols import OverviewButtonHandler
-from hmwz.modules.overview.repositories import OverviewRepository
-from hmwz.modules.overview.views import OverviewView
+from hmwz.client.overview.models import Overview, OverviewButton
+from hmwz.client.overview.protocols import OverviewButtonHandler
+from hmwz.client.overview.repositories import OverviewRepository
+from hmwz.client.overview.views import OverviewView
 from hmwz.ui.embeds import create_embed
-from hmwz.ui.messages import delete_message, edit_message, send_message
-from hmwz.utils.loaders import fetch_message
 
 if TYPE_CHECKING:
     from hmwz.client import Client
@@ -27,14 +25,17 @@ _logger = logging.getLogger(__name__)
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
-class OverviewModule(Module):
-    """Composable overview service owned directly by another guild module."""
+class OverviewService:
+    """Client-owned persistent overview service composed by domain modules."""
 
     def __init__(self, guild: discord.Guild, client: Client) -> None:
-        super().__init__(guild, client)
-        if self.database is None:
-            raise RuntimeError("Overview module requires a database.")
-        self.overviews = OverviewRepository(self.database)
+        self.guild = guild
+        self.client = client
+        database = getattr(client, "_database", None)
+        if not isinstance(database, DatabaseBackend):
+            raise RuntimeError("Overview service requires a database.")
+        self.overviews = OverviewRepository(database)
+        self.resources = resources_for(self)
         self._handlers: dict[tuple[str, str], OverviewButtonHandler] = {}
 
     @property
@@ -177,40 +178,6 @@ class OverviewModule(Module):
         """Ignore message edits; overview content is managed explicitly."""
         return True
 
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Forget the stored message ID when a managed message is deleted."""
-        if message.guild is not None:
-            return await self._forget_message(message.guild.id, message.id)
-        return True
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Forget a managed message even when it is not present in the cache."""
-        return await self._forget_message(payload.guild_id, payload.message_id)
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Forget managed messages removed as part of a bulk deletion."""
-        status = True
-        for message_id in payload.message_ids:
-            status = await self._forget_message(payload.guild_id, message_id) and status
-        return status
-
-    async def _forget_message(self, guild_id: int | None, message_id: int) -> bool:
-        if guild_id != self.guild.id:
-            return True
-        records = await self.overviews.get_all(guild=self.guild)
-        for record in records:
-            if record.message_id == message_id:
-                return await self.overviews.set_message(
-                    guild=self.guild,
-                    overview_id=record.overview_id,
-                    message_id=None,
-                )
-        return True
-
     async def _sync_overview(self, overview: Overview) -> bool:
         channel = self.guild.get_channel_or_thread(overview.channel_id)
         if channel is None:
@@ -241,51 +208,44 @@ class OverviewModule(Module):
             )
             return False
 
-        message: discord.Message | None = None
-        if overview.message_id is not None:
-            try:
-                message = await fetch_message(
-                    channel, overview.message_id, raise_on_error=True
-                )
-            except discord.NotFound:
-                if not await self.overviews.set_message(
-                    guild=self.guild,
-                    overview_id=overview.overview_id,
-                    message_id=None,
-                ):
-                    return False
-            except discord.HTTPException:
-                _logger.exception(
-                    "%s Failed to fetch message %s for overview %s.",
-                    self.guild.name,
-                    overview.message_id,
-                    overview.overview_id,
-                )
-                return False
-
         view = (
             OverviewView(overview, self._dispatch_button) if overview.buttons else None
         )
         embed = create_embed(title=overview.title, description=overview.description)
-        if message is None:
-            message = await send_message(channel, embed=embed, view=view)
-            if message is None:
-                return False
-            if not await self.overviews.set_message(
+        spec = MessageSpec(embed=embed, view=view, clear_view=True)
+
+        async def write_message_id(message_id: int | None) -> bool:
+            return await self.overviews.set_message(
                 guild=self.guild,
                 overview_id=overview.overview_id,
-                message_id=message.id,
-            ):
-                await delete_message(message)
-                return False
-        elif (
-            not self._message_matches(message, embed, view)
-            and await edit_message(message, embed=embed, view=view) is None
-        ):
-            return False
+                message_id=message_id,
+            )
 
-        if view is not None:
-            self.client.add_view(view, message_id=message.id)
+        def matches(message: discord.Message, candidate: MessageSpec) -> bool:
+            if candidate.embed is None:
+                return False
+            if candidate.view is not None and not isinstance(
+                candidate.view, OverviewView
+            ):
+                return False
+            return self._message_matches(message, candidate.embed, candidate.view)
+
+        try:
+            await self.resources.publish_message(
+                key=f"overview:{self.guild.id}:{overview.overview_id}",
+                target=channel,
+                message_id=overview.message_id,
+                spec=spec,
+                write_id=write_message_id,
+                matches=matches,
+            )
+        except (discord.HTTPException, RuntimeError):
+            _logger.exception(
+                "%s Failed to synchronize overview %s.",
+                self.guild.name,
+                overview.overview_id,
+            )
+            return False
         return True
 
     @staticmethod
@@ -296,7 +256,8 @@ class OverviewModule(Module):
         }
         if isinstance(component, discord.ActionRow):
             content["components"] = [
-                OverviewModule._component_content(child) for child in component.children
+                OverviewService._component_content(child)
+                for child in component.children
             ]
         return content
 
@@ -336,21 +297,28 @@ class OverviewModule(Module):
                 return False
         if not isinstance(channel, (discord.TextChannel, discord.Thread)):
             return False
-        try:
-            message = await fetch_message(
-                channel, overview.message_id, raise_on_error=True
+
+        async def write_message_id(message_id: int | None) -> bool:
+            return await self.overviews.set_message(
+                guild=self.guild,
+                overview_id=overview.overview_id,
+                message_id=message_id,
             )
-        except discord.NotFound:
-            return True
+
+        try:
+            return await self.resources.delete_managed_message(
+                key=f"overview:{self.guild.id}:{overview.overview_id}",
+                target=channel,
+                message_id=overview.message_id,
+                write_id=write_message_id,
+            )
         except discord.HTTPException:
             _logger.exception(
-                "%s Failed to fetch message %s while deleting overview %s.",
+                "%s Failed to delete overview %s.",
                 self.guild.name,
-                overview.message_id,
                 overview.overview_id,
             )
             return False
-        return await delete_message(message)
 
     async def _dispatch_button(
         self,
@@ -427,3 +395,6 @@ class OverviewModule(Module):
                 raise ValueError(
                     "Overview button custom IDs cannot exceed 100 characters."
                 )
+
+
+OverviewModule = OverviewService

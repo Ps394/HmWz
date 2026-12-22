@@ -1,4 +1,4 @@
-"""Explicit failures produced by the shared snapshot infrastructure."""
+"""Explicit failures produced by the client snapshot infrastructure."""
 
 from __future__ import annotations
 

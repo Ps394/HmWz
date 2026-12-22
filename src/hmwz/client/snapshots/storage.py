@@ -1,4 +1,4 @@
-"""Bounded local temporary storage for downloaded snapshots."""
+"""Client-owned bounded temporary storage for downloaded snapshots."""
 
 from __future__ import annotations
 

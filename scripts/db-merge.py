@@ -38,7 +38,7 @@ def _rows(connection: sqlite3.Connection, table: str) -> list[Record]:
 
 
 def _create_schema(connection: sqlite3.Connection, path: Path) -> None:
-    from hmwz.modules.overview.repositories.overview import OverviewRepository
+    from hmwz.client.overview.repositories.overview import OverviewRepository
     from hmwz.modules.registration.repositories import (
         MemberRegistrationRepository,
         RegistrationRoleRepository,

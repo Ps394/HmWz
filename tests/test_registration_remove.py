@@ -105,7 +105,7 @@ async def test_confirm_removes_channel_data_messages_and_only_unshared_roles(
             side_effect=lambda **_: removal_operations.append("settings") or True
         ),
     )
-    overview = SimpleNamespace(forget_message=Mock())
+    overview = SimpleNamespace()
     module = SimpleNamespace(
         registration=settings,
         registrations=registrations,
@@ -199,11 +199,6 @@ async def test_confirm_removes_channel_data_messages_and_only_unshared_roles(
         removal_operations.index(operation) < first_message_removal
         for operation in ("registrations", "roles", "list", "purge", "settings")
     )
-    assert {call.args[0] for call in overview.forget_message.call_args_list} == {
-        501,
-        502,
-        503,
-    }
     registrations.remove.assert_awaited_once_with(guild=guild, channel_id=20)
     role_repository.remove.assert_awaited_once_with(guild=guild, channel_id=20)
     list_repository.remove.assert_awaited_once_with(guild=guild, channel=20)

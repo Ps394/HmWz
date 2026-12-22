@@ -77,6 +77,31 @@ def test_registration_setup_is_a_root_command() -> None:
     assert {"setup", "remove"}.issubset({command.name for command in group.commands})
 
 
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        (discord.Locale.german, "Speichern"),
+        (discord.Locale.american_english, "Save"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_registration_config_translates_save_button(
+    locale: discord.Locale, expected: str
+) -> None:
+    guild = Mock(spec=discord.Guild)
+    guild.preferred_locale = locale
+    module = SimpleNamespace(guild=guild)
+
+    view = RegistrationConfigView(registration_draft(module))
+
+    button = next(
+        item
+        for item in view.children
+        if item.custom_id == "wz_registration_config_apply"
+    )
+    assert button.label == expected
+
+
 @pytest.mark.asyncio
 async def test_registration_config_shows_json_export_channel() -> None:
     registration_channel = SimpleNamespace(id=20, mention="<#20>")

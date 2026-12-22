@@ -1,4 +1,4 @@
-"""Central dispatch from neutral documents to registered domain processors."""
+"""Client dispatch from neutral documents to registered domain processors."""
 
 from __future__ import annotations
 

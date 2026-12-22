@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -13,6 +14,8 @@ from .type import Translations
 
 CommandLocalizations: Translations = command.translations
 RuntimeLocalizations: Translations = runtime.translations
+_logger = logging.getLogger(__name__)
+_reported_missing_translations: set[tuple[str, str]] = set()
 
 __all__ = [
     "CommandLocalizations",
@@ -84,7 +87,18 @@ def t(context: discord.Interaction | discord.Guild, key: str, **kwargs: object) 
     """
     language = get_user_language(context)
     catalog = RuntimeLocalizations.get(language, {})
-    template = catalog.get(key, RuntimeLocalizations.get("de", {}).get(key, key))
+    language_template = catalog.get(key)
+    template = language_template or RuntimeLocalizations.get("de", {}).get(key)
+    if template is None:
+        missing = (language, key)
+        if missing not in _reported_missing_translations:
+            _reported_missing_translations.add(missing)
+            _logger.warning(
+                "Missing runtime translation for language '%s': %s",
+                language,
+                key,
+            )
+        template = key
     return template.format(**kwargs)
 
 

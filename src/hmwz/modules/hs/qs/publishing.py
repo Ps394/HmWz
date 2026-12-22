@@ -1,20 +1,26 @@
-"""Serialized publishing of the Qs overview, base listing and phase messages."""
+"""Domain content coordination for Qs overview, listing and phase messages."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 import discord
 
+from hmwz.client.resources import MessageSpec, ThreadSpec
 from hmwz.db.errors import DatabaseError
-from hmwz.ui.messages import delete_message, edit_message, send_message
+from hmwz.i18n import t
 from hmwz.utils.interactions import log_guild
 from hmwz.utils.loaders import fetch_message
-
-from .models import Phase
-from .overview import OverviewView, bases_embeds, overview_embed
+from .models import Configuration, Phase
+from .overview import (
+    OverviewView,
+    bases_embeds,
+    ice_planet_boost_embeds,
+    overview_embed,
+)
 from .phases.embeds import phase_title
 from .phases.publishing import publish_phase
 
@@ -25,32 +31,25 @@ _logger = logging.getLogger(__name__)
 
 
 class QsPublisher:
-    """Own per-channel locks, persistent views and the batched message refresh."""
+    """Compose Qs content and batch refreshes; delegate resource lifecycle centrally."""
 
     def __init__(self, module: QsModule) -> None:
         self.module = module
-        self.locks: dict[int, asyncio.Lock] = {}
-        self.views: dict[int, discord.ui.View] = {}
         self.pending_updates: dict[
             int, tuple[set[int], set[int], asyncio.Task[bool]]
         ] = {}
         self.update_tasks: set[asyncio.Task[bool]] = set()
 
     def lock(self, channel_id: int) -> asyncio.Lock:
-        return self.locks.setdefault(channel_id, asyncio.Lock())
+        """Return the client-owned lock for one Qs publishing scope."""
+        return self.module.resources.lock(
+            f"qs:{self.module.guild.id}:{channel_id}:publisher"
+        )
 
-    def stop_view(self, message_id: int | None) -> None:
-        """Stop and forget the persistent view registered for a message."""
-        if message_id is None:
-            return
-        view = self.views.pop(message_id, None)
-        if view is not None:
-            view.stop()
-
-    def stop_all_views(self) -> None:
-        for view in self.views.values():
-            view.stop()
-        self.views.clear()
+    @property
+    def views(self) -> dict[int, discord.ui.View]:
+        """Expose centrally managed views to Qs interaction handlers."""
+        return self.module.resources.views
 
     def queue_update(
         self, channel_id: int, phase_index: int, *, bases: bool = False
@@ -86,33 +85,28 @@ class QsPublisher:
         self,
         target: discord.TextChannel | discord.Thread,
         message_id: int | None,
+        key: str,
+        write_id: Callable[[int | None], Awaitable[bool]],
         *,
         embeds: list[discord.Embed],
         view: discord.ui.View | None = None,
     ) -> discord.Message:
-        """Edit the saved message, or send a replacement when it was deleted."""
-        message = None
-        if message_id is not None:
-            try:
-                message = await fetch_message(target, message_id, raise_on_error=True)
-            except discord.NotFound:
-                self.stop_view(message_id)
-        kwargs = {
-            "embeds": embeds,
-            "view": view,
-            "allowed_mentions": discord.AllowedMentions.none(),
-        }
-        result = (
-            await edit_message(message, **kwargs)
-            if message is not None
-            else await send_message(target, **kwargs)
+        """Publish one persistent message through the client resource service."""
+        result = await self.module.resources.publish_message(
+            key=key,
+            target=target,
+            message_id=message_id,
+            spec=MessageSpec(
+                embeds=embeds,
+                view=view,
+                allowed_mentions=discord.AllowedMentions.none(),
+                clear_view=True,
+            ),
+            write_id=write_id,
+            load=fetch_message,
         )
-        if result is None:
-            raise RuntimeError("Failed to publish Qs message.")
-        if view is not None:
-            self.stop_view(result.id)
-            self.module.client.add_view(view, message_id=result.id)
-            self.views[result.id] = view
+        if message_id is not None and message_id != result.id:
+            self.module.resources.stop_view(message_id)
         return result
 
     async def refresh(
@@ -121,6 +115,7 @@ class QsPublisher:
         *,
         signup_phases: set[int] | None = None,
         base_phases: set[int] | None = None,
+        ice_boost: bool = False,
     ) -> bool:
         """Restore everything or patch only messages affected by a mutation batch."""
         module = self.module
@@ -168,32 +163,37 @@ class QsPublisher:
                 ):
                     return False
             phases = await module.qs.phases(guild.id, channel_id)
-            message = await self.message(
+            if full or ice_boost:
+                await self._publish_auxiliary_threads(channel, configuration, full=full)
+                refreshed_configuration = await module.qs.get(guild.id, channel_id)
+                if refreshed_configuration is not None:
+                    configuration = refreshed_configuration
+            await self.message(
                 channel,
                 configuration.message_id,
+                key=f"qs:{guild.id}:{channel_id}:overview",
+                write_id=lambda message_id: module.qs.save_overview_message(
+                    guild.id, channel_id, message_id
+                ),
                 embeds=[
                     overview_embed(guild, configuration, phases, members, len(reports))
                 ],
                 view=OverviewView(module, channel_id, phases),
             )
-            # Persist each successful Discord operation before starting the next.
-            if not await module.qs.save_overview_message(
-                guild.id, channel_id, message.id
-            ):
-                return False
             if not full and not base_phases:
                 return await self._delete_thread_creation_messages(
                     channel, phases, timezone
                 )
-            listing = await self.message(
+            await self.message(
                 channel,
                 configuration.bases_message_id,
+                key=f"qs:{guild.id}:{channel_id}:bases",
+                write_id=lambda message_id: module.qs.save_bases_message(
+                    guild.id, channel_id, message_id
+                ),
                 embeds=bases_embeds(guild, reports),
             )
-            saved = await module.qs.save_messages(
-                guild.id, channel_id, message.id, listing.id
-            )
-            return saved and await self._delete_thread_creation_messages(
+            return await self._delete_thread_creation_messages(
                 channel, phases, timezone
             )
         except (discord.HTTPException, DatabaseError, RuntimeError):
@@ -201,6 +201,161 @@ class QsPublisher:
                 "%s Failed to restore Qs channel %s.", log_guild(guild), channel_id
             )
             return False
+
+    async def _publish_auxiliary_threads(
+        self,
+        channel: discord.TextChannel,
+        configuration: Configuration,
+        *,
+        full: bool,
+    ) -> None:
+        """Create, refresh or remove the event's optional managed threads."""
+        mission_enabled = bool(getattr(configuration, "mission_enabled"))
+        mission_thread_id = getattr(configuration, "mission_thread_id")
+        boost_enabled = bool(getattr(configuration, "ice_planet_boost_enabled"))
+        boost_thread_id = getattr(configuration, "ice_planet_boost_thread_id")
+        if not mission_enabled:
+            if not await self._delete_auxiliary_thread(
+                channel,
+                "mission",
+                mission_thread_id,
+                reason="Qs mission thread disabled",
+            ):
+                raise RuntimeError("Failed to disable the Qs mission thread.")
+        elif full:
+            mission_thread = await self._ensure_auxiliary_thread(
+                channel,
+                "mission",
+                mission_thread_id,
+                locked=False,
+            )
+            if mission_thread.id != mission_thread_id:
+                await self.module.pings.ping_auxiliary_thread(
+                    channel.id, mission_thread
+                )
+        if not boost_enabled:
+            if not await self._delete_auxiliary_thread(
+                channel,
+                "ice_planet_boost",
+                boost_thread_id,
+                reason="Qs ice-planet boost thread disabled",
+            ):
+                raise RuntimeError("Failed to disable the Qs boost thread.")
+            return
+        boost_thread = await self._ensure_auxiliary_thread(
+            channel,
+            "ice_planet_boost",
+            boost_thread_id,
+            locked=True,
+        )
+        if boost_thread.id != boost_thread_id:
+            await self.module.pings.ping_auxiliary_thread(channel.id, boost_thread)
+        participants = await self.module.qs.boost_participants(
+            self.module.guild.id, channel.id
+        )
+        await self.message(
+            boost_thread,
+            getattr(configuration, "ice_planet_boost_message_id"),
+            key=(
+                f"qs:{self.module.guild.id}:{channel.id}:"
+                "ice-planet-boost:overview"
+            ),
+            write_id=lambda message_id: (
+                self.module.qs.save_ice_planet_boost_message(
+                    self.module.guild.id, channel.id, message_id
+                )
+            ),
+            embeds=ice_planet_boost_embeds(self.module.guild, participants),
+        )
+
+    async def ping_auxiliary_threads(
+        self, channel_id: int, *, exclude: set[int] | None = None
+    ) -> bool:
+        """Ping the role once in every enabled auxiliary thread after a reset."""
+        configuration = await self.module.qs.get(self.module.guild.id, channel_id)
+        if configuration is None:
+            return False
+        success = True
+        for thread_id in (
+            configuration.mission_thread_id
+            if configuration.mission_enabled
+            else None,
+            configuration.ice_planet_boost_thread_id
+            if configuration.ice_planet_boost_enabled
+            else None,
+        ):
+            if thread_id is None or thread_id in (exclude or set()):
+                continue
+            thread = await self.module.resources.open_thread(
+                self.module.guild, thread_id, parent_id=channel_id
+            )
+            if thread is not None and not await self.module.pings.ping_auxiliary_thread(
+                channel_id, thread
+            ):
+                success = False
+        return success
+
+    async def _ensure_auxiliary_thread(
+        self,
+        channel: discord.TextChannel,
+        kind: str,
+        thread_id: int | None,
+        *,
+        locked: bool,
+    ) -> discord.Thread:
+        """Ensure one localized optional QS thread exists."""
+        module = self.module
+        title = t(
+            module.guild,
+            "qs.event.mission_thread"
+            if kind == "mission"
+            else "qs.event.ice_planet_boost_thread",
+        )
+
+        async def write_id(value: int) -> bool:
+            return await module.qs.save_auxiliary_thread(
+                module.guild.id, channel.id, kind, value
+            )
+
+        async def clear_id() -> bool:
+            return await module.qs.save_auxiliary_thread(
+                module.guild.id, channel.id, kind, None
+            )
+
+        async def restore_content(_thread: discord.Thread) -> None:
+            async with module.publisher.lock(channel.id):
+                if not await module.publisher.refresh(channel.id):
+                    raise RuntimeError(
+                        "Failed to republish restored Qs auxiliary thread content."
+                    )
+
+        return await module.resources.ensure_thread(
+            key=f"qs:{module.guild.id}:{channel.id}:{kind}:thread",
+            thread_id=thread_id,
+            spec=ThreadSpec(name=title, parent=channel, locked=locked),
+            write_id=write_id,
+            clear_id=clear_id,
+            after_restore=restore_content,
+        )
+
+    async def _delete_auxiliary_thread(
+        self,
+        channel: discord.TextChannel,
+        kind: str,
+        thread_id: int | None,
+        *,
+        reason: str,
+    ) -> bool:
+        """Delete one disabled optional thread and forget its identifiers."""
+        return await self.module.resources.delete_managed_thread(
+            key=f"qs:{self.module.guild.id}:{channel.id}:{kind}:thread",
+            guild=self.module.guild,
+            thread_id=thread_id,
+            clear_id=lambda: self.module.qs.save_auxiliary_thread(
+                self.module.guild.id, channel.id, kind, None
+            ),
+            reason=reason,
+        )
 
     async def _delete_thread_creation_messages(
         self,
@@ -218,38 +373,14 @@ class QsPublisher:
             )
             return False
         titles = {phase_title(module.guild, phase, timezone) for phase in phases}
-        try:
-            async for message in channel.history(limit=100):
-                if (
-                    message.type == discord.MessageType.thread_created
-                    and message.author.id == bot_user.id
-                    and message.content in titles
-                    and not await delete_message(message)
-                ):
-                    return False
-        except (discord.HTTPException, discord.RateLimited):
-            _logger.exception(
-                "%s Failed to inspect Qs thread creation notices.",
-                log_guild(module.guild),
-            )
-            return False
-        return True
-
-    async def restore_deleted(self, message_ids: set[int]) -> bool:
-        """Recreate managed messages that were deleted from Discord."""
-        module = self.module
-        success = True
-        for configuration in await module.qs.all(module.guild.id):
-            if configuration.state != "active":
-                continue
-            phases = await module.qs.phases(module.guild.id, configuration.channel_id)
-            managed = {configuration.message_id, configuration.bases_message_id}
-            managed.update(phase.message_id for phase in phases)
-            managed.update(phase.members_message_id for phase in phases)
-            if managed & message_ids:
-                for message_id in message_ids:
-                    self.stop_view(message_id)
-                async with self.lock(configuration.channel_id):
-                    if not await self.refresh(configuration.channel_id):
-                        success = False
-        return success
+        titles.update(
+            {
+                t(module.guild, "qs.event.mission_thread"),
+                t(module.guild, "qs.event.ice_planet_boost_thread"),
+            }
+        )
+        return await module.resources.delete_thread_creation_notices(
+            channel,
+            titles=titles,
+            bot_id=bot_user.id,
+        )

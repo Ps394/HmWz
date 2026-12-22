@@ -9,8 +9,8 @@ import discord
 import pytest
 
 from hmwz.modules.registration.repositories import RegistrationEventChannelRepository
-from hmwz.modules.snapshots import Snapshot, SnapshotExporter
-from hmwz.modules.snapshots.json_discord import DiscordJsonSnapshotExporter
+from hmwz.client.snapshots import Snapshot, SnapshotExporter
+from hmwz.client.snapshots.json_discord import DiscordJsonSnapshotExporter
 from hmwz.modules.registration.snapshot import RegistrationSnapshotExporter
 from hmwz.modules.registration.module import RegistrationModule
 from hmwz.modules.registration.repositories import (
@@ -213,7 +213,7 @@ async def test_registration_event_sends_required_registration_data(
         exporter=snapshot_exporter,
     )
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.json_discord.fetch_channel",
+        "hmwz.client.snapshots.json_discord.fetch_channel",
         AsyncMock(return_value=delivery_channel),
     )
 
@@ -256,7 +256,7 @@ async def test_startup_sync_updates_persisted_message_instead_of_sending_duplica
     channel.fetch_message = AsyncMock(return_value=message)
     guild = SimpleNamespace(id=123, name="test guild", me=None)
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.json_discord.fetch_channel",
+        "hmwz.client.snapshots.json_discord.fetch_channel",
         AsyncMock(return_value=channel),
     )
     snapshot = Snapshot(
@@ -311,7 +311,7 @@ async def test_startup_sync_reuses_legacy_snapshot_message(
         me=SimpleNamespace(id=999),
     )
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.json_discord.fetch_channel",
+        "hmwz.client.snapshots.json_discord.fetch_channel",
         AsyncMock(return_value=channel),
     )
     exporter = DiscordJsonSnapshotExporter(guild, repository)

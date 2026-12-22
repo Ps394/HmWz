@@ -1,4 +1,4 @@
-"""Persistence for centrally configured snapshot channels and routes."""
+"""Client persistence for configured snapshot channels and routes."""
 
 from __future__ import annotations
 

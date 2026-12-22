@@ -47,38 +47,15 @@ class GuildModuleProtocol(Protocol):
 
 
 @runtime_checkable
-class MessageModuleProtocol(Protocol):
-    """Contract for modules that manage Discord messages."""
+class ContentModuleProtocol(Protocol):
+    """Contract for modules that compose and synchronize domain content."""
 
     async def ensure(self) -> bool:
-        """Restore or create managed messages."""
+        """Compose and synchronize persisted domain content."""
         ...
 
-    async def on_message_create(self, message: discord.Message) -> bool:
-        """Handle a newly created message."""
-        ...
 
-    async def on_message_update(
-        self, before: discord.Message, after: discord.Message
-    ) -> bool:
-        """Handle a message update."""
-        ...
-
-    async def on_message_delete(self, message: discord.Message) -> bool:
-        """Handle a cached message deletion."""
-        ...
-
-    async def on_raw_message_delete(
-        self, payload: events.RawMessageDeleteEvent
-    ) -> bool:
-        """Handle a message deletion regardless of cache state."""
-        ...
-
-    async def on_raw_bulk_message_delete(
-        self, payload: events.RawBulkMessageDeleteEvent
-    ) -> bool:
-        """Handle a bulk message deletion regardless of cache state."""
-        ...
+MessageModuleProtocol = ContentModuleProtocol
 
 
 @runtime_checkable

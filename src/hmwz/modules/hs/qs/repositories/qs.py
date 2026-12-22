@@ -6,12 +6,13 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from hmwz.db.runtime import DatabaseBackend
-from hmwz.db.models import HsQsBase, HsQsEvent, HsQsMember, HsQsPhase
+from hmwz.db.models import HsQsBase, HsQsBoost, HsQsEvent, HsQsMember, HsQsPhase
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 
 from ..models import (
     BaseReport,
+    BoostParticipant,
     Configuration,
     MemberSignup,
     Phase,
@@ -19,6 +20,7 @@ from ..models import (
     validate_schedule,
 )
 from .bases import BaseReportRepository
+from .boosts import BoostRepository
 from .members import MemberRepository
 from .phases import PhaseRepository
 
@@ -34,6 +36,7 @@ class QsRepository(SessionRepository):
         self._phases = PhaseRepository(database)
         self._members = MemberRepository(database)
         self._bases = BaseReportRepository(database)
+        self._boosts = BoostRepository(database)
 
     @property
     def table(self) -> str:
@@ -62,7 +65,7 @@ class QsRepository(SessionRepository):
 
     async def ensure_schema(self) -> bool:
         """Create and migrate QS tables in dependency order."""
-        for repository in (self, self._phases, self._members, self._bases):
+        for repository in (self, self._phases, self._members, self._bases, self._boosts):
             if not await self.database.execute(repository.table):
                 return False
         await self._bases.migrate_schema()
@@ -78,6 +81,11 @@ class QsRepository(SessionRepository):
                 ("PingPhaseStart", "INTEGER NOT NULL DEFAULT 1"),
                 ("HsWebhookActive", "INTEGER NOT NULL DEFAULT 0"),
                 ("HsCorporationName", "TEXT"),
+                ("MissionEnabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("MissionThread", "INTEGER"),
+                ("IcePlanetBoostEnabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("IcePlanetBoostThread", "INTEGER"),
+                ("IcePlanetBoostMessage", "INTEGER"),
             )
         ):
             return False
@@ -126,6 +134,8 @@ class QsRepository(SessionRepository):
         ping_settings: PingSettings | None = None,
         hs_webhook_active: bool | None = None,
         hs_corporation_name: str | None = None,
+        mission_enabled: bool | None = None,
+        ice_planet_boost_enabled: bool | None = None,
     ) -> None:
         """Create or update an event atomically."""
         durations = durations if durations is not None else (2,) * len(starts)
@@ -163,6 +173,10 @@ class QsRepository(SessionRepository):
                 event.hs_webhook_active = int(hs_webhook_active)
             if hs_corporation_name is not None:
                 event.hs_corporation_name = hs_corporation_name.strip() or None
+            if mission_enabled is not None:
+                event.mission_enabled = int(mission_enabled)
+            if ice_planet_boost_enabled is not None:
+                event.ice_planet_boost_enabled = int(ice_planet_boost_enabled)
             if reset:
                 await session.execute(
                     delete(HsQsMember).where(
@@ -176,8 +190,15 @@ class QsRepository(SessionRepository):
                         HsQsBase.channel == channel_id,
                     )
                 )
+                await session.execute(
+                    delete(HsQsBoost).where(
+                        HsQsBoost.guild == guild_id,
+                        HsQsBoost.channel == channel_id,
+                    )
+                )
                 event.message = None
                 event.bases_message = None
+                event.ice_planet_boost_message = None
                 event.start_notified = 0
                 event.end_notified = 0
                 event.state = "active"
@@ -243,6 +264,11 @@ class QsRepository(SessionRepository):
             ),
             bool(row.hs_webhook_active),
             row.hs_corporation_name,
+            bool(row.mission_enabled),
+            row.mission_thread,
+            bool(row.ice_planet_boost_enabled),
+            row.ice_planet_boost_thread,
+            row.ice_planet_boost_message,
         )
 
     async def get(self, guild_id: int, channel_id: int) -> Configuration | None:
@@ -266,24 +292,6 @@ class QsRepository(SessionRepository):
     async def phases(self, guild_id: int, channel_id: int) -> tuple[Phase, ...]:
         """Return all configured phases."""
         return await self._phases.get(guild_id, channel_id)
-
-    async def save_messages(
-        self, guild_id: int, channel_id: int, message_id: int, bases_message_id: int
-    ) -> bool:
-        """Save overview message identifiers."""
-        try:
-            async with transaction(self.session_factory) as session:
-                await session.execute(
-                    update(HsQsEvent)
-                    .where(
-                        HsQsEvent.guild == guild_id,
-                        HsQsEvent.channel == channel_id,
-                    )
-                    .values(message=message_id, bases_message=bases_message_id)
-                )
-            return True
-        except SQLAlchemyError:
-            return False
 
     async def save_thread(
         self,
@@ -330,7 +338,11 @@ class QsRepository(SessionRepository):
         )
 
     async def save_members_message(
-        self, guild_id: int, channel_id: int, phase_index: int, message_id: int
+        self,
+        guild_id: int,
+        channel_id: int,
+        phase_index: int,
+        message_id: int | None,
     ) -> bool:
         """Save a phase's participant overview identifier."""
         return await self._phases.save_members_message(
@@ -344,7 +356,7 @@ class QsRepository(SessionRepository):
         return await self._phases.clear_thread(guild_id, channel_id, phase_index)
 
     async def save_overview_message(
-        self, guild_id: int, channel_id: int, message_id: int
+        self, guild_id: int, channel_id: int, message_id: int | None
     ) -> bool:
         """Save the event overview message identifier."""
         try:
@@ -356,6 +368,82 @@ class QsRepository(SessionRepository):
             return True
         except SQLAlchemyError:
             return False
+
+    async def save_bases_message(
+        self, guild_id: int, channel_id: int, message_id: int | None
+    ) -> bool:
+        """Save or clear the event's base-list message identifier."""
+        try:
+            async with transaction(self.session_factory) as session:
+                event = await session.get(HsQsEvent, (guild_id, channel_id))
+                if event is None:
+                    return False
+                event.bases_message = message_id
+            return True
+        except SQLAlchemyError:
+            return False
+
+    async def save_auxiliary_thread(
+        self,
+        guild_id: int,
+        channel_id: int,
+        kind: str,
+        thread_id: int | None,
+    ) -> bool:
+        """Save or clear one optional event thread identifier."""
+        if kind not in ("mission", "ice_planet_boost"):
+            raise ValueError("Unknown Qs auxiliary thread.")
+        try:
+            async with transaction(self.session_factory) as session:
+                event = await session.get(HsQsEvent, (guild_id, channel_id))
+                if event is None:
+                    return False
+                if kind == "mission":
+                    event.mission_thread = thread_id
+                else:
+                    event.ice_planet_boost_thread = thread_id
+                    if thread_id is None:
+                        event.ice_planet_boost_message = None
+            return True
+        except SQLAlchemyError:
+            return False
+
+    async def save_ice_planet_boost_message(
+        self, guild_id: int, channel_id: int, message_id: int | None
+    ) -> bool:
+        """Save or clear the ice-planet boost overview message."""
+        try:
+            async with transaction(self.session_factory) as session:
+                event = await session.get(HsQsEvent, (guild_id, channel_id))
+                if event is None:
+                    return False
+                event.ice_planet_boost_message = message_id
+            return True
+        except SQLAlchemyError:
+            return False
+
+    async def add_boost(
+        self,
+        guild_id: int,
+        channel_id: int,
+        event_key: str,
+        player_name: str,
+        created_at: int,
+    ) -> bool:
+        """Persist a newly observed boost event."""
+        return await self._boosts.add(
+            guild_id, channel_id, event_key, player_name, created_at
+        )
+
+    async def boost_participants(
+        self, guild_id: int, channel_id: int
+    ) -> tuple[BoostParticipant, ...]:
+        """Return all players and their event counts."""
+        return await self._boosts.participants(guild_id, channel_id)
+
+    async def boost_total(self, guild_id: int, channel_id: int) -> int:
+        """Return the total persisted boost count."""
+        return await self._boosts.total(guild_id, channel_id)
 
     async def toggle(
         self,

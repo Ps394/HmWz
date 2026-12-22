@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz.modules.snapshots import SnapshotExporter
-from hmwz.modules.snapshots.json_discord import DiscordJsonSnapshotExporter
-from hmwz.modules.snapshots.repositories import SnapshotRepository
+from hmwz.client.snapshots import SnapshotExporter
+from hmwz.client.snapshots.json_discord import DiscordJsonSnapshotExporter
+from hmwz.client.snapshots.repositories import SnapshotRepository
 
 from .builder import (
     RegistrationEventType,
@@ -49,7 +49,11 @@ class RegistrationSnapshotExporter:
         self.exporter = (
             exporter
             if exporter is not None
-            else DiscordJsonSnapshotExporter(guild, snapshot_messages)
+            else DiscordJsonSnapshotExporter(
+                guild,
+                snapshot_messages,
+                resources=getattr(client, "resources", None),
+            )
         )
         self.snapshot_builder = RegistrationSnapshotBuilder(
             guild=guild,

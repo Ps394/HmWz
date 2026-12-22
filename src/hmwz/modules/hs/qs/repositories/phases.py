@@ -90,7 +90,11 @@ class PhaseRepository(SessionRepository):
             return False
 
     async def save_members_message(
-        self, guild_id: int, channel_id: int, phase_index: int, message_id: int
+        self,
+        guild_id: int,
+        channel_id: int,
+        phase_index: int,
+        message_id: int | None,
     ) -> bool:
         """Persist the separate participant overview for a phase."""
         try:

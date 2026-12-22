@@ -31,7 +31,7 @@ from hmwz.modules.manager import Manager
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import MessageModuleProtocol
 from hmwz.modules.registry import REGISTRY
-from hmwz.modules.snapshots import Snapshot
+from hmwz.client.snapshots import Snapshot
 from hmwz.db.legacy import Database
 
 

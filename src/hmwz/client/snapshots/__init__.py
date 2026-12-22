@@ -1,4 +1,4 @@
-"""Shared contracts for exporting snapshots."""
+"""Client-owned snapshot contracts and services."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from .contracts import (
     SnapshotDirection,
     SnapshotDocument,
     SnapshotProcessor,
+    SnapshotMessageStore,
     SnapshotReader,
     TemporarySnapshotStorage,
 )
@@ -18,6 +19,7 @@ from .registries import (
     SnapshotProcessorRegistry,
     WriterRegistry,
 )
+from .service import SnapshotService
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,8 +46,10 @@ __all__ = [
     "SnapshotDocument",
     "SnapshotExporter",
     "SnapshotProcessor",
+    "SnapshotMessageStore",
     "SnapshotProcessorRegistry",
     "SnapshotReader",
+    "SnapshotService",
     "TemporarySnapshotStorage",
     "WriterRegistry",
 ]

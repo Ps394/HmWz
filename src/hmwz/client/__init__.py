@@ -18,6 +18,9 @@ from hmwz.ui.messages import send_followup, send_initial_response
 from hmwz.utils.interactions import log_interaction
 
 from . import commands, monitoring, repositories
+from .overview import OverviewService
+from .resources import DiscordResources
+from .snapshots import SnapshotService
 
 _logger = logging.getLogger(__name__)
 
@@ -52,6 +55,9 @@ class Client(discord.Client):
             self._database
         )
         self.module_manager = modules.Manager(self)
+        self.resources = DiscordResources(self)
+        self._overview_services: dict[int, OverviewService] = {}
+        self._snapshot_services: dict[int, SnapshotService] = {}
         from hmwz.api.server import ApiServer
 
         self.api_server = ApiServer(self)
@@ -99,6 +105,9 @@ class Client(discord.Client):
         try:
             await self.api_server.stop()
         finally:
+            self.resources.close()
+            self._overview_services.clear()
+            self._snapshot_services.clear()
             try:
                 await self.module_manager.close()
             finally:
@@ -119,6 +128,47 @@ class Client(discord.Client):
     async def get_guild_timezone(self, guild_id: int) -> str:
         """Return the configured IANA timezone for a guild."""
         return await self._servers.get_timezone(guild_id)
+
+    def get_overview_service(self, guild: discord.Guild) -> OverviewService:
+        """Return the client-owned persistent overview service for a guild."""
+        service = self._overview_services.get(guild.id)
+        if service is None:
+            service = OverviewService(guild, self)
+            self._overview_services[guild.id] = service
+        return service
+
+    def get_snapshot_service(self, guild: discord.Guild) -> SnapshotService:
+        """Return the client-owned snapshot service for a guild."""
+        service = self._snapshot_services.get(guild.id)
+        if service is None:
+            service = SnapshotService(guild, self)
+            self._snapshot_services[guild.id] = service
+        return service
+
+    async def initialize_snapshot_service(self, guild: discord.Guild) -> bool:
+        """Synchronize and start snapshot infrastructure for one guild."""
+        service = self.get_snapshot_service(guild)
+        try:
+            synced = await service.sync(startup=True)
+            ensured = synced and await service.ensure()
+            if ensured:
+                _logger.info(
+                    "%s Snapshot service initialized.",
+                    self._servers.log_prefix(guild),
+                )
+            else:
+                _logger.warning(
+                    "%s Snapshot service initialization incomplete (sync=%s).",
+                    self._servers.log_prefix(guild),
+                    synced,
+                )
+            return ensured
+        except (discord.HTTPException, OSError, RuntimeError):
+            _logger.exception(
+                "%s Failed to initialize snapshot service.",
+                self._servers.log_prefix(guild),
+            )
+            return False
 
     async def set_guild_timezone(
         self, guild: discord.Guild, timezone_name: str
@@ -162,12 +212,14 @@ class Client(discord.Client):
                 )
                 continue
         await self.module_manager.startup()
+        for guild in self.guilds:
+            await self.initialize_snapshot_service(guild)
         await self.api_server.start()
 
     async def on_message(self, message: discord.Message) -> None:
-        """Dispatch newly created Discord messages to guild modules."""
+        """Process new messages through central client resources."""
         if message.guild is not None:
-            await self.module_manager.on_message_create(message)
+            await self.get_snapshot_service(message.guild).on_message_create(message)
 
     async def on_guild_join(self, guild: discord.Guild):
         """
@@ -180,6 +232,7 @@ class Client(discord.Client):
             if not await self._servers.add(guild=guild):
                 raise RuntimeError("Failed to save guild name.")
             await self.module_manager.on_guild_join(guild)
+            await self.initialize_snapshot_service(guild)
             _logger.info(f"{guild.name} ({guild.id}) - Guild added to database.")
         except Exception as e:
             _logger.exception(
@@ -195,6 +248,9 @@ class Client(discord.Client):
         """
         try:
             await self.module_manager.on_guild_remove(guild)
+            self.resources.forget_guild(guild.id)
+            self._overview_services.pop(guild.id, None)
+            self._snapshot_services.pop(guild.id, None)
             await self._servers.remove(guild=guild)
             _logger.info(f"{guild.name} ({guild.id}) - Guild removed from database.")
         except Exception as e:
@@ -293,8 +349,12 @@ class Client(discord.Client):
         await self.module_manager.on_member_update(before, after)
 
     async def on_raw_thread_delete(self, payload: events.RawThreadDeleteEvent) -> None:
-        """Notify modules that a persistent thread was deleted."""
-        await self.module_manager.on_raw_thread_delete(payload)
+        """Restore centrally managed threads."""
+        restored = await self.resources.restore_deleted_threads({payload.thread_id})
+        if not restored:
+            _logger.warning(
+                "A persistent thread could not be restored: %s.", payload.thread_id
+            )
 
     async def on_raw_message_delete(self, payload: events.RawMessageDeleteEvent):
         """
@@ -303,7 +363,11 @@ class Client(discord.Client):
         Args:
             payload: The raw message-deletion event.
         """
-        await self.module_manager.on_raw_message_delete(payload)
+        restored = await self.resources.restore_deleted_messages({payload.message_id})
+        if not restored:
+            _logger.warning(
+                "A persistent message could not be restored: %s.", payload.message_id
+            )
 
     async def on_raw_bulk_message_delete(
         self, payload: events.RawBulkMessageDeleteEvent
@@ -314,7 +378,11 @@ class Client(discord.Client):
         Args:
             payload: The raw bulk message-deletion event.
         """
-        await self.module_manager.on_raw_bulk_message_delete(payload)
+        restored = await self.resources.restore_deleted_messages(
+            set(payload.message_ids)
+        )
+        if not restored:
+            _logger.warning("One or more persistent messages could not be restored.")
 
     async def on_application_command_error(
         self,
@@ -407,7 +475,7 @@ class Client(discord.Client):
 
         # from hmwz.modules.queue.commands import QueueGroup
         from hmwz.modules.registration.commands import RegistrationGroup
-        from hmwz.modules.snapshots.commands import SnapshotGroup
+        from hmwz.client.snapshots.commands import SnapshotGroup
 
         _logger.info("Registering commands...")
 

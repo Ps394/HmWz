@@ -1,4 +1,4 @@
-"""Data models used by the overview service."""
+"""Data models used by the client overview service."""
 
 from .button import OverviewButton
 from .overview import Overview

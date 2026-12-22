@@ -6,9 +6,9 @@ import logging
 
 import discord
 
-from hmwz.modules.snapshots import SnapshotExporter
-from hmwz.modules.snapshots.json_discord import DiscordJsonSnapshotExporter
-from hmwz.modules.snapshots.repositories import SnapshotRepository
+from hmwz.client.snapshots import SnapshotExporter
+from hmwz.client.snapshots.json_discord import DiscordJsonSnapshotExporter
+from hmwz.client.snapshots.repositories import SnapshotRepository
 
 from ..repositories import DonationRepository
 from .builder import DonationEventType, DonationSnapshotBuilder
@@ -49,7 +49,9 @@ class DonationSnapshotExporter:
                 channel_id,
             )
             return False
-        destinations = await self._destination_ids(channel_id, configuration.export_channel_id)
+        destinations = await self._destination_ids(
+            channel_id, configuration.export_channel_id
+        )
         if not destinations:
             if event_type == "cycle-reset":
                 return True

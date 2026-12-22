@@ -37,6 +37,10 @@ async def setup(interaction: discord.Interaction) -> None:
     channel_id = interaction.channel_id
     manager = getattr(interaction.client, "module_manager", None)
     if guild is None or channel_id is None or manager is None:
+        logger.warning(
+            "Registration setup panel rejected outside a valid guild context: %s.",
+            log_interaction(interaction),
+        )
         await send_initial_response(
             interaction,
             t(interaction, "registration.setup.config.error"),
@@ -49,6 +53,11 @@ async def setup(interaction: discord.Interaction) -> None:
         module: RegistrationModule = await manager.get_module(guild, RegistrationModule)
         draft = await RegistrationSetupDraft.load(
             module, channel_id, interaction.user.id
+        )
+        logger.info(
+            "%s Opened registration setup panel for channel %s.",
+            log_interaction(interaction),
+            channel_id,
         )
 
         await send_initial_response(

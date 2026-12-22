@@ -9,23 +9,26 @@ from unittest.mock import AsyncMock, Mock
 import discord
 import pytest
 
+from hmwz.client import Client
 from hmwz.client.repositories import ServerRepository
 from hmwz.db.legacy import Database
 from hmwz.modules.donation.models import DonationChannel
 from hmwz.modules.donation.snapshot import DonationSnapshotExporter
-from hmwz.modules.snapshots import (
+from hmwz.client.snapshots import (
     Snapshot,
     SnapshotDocument,
     SnapshotProcessorRegistry,
+    SnapshotService,
 )
-from hmwz.modules.snapshots.processing import SnapshotProcessing
-from hmwz.modules.snapshots.commands.config import (
+from hmwz.client.snapshots.processing import SnapshotProcessing
+from hmwz.client.snapshots.commands.config import (
     SnapshotChannelSettingsView,
     SnapshotConfigView,
 )
-from hmwz.modules.snapshots.discord_reader import DiscordJsonSnapshotReader
-from hmwz.modules.snapshots.repositories import SnapshotRepository
-from hmwz.modules.snapshots.storage import TemporarySnapshotStore
+from hmwz.client.snapshots.discord_reader import DiscordJsonSnapshotReader
+from hmwz.client.snapshots.repositories import SnapshotRepository
+from hmwz.client.snapshots.storage import TemporarySnapshotStore
+from hmwz.modules.registry import REGISTRY
 
 
 @pytest.fixture
@@ -34,6 +37,22 @@ def guild() -> discord.Guild:
         discord.Guild,
         SimpleNamespace(id=123, name="Snapshot Guild"),
     )
+
+
+def test_client_owns_snapshot_service_outside_module_registry(
+    guild: discord.Guild,
+    tmp_path: Path,
+) -> None:
+    client = object.__new__(Client)
+    client._database = Database(folder=str(tmp_path), filename="snapshot-client.db")
+    client._snapshot_services = {}
+
+    first = client.get_snapshot_service(guild)
+    second = client.get_snapshot_service(guild)
+
+    assert isinstance(first, SnapshotService)
+    assert second is first
+    assert SnapshotService not in REGISTRY
 
 
 @pytest.fixture
@@ -230,11 +249,11 @@ async def test_discord_reader_validates_and_temporarily_stores_json(
     )
     guild.me = Mock(spec=discord.Member)
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_channel",
+        "hmwz.client.snapshots.discord_reader.fetch_channel",
         AsyncMock(return_value=channel),
     )
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_message",
+        "hmwz.client.snapshots.discord_reader.fetch_message",
         AsyncMock(return_value=message),
     )
     storage = TemporarySnapshotStore(tmp_path / "temporary")
@@ -276,11 +295,11 @@ async def test_discord_reader_reads_every_json_attachment(
     )
     guild.me = Mock(spec=discord.Member)
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_channel",
+        "hmwz.client.snapshots.discord_reader.fetch_channel",
         AsyncMock(return_value=channel),
     )
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_message",
+        "hmwz.client.snapshots.discord_reader.fetch_message",
         AsyncMock(return_value=message),
     )
     reader = DiscordJsonSnapshotReader(
@@ -369,7 +388,7 @@ async def test_snapshot_module_rechecks_recent_message_from_temporary_storage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from datetime import UTC, datetime
-    from hmwz.modules.snapshots.module import SnapshotModule
+    from hmwz.client.snapshots import SnapshotService
 
     content = json.dumps({"type": "game-event", "items": []}).encode()
     attachment = Mock(spec=discord.Attachment)
@@ -399,18 +418,18 @@ async def test_snapshot_module_rechecks_recent_message_from_temporary_storage(
     guild.get_channel_or_thread = Mock(return_value=channel)
 
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_channel",
+        "hmwz.client.snapshots.discord_reader.fetch_channel",
         AsyncMock(return_value=channel),
     )
     monkeypatch.setattr(
-        "hmwz.modules.snapshots.discord_reader.fetch_message",
+        "hmwz.client.snapshots.discord_reader.fetch_message",
         AsyncMock(return_value=message),
     )
 
     client = SimpleNamespace(
         _database=Database(folder=str(tmp_path), filename="snapshot-module.db")
     )
-    module = SnapshotModule(guild, client)
+    module = SnapshotService(guild, client)
     storage = TemporarySnapshotStore(tmp_path / "temporary")
     module.reader = DiscordJsonSnapshotReader(guild, storage=storage)
     module.repository.list_channels = AsyncMock(

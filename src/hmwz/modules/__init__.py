@@ -2,7 +2,6 @@
 
 # Import built-in modules so decorators register them.
 from . import registration, donation
-from .snapshots.module import SnapshotModule
 from .protocols import ModuleProtocol, Modules, ModuleType
 from .manager import Manager
 
@@ -11,7 +10,6 @@ __all__ = [
     "ModuleProtocol",
     "ModuleType",
     "Modules",
-    "SnapshotModule",
     "registration",
     "donation",
 ]

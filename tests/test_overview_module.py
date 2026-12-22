@@ -8,10 +8,10 @@ import discord
 import pytest
 
 from hmwz.client import Client
-from hmwz.modules.overview import OverviewModule
-from hmwz.modules.overview.models import Overview, OverviewButton
-from hmwz.modules.overview.repositories import OverviewRepository
-from hmwz.modules.overview.views import OverviewView
+from hmwz.client.overview import OverviewService
+from hmwz.client.overview.models import Overview, OverviewButton
+from hmwz.client.overview.repositories import OverviewRepository
+from hmwz.client.overview.views import OverviewView
 from hmwz.db.legacy import Database
 from hmwz.ui.embeds import create_embed
 
@@ -74,7 +74,7 @@ async def test_overview_repository_removes_guild_records(tmp_path: Path) -> None
 
 
 @pytest.fixture
-async def overview_service(tmp_path: Path) -> tuple[OverviewModule, Mock, Mock]:
+async def overview_service(tmp_path: Path) -> tuple[OverviewService, Mock, Mock]:
     message = Mock(spec=discord.Message)
     message.id = 789
     message.embeds = [
@@ -102,7 +102,7 @@ async def overview_service(tmp_path: Path) -> tuple[OverviewModule, Mock, Mock]:
             add_view=Mock(),
         ),
     )
-    module = OverviewModule(guild, client)
+    module = OverviewService(guild, client)
     assert await module.sync()
     assert await module.overviews.save(
         Overview(
@@ -119,7 +119,7 @@ async def overview_service(tmp_path: Path) -> tuple[OverviewModule, Mock, Mock]:
 
 @pytest.mark.asyncio
 async def test_identical_overview_ignores_generated_timestamp(
-    overview_service: tuple[OverviewModule, Mock, Mock],
+    overview_service: tuple[OverviewService, Mock, Mock],
 ) -> None:
     module, message, channel = overview_service
     for _ in range(2):
@@ -148,7 +148,7 @@ async def test_identical_overview_ignores_generated_timestamp(
     ],
 )
 async def test_different_discord_content_is_edited_even_if_storage_matches(
-    overview_service: tuple[OverviewModule, Mock, Mock], change: str
+    overview_service: tuple[OverviewService, Mock, Mock], change: str
 ) -> None:
     module, message, _channel = overview_service
     embed = message.embeds[0]
@@ -181,7 +181,7 @@ async def test_different_discord_content_is_edited_even_if_storage_matches(
     "change", [None, "label", "style", "custom_id", "disabled", "layout", "missing"]
 )
 async def test_button_content_and_layout_comparison(
-    overview_service: tuple[OverviewModule, Mock, Mock], change: str | None
+    overview_service: tuple[OverviewService, Mock, Mock], change: str | None
 ) -> None:
     module, message, _channel = overview_service
     buttons = (
@@ -246,7 +246,7 @@ async def test_button_content_and_layout_comparison(
 
 @pytest.mark.asyncio
 async def test_removed_buttons_are_edited(
-    overview_service: tuple[OverviewModule, Mock, Mock],
+    overview_service: tuple[OverviewService, Mock, Mock],
 ) -> None:
     module, message, _channel = overview_service
     message.components = [
@@ -271,7 +271,7 @@ async def test_removed_buttons_are_edited(
 
 @pytest.mark.asyncio
 async def test_missing_message_is_recreated(
-    overview_service: tuple[OverviewModule, Mock, Mock],
+    overview_service: tuple[OverviewService, Mock, Mock],
 ) -> None:
     module, message, channel = overview_service
     channel.fetch_message.side_effect = discord.NotFound(
@@ -292,7 +292,7 @@ async def test_missing_message_is_recreated(
 
 @pytest.mark.asyncio
 async def test_failed_edit_is_reported_and_retried(
-    overview_service: tuple[OverviewModule, Mock, Mock],
+    overview_service: tuple[OverviewService, Mock, Mock],
 ) -> None:
     module, message, _channel = overview_service
     message.embeds[0].title = "Old title"
@@ -317,7 +317,7 @@ async def test_failed_edit_is_reported_and_retried(
 
 @pytest.mark.asyncio
 async def test_successful_content_change_is_not_edited_again(
-    overview_service: tuple[OverviewModule, Mock, Mock],
+    overview_service: tuple[OverviewService, Mock, Mock],
 ) -> None:
     module, message, _channel = overview_service
 

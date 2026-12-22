@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 import discord
 import pytest
 
-from hmwz import events
+from hmwz.client.resources import MessageSpec, resources_for
 from hmwz.modules.donation.models import DonationChannel, DonationSummary, DonationType
 from hmwz.modules.donation.module import DonationModule
 from hmwz.modules.donation.overview import DonationOverview
@@ -54,15 +54,7 @@ async def test_remove_channel_deletes_setup_and_history_before_messages() -> Non
 
     async def on_message_delete(message_id: int) -> None:
         operations.append(f"message:{message_id}")
-        payload = cast(
-            events.RawMessageDeleteEvent,
-            SimpleNamespace(
-                guild_id=guild.id,
-                channel_id=456,
-                message_id=message_id,
-            ),
-        )
-        assert await DonationModule.on_raw_message_delete(module, payload)
+        assert await resources_for(module).restore_deleted_messages({message_id})
 
     def create_message(message_id: int) -> SimpleNamespace:
         async def delete() -> None:
@@ -78,7 +70,6 @@ async def test_remove_channel_deletes_setup_and_history_before_messages() -> Non
     guild.get_channel.return_value = channel
     donations = SimpleNamespace(
         get_channel=AsyncMock(side_effect=(configuration, None, None, None)),
-        get_channels_by_ranking_message=AsyncMock(return_value=()),
         delete_channel=AsyncMock(
             side_effect=lambda **_: operations.append("setup") or True
         ),
@@ -88,8 +79,6 @@ async def test_remove_channel_deletes_setup_and_history_before_messages() -> Non
         SimpleNamespace(
             guild=guild,
             donations=donations,
-            _views={456: object()},
-            _registered_message_ids={501},
             _rush_view_states={},
         ),
     )
@@ -98,7 +87,6 @@ async def test_remove_channel_deletes_setup_and_history_before_messages() -> Non
 
     assert operations == ["setup", "message:501", "message:502", "message:503"]
     donations.delete_channel.assert_awaited_once_with(guild=guild, channel_id=456)
-    assert 456 not in module._views
 
 
 @pytest.mark.asyncio
@@ -115,7 +103,6 @@ async def test_sync_message_registers_replacement_view_for_existing_message() ->
             guild=SimpleNamespace(name="test guild"),
             client=client,
             donations=SimpleNamespace(set_message=AsyncMock(return_value=True)),
-            _registered_message_ids=set(),
         ),
     )
 
@@ -147,7 +134,6 @@ async def test_sync_message_persists_standalone_summary_message() -> None:
             guild=SimpleNamespace(name="test guild"),
             client=SimpleNamespace(add_view=Mock()),
             donations=donations,
-            _registered_message_ids=set(),
         ),
     )
 
@@ -203,31 +189,48 @@ async def test_deleting_donation_channel_removes_external_ranking() -> None:
 @pytest.mark.asyncio
 async def test_deleting_external_ranking_restores_its_donation_channel() -> None:
     guild = SimpleNamespace(id=123)
-    owner = SimpleNamespace(channel_id=456, ranking_channel_id=654)
     donations = SimpleNamespace(
-        get_channel=AsyncMock(return_value=None),
-        get_channels_by_ranking_message=AsyncMock(return_value=(owner,)),
         set_message=AsyncMock(return_value=True),
     )
+    old_message = SimpleNamespace(id=502)
+    replacement = SimpleNamespace(id=503)
+    channel = Mock(spec=discord.TextChannel)
+    channel.send = AsyncMock(side_effect=(old_message, replacement))
     module = cast(
         DonationModule,
         SimpleNamespace(
             guild=guild,
             donations=donations,
             compose_overview=AsyncMock(return_value=True),
+            client=SimpleNamespace(add_view=Mock()),
         ),
     )
-    payload = cast(
-        events.RawMessageDeleteEvent,
-        SimpleNamespace(guild_id=123, channel_id=654, message_id=502),
+
+    async def write_message_id(message_id: int | None) -> bool:
+        return await donations.set_message(
+            guild=guild,
+            channel_id=456,
+            message_id=message_id,
+            ranking=True,
+        )
+
+    await resources_for(module).publish_message(
+        key="donation:123:456:ranking",
+        target=channel,
+        message_id=None,
+        spec=MessageSpec(content="Ranking"),
+        write_id=write_message_id,
     )
+    donations.set_message.reset_mock()
+    assert await resources_for(module).restore_deleted_messages({502})
 
-    assert await DonationModule.on_raw_message_delete(module, payload)
-
-    donations.set_message.assert_awaited_once_with(
+    donations.set_message.assert_any_await(
         guild=guild, channel_id=456, message_id=None, ranking=True
     )
-    module.compose_overview.assert_awaited_once_with(456)
+    donations.set_message.assert_awaited_with(
+        guild=guild, channel_id=456, message_id=503, ranking=True
+    )
+    module.compose_overview.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -270,7 +273,6 @@ async def test_overview_publishes_all_time_ranking_in_selected_channel() -> None
         SimpleNamespace(
             guild=guild,
             donations=donations,
-            _views={},
             _rush_view_states={},
             _sync_message=AsyncMock(return_value=True),
             _clear_history_message=AsyncMock(return_value=True),

@@ -101,7 +101,7 @@ def test_dashboard_migration_applies_pending_revision_and_is_repeatable(
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchone() == ("8b7d4f1a2c63",)
+        ).fetchone() == ("51d9f4a2c8e1",)
         tables = {
             row[0]
             for row in connection.execute(
@@ -259,7 +259,7 @@ def test_dashboard_migration_upgrades_postgresql_with_separate_roles(
     connection_url = make_url(bot_url).set(drivername="postgresql")
     with psycopg.connect(connection_url.render_as_string(hide_password=False)) as conn:
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "8b7d4f1a2c63",
+            "51d9f4a2c8e1",
         )
         conn.execute("SELECT * FROM snapshot_channels LIMIT 1")
         conn.execute("SELECT * FROM snapshot_routes LIMIT 1")

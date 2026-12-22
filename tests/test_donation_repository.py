@@ -80,14 +80,8 @@ async def test_ranking_channel_round_trip_and_detachment(tmp_path: Path) -> None
     assert await repository.set_message(
         guild=guild, channel_id=789, message_id=502, ranking=True
     )
-    owners = await repository.get_channels_by_ranking_message(
-        guild=guild, message_ids=(502,)
-    )
-    assert [owner.channel_id for owner in owners] == [789]
-    assert (
-        await repository.get_channels_by_ranking_message(guild=guild, message_ids=())
-        == ()
-    )
+    stored = await repository.get_channel(guild=guild, channel_id=789)
+    assert stored is not None and stored.ranking_message_id == 502
 
     assert await repository.clear_ranking_channel(
         guild=guild, ranking_channel_id=654

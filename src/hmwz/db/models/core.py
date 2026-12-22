@@ -277,6 +277,23 @@ class HsQsEvent(Base):
         "hswebhookactive", Integer, default=0, server_default="0", nullable=False
     )
     hs_corporation_name: Mapped[str | None] = mapped_column("hscorporationname", Text)
+    mission_enabled: Mapped[int] = mapped_column(
+        "missionenabled", Integer, default=0, server_default="0", nullable=False
+    )
+    mission_thread: Mapped[int | None] = mapped_column("missionthread", DiscordId)
+    ice_planet_boost_enabled: Mapped[int] = mapped_column(
+        "iceplanetboostenabled",
+        Integer,
+        default=0,
+        server_default="0",
+        nullable=False,
+    )
+    ice_planet_boost_thread: Mapped[int | None] = mapped_column(
+        "iceplanetboostthread", DiscordId
+    )
+    ice_planet_boost_message: Mapped[int | None] = mapped_column(
+        "iceplanetboostmessage", DiscordId
+    )
 
 
 class HsQsPhase(Base):
@@ -362,6 +379,27 @@ class HsQsBase(Base):
     member: Mapped[int] = mapped_column("member", DiscordId, nullable=False)
     account: Mapped[str | None] = mapped_column("account", CaseInsensitiveText)
     display_name: Mapped[str] = mapped_column("displayname", Text, nullable=False)
+    created_at: Mapped[int] = mapped_column("createdat", BigInteger, nullable=False)
+
+
+class HsQsBoost(Base):
+    """One deduplicated ice-planet boost snapshot event."""
+
+    __tablename__ = "hsqsboosts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["guild", "channel"],
+            ["hsqsevents.guild", "hsqsevents.channel"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
+    channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
+    event_key: Mapped[str] = mapped_column(
+        "eventkey", String(255), primary_key=True
+    )
+    player_name: Mapped[str] = mapped_column("playername", String(255), nullable=False)
     created_at: Mapped[int] = mapped_column("createdat", BigInteger, nullable=False)
 
 

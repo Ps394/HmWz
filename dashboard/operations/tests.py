@@ -220,9 +220,10 @@ class ServiceActionTests(TestCase):
         self.assertContains(response, "TempSnapshots")
         self.assertContains(response, 'id="snapshotJson"')
 
-    def test_dashboard_includes_snapshot_gallery_and_highlighting_styles(self) -> None:
+    def test_dashboard_includes_full_width_snapshot_styles(self) -> None:
         response = self.client.get("/")
 
+        self.assertContains(response, ".snapshots {\n  grid-column: span 12;\n}")
         self.assertContains(response, ".snapshot-gallery {")
         self.assertContains(response, ".json-key {")
 

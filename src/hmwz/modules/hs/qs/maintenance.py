@@ -8,10 +8,8 @@ from typing import TYPE_CHECKING
 import discord
 
 from hmwz.db.errors import DatabaseError
-from hmwz.ui.messages import delete_message
 from hmwz.utils.interactions import log_guild
-from hmwz.utils.loaders import fetch_message, fetch_thread
-from hmwz.ui.threads import delete_thread, edit_thread, purge_messages
+from hmwz.utils.loaders import fetch_message
 
 from .models import Configuration, Phase
 
@@ -19,20 +17,6 @@ if TYPE_CHECKING:
     from .module import QsModule
 
 _logger = logging.getLogger(__name__)
-
-
-async def existing_thread(
-    module: QsModule, channel_id: int, phase: Phase
-) -> discord.Thread | None:
-    """Resolve only a saved Qs thread; never create a replacement during cleanup."""
-    if phase.thread_id is None:
-        return None
-    thread = await fetch_thread(module.guild, phase.thread_id)
-    if thread is None:
-        return None
-    if thread.parent_id != channel_id:
-        raise RuntimeError("Qs thread belongs to a different parent channel.")
-    return thread
 
 
 def stop_views(
@@ -44,13 +28,13 @@ def stop_views(
         for key in module.notifications.pending
         if key[0] != configuration.channel_id
     }
-    ids = {configuration.message_id}
+    ids = {
+        configuration.message_id,
+        configuration.ice_planet_boost_message_id,
+    }
     ids.update(phase.message_id for phase in phases)
     for message_id in ids:
-        if message_id is not None:
-            view = module.publisher.views.pop(message_id, None)
-            if view is not None:
-                view.stop()
+        module.resources.stop_view(message_id)
 
 
 async def remove_event(module: QsModule, channel_id: int) -> bool:
@@ -63,11 +47,44 @@ async def remove_event(module: QsModule, channel_id: int) -> bool:
         if not await module.qs.set_state(module.guild.id, channel_id, "removing"):
             return False
         stop_views(module, configuration, phases)
+        module.resources.forget_prefix(f"qs:{module.guild.id}:{channel_id}:")
         try:
             for phase in phases:
-                thread = await existing_thread(module, channel_id, phase)
-                if thread is not None:
-                    await delete_thread(thread, reason="Qs tool removal")
+
+                async def clear_thread_id(
+                    phase_index: int = phase.index,
+                ) -> bool:
+                    return await module.qs.clear_thread(
+                        module.guild.id, channel_id, phase_index
+                    )
+
+                if not await module.resources.delete_managed_thread(
+                    key=f"qs:{module.guild.id}:{channel_id}:phase-{phase.index}:thread",
+                    guild=module.guild,
+                    thread_id=phase.thread_id,
+                    clear_id=clear_thread_id,
+                    reason="Qs tool removal",
+                ):
+                    return False
+            for kind, thread_id in (
+                ("mission", configuration.mission_thread_id),
+                ("ice_planet_boost", configuration.ice_planet_boost_thread_id),
+            ):
+                async def clear_auxiliary_thread_id(
+                    auxiliary_kind: str = kind,
+                ) -> bool:
+                    return await module.qs.save_auxiliary_thread(
+                        module.guild.id, channel_id, auxiliary_kind, None
+                    )
+
+                if not await module.resources.delete_managed_thread(
+                    key=f"qs:{module.guild.id}:{channel_id}:{kind}:thread",
+                    guild=module.guild,
+                    thread_id=thread_id,
+                    clear_id=clear_auxiliary_thread_id,
+                    reason="Qs tool removal",
+                ):
+                    return False
             channel = module.guild.get_channel(channel_id)
             if isinstance(channel, discord.TextChannel):
                 for message_id in (
@@ -76,13 +93,32 @@ async def remove_event(module: QsModule, channel_id: int) -> bool:
                 ):
                     if message_id is None:
                         continue
-                    try:
-                        message = await fetch_message(
-                            channel, message_id, raise_on_error=True
-                        )
-                    except discord.NotFound:
-                        continue
-                    if not await delete_message(message):
+                    if message_id == configuration.message_id:
+                        key = f"qs:{module.guild.id}:{channel_id}:overview"
+
+                        async def clear_message_id(
+                            persisted_id: int | None,
+                        ) -> bool:
+                            return await module.qs.save_overview_message(
+                                module.guild.id, channel_id, persisted_id
+                            )
+                    else:
+                        key = f"qs:{module.guild.id}:{channel_id}:bases"
+
+                        async def clear_message_id(
+                            persisted_id: int | None,
+                        ) -> bool:
+                            return await module.qs.save_bases_message(
+                                module.guild.id, channel_id, persisted_id
+                            )
+
+                    if not await module.resources.delete_managed_message(
+                        key=key,
+                        target=channel,
+                        message_id=message_id,
+                        write_id=clear_message_id,
+                        load=fetch_message,
+                    ):
                         return False
             elif channel is not None:
                 raise RuntimeError("Qs main channel is not a text channel.")
@@ -123,15 +159,26 @@ async def reset_event(
         if not await module.qs.set_state(module.guild.id, channel_id, "resetting"):
             return False
         stop_views(module, configuration, phases)
+        module.resources.forget_prefix(f"qs:{module.guild.id}:{channel_id}:")
         try:
             for phase in phases:
-                thread = await existing_thread(module, channel_id, phase)
-                if thread is None:
-                    continue
-                if thread.archived or thread.locked:
-                    await edit_thread(thread, archived=False, locked=False)
-                await purge_messages(thread, limit=None, reason="Qs cycle reset")
-            await purge_messages(channel, limit=None, reason="Qs cycle reset")
+                await module.resources.purge_managed_thread(
+                    module.guild,
+                    phase.thread_id,
+                    parent_id=channel_id,
+                    reason="Qs cycle reset",
+                )
+            for thread_id in (
+                configuration.mission_thread_id,
+                configuration.ice_planet_boost_thread_id,
+            ):
+                await module.resources.purge_managed_thread(
+                    module.guild,
+                    thread_id,
+                    parent_id=channel_id,
+                    reason="Qs cycle reset",
+                )
+            await module.resources.purge_channel(channel, reason="Qs cycle reset")
             await module.qs.configure(
                 module.guild.id,
                 channel_id,
@@ -143,7 +190,9 @@ async def reset_event(
                 durations=durations,
                 reset=True,
             )
-            return await module.publisher.refresh(channel_id)
+            if not await module.publisher.refresh(channel_id):
+                return False
+            return await module.publisher.ping_auxiliary_threads(channel_id)
         except (discord.HTTPException, DatabaseError, RuntimeError):
             _logger.exception(
                 "%s Qs reset failed; retry reset to finish.", log_guild(module.guild)

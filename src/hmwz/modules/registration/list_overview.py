@@ -10,7 +10,7 @@ import discord
 
 from hmwz.emojis import emojis
 from hmwz.i18n import t
-from hmwz.modules.overview import OverviewModule
+from hmwz.client.overview import OverviewService
 from hmwz.ui.embeds import create_embed
 from hmwz.utils.loaders import fetch_member
 
@@ -34,7 +34,7 @@ class RegistrationListOverview:
         self,
         guild: discord.Guild,
         registrations: MemberRegistrationRepository,
-        overview_module: OverviewModule,
+        overview_module: OverviewService,
         overview_id: str,
         module_key: str,
         max_players: int | None,
@@ -45,14 +45,6 @@ class RegistrationListOverview:
         self.overview_id = overview_id
         self.module_key = module_key
         self.max_players = max_players
-
-    def forget_message(self, message_id: int) -> None:
-        """Keep a compatibility hook while OverviewModule owns message state.
-
-        Args:
-            message_id: Message identifier; retained for backward compatibility.
-        """
-        del message_id
 
     async def create_embeds(
         self,

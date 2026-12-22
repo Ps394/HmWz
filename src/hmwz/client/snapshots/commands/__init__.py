@@ -1,4 +1,4 @@
-"""Slash command group for central snapshot configuration."""
+"""Slash command group for client-owned snapshot configuration."""
 
 from __future__ import annotations
 

@@ -28,7 +28,7 @@
         "temperature_threshold": 80.0
     },
     "api": {
-        "enabled": true,
+        "enabled": false,
         "host": "127.0.0.1",
         "port": 8765,
         "token_env": "HMWZ_API_TOKEN"

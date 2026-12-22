@@ -1,4 +1,4 @@
-"""In-memory registries for snapshot backends and processors."""
+"""Client in-memory registries for snapshot backends and processors."""
 
 from __future__ import annotations
 
