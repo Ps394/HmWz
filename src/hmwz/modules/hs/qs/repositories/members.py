@@ -8,7 +8,12 @@ import time
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import HsQsBase, HsQsMember, HsQsPhase
+from hmwz.db.models import (
+    HsQsBase,
+    HsQsMember,
+    HsQsPhase,
+    MemberGameAccount,
+)
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 
@@ -167,16 +172,39 @@ class MemberRepository(SessionRepository):
                     )
                 ).all()
             }
+            game_accounts = (
+                await session.scalars(
+                    select(MemberGameAccount).where(MemberGameAccount.guild == guild_id)
+                )
+            ).all()
+            main_accounts = {
+                (row.member, row.account.casefold())
+                for row in game_accounts
+                if row.is_main
+            }
+
+            def canonical_signup_key(member_id: int, account: str | None) -> str:
+                if account:
+                    if (member_id, account.casefold()) in main_accounts:
+                        return f"member:{member_id}".casefold()
+                    return f"account:{account}".casefold()
+                return f"member:{member_id}".casefold()
+
+            def canonical_report_key(report: HsQsBase) -> str:
+                if report.member != 0 and report.account:
+                    if (report.member, report.account.casefold()) in main_accounts:
+                        return f"member:{report.member}".casefold()
+                if report.report_key:
+                    return report.report_key.casefold()
+                if report.account:
+                    return f"account:{report.account}".casefold()
+                return f"member:{report.member}".casefold()
 
         sorted_rows: list[tuple[int, int, str, int, str]] = []
         for signup in current:
-            key = (
-                f"member:{signup.member}"
-                if not signup.game_account
-                else f"account:{signup.game_account}"
-            ).casefold()
+            key = canonical_signup_key(signup.member, signup.game_account)
             matching_reports = [
-                report for report in reports if report.report_key.casefold() == key
+                report for report in reports if canonical_report_key(report) == key
             ]
             priority = (
                 999
@@ -185,16 +213,8 @@ class MemberRepository(SessionRepository):
                     1
                     for other in all_signups
                     if (
-                        (
-                            signup.game_account
-                            and other.game_account.casefold()
-                            == signup.game_account.casefold()
-                        )
-                        or (
-                            not signup.game_account
-                            and not other.game_account
-                            and other.member == signup.member
-                        )
+                        canonical_signup_key(signup.member, signup.game_account)
+                        == canonical_signup_key(other.member, other.game_account)
                     )
                     and (
                         other.phase == signup.phase
@@ -211,10 +231,7 @@ class MemberRepository(SessionRepository):
                     signup.game_account,
                     signup.member,
                     str(
-                        any(
-                            report.phase == signup.phase
-                            for report in matching_reports
-                        )
+                        any(report.phase == signup.phase for report in matching_reports)
                     ),
                 )
             )

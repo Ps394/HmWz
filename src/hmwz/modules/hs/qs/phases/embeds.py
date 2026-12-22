@@ -51,6 +51,7 @@ def member_list(
     pool_members: tuple[int | MemberSignup, ...] | None = None,
 ) -> str:
     """Show signups in repository ranking order and replace their base marker."""
+
     def signup_key(signup: int | MemberSignup) -> str:
         if isinstance(signup, MemberSignup):
             if signup.game_account:
@@ -74,18 +75,13 @@ def member_list(
             account = accounts.get(member) if accounts is not None else None
             base_destroyed = False
 
-        key = (
-            f"account:{account}" if account
-            else f"member:{member}"
-        ).casefold()
+        key = (f"account:{account}" if account else f"member:{member}").casefold()
         pool_index = original_positions.get(key, index)
         if base_destroyed:
             marker = emojis.get("qs-station-destroyed", context)
         else:
             marker = (
-                emojis.get("qs-station", context)
-                if pool_index <= PHASE_GOAL
-                else "➖"
+                emojis.get("qs-station", context) if pool_index <= PHASE_GOAL else "➖"
             )
         if account:
             name = escape_discord_text(account[:24])
@@ -171,6 +167,7 @@ def participants_embed(
     reports: tuple[BaseReport, ...] = (),
 ) -> discord.Embed:
     """Show a phase's participant list as a standalone embed."""
+
     def signup_key(signup: int | MemberSignup) -> str:
         if isinstance(signup, MemberSignup):
             if signup.game_account:
@@ -190,13 +187,6 @@ def participants_embed(
         for report in reports
         if report.phase_index < phase.index
     }
-    current_report_keys = {
-        report_key(report).casefold()
-        for report in reports
-        if report.phase_index == phase.index
-    }
-    signup_keys = {signup_key(signup).casefold() for signup in members}
-
     active_members = tuple(
         signup
         for signup in members
@@ -204,9 +194,6 @@ def participants_embed(
     )
 
     support_report_keys: set[str] = set(previous_report_keys)
-    support_report_keys.update(
-        key for key in current_report_keys if key not in signup_keys
-    )
     support_reports = tuple(
         report
         for report in reports
@@ -221,12 +208,20 @@ def participants_embed(
         f"{index}. {report_name(guild, report)}"
         for index, report in enumerate(support_reports, 1)
     )
-    description = (
-        f"{t(guild, 'qs.event.signup_section')}\n"
-        f"{member_list(guild, active_members, accounts, pool_members=members)}"
-        f"\n\n{t(guild, 'qs.event.support_section')}\n"
-        f"{support_names or t(guild, 'qs.event.no_support')}"
-    )
+    if support_reports:
+        description = (
+            f"{t(guild, 'qs.event.signup_section')}\n"
+            f"{member_list(guild, active_members, accounts, pool_members=members)}"
+            f"\n\n{t(guild, 'qs.event.support_section')}\n"
+            f"{support_names}"
+        )
+    else:
+        description = member_list(
+            guild,
+            active_members,
+            accounts,
+            pool_members=members,
+        )
     return create_embed(
         title=phase_label(guild, phase),
         description=description,

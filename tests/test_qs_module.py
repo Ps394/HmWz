@@ -1994,6 +1994,29 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
     assert participants.title == "Phase 1 - Anmeldungen"
     assert not participants.fields
     assert "➖ #9 · Player 108" in participants.description
+    phase_one_report = participants_embed(
+        guild,
+        Phase(1, 0, None, None),
+        (MemberSignup(100, "Account-100"),),
+        reports=(
+            BaseReport(
+                member_id=100,
+                phase_index=1,
+                display_name="Account-100",
+                created_at=1,
+                game_account="Account-100",
+                report_key="account:Account-100",
+            ),
+            BaseReport(
+                member_id=101,
+                phase_index=1,
+                display_name="Support Without Signup",
+                created_at=2,
+                report_key="member:101",
+            ),
+        ),
+    )
+    assert "Support" not in phase_one_report.description
 
 
 @pytest.mark.parametrize(

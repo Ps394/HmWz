@@ -116,17 +116,49 @@ class BaseReportRepository(SessionRepository):
                     )
                 )
             ).all()
-        return tuple(
-            BaseReport(
-                member_id=row.member,
-                phase_index=row.phase,
-                display_name=row.display_name,
-                created_at=row.created_at,
-                game_account=row.account,
-                report_key=row.report_key,
+            account_rows = (
+                await session.scalars(
+                    select(MemberGameAccount).where(MemberGameAccount.guild == guild_id)
+                )
+            ).all()
+        main_accounts = {
+            (row.member, row.account.casefold()) for row in account_rows if row.is_main
+        }
+        reports: list[BaseReport] = []
+        canonical_keys: set[str] = set()
+        for row in sorted(
+            rows,
+            key=lambda item: (
+                0 if item.report_key.casefold().startswith("member:") else 1,
+                item.member,
+                item.created_at,
+                item.report_key,
+            ),
+        ):
+            game_account = row.account
+            report_key = row.report_key
+            if (
+                row.member != 0
+                and game_account is not None
+                and (row.member, game_account.casefold()) in main_accounts
+            ):
+                game_account = None
+                report_key = f"member:{row.member}"
+            canonical_key = report_key.casefold()
+            if canonical_key in canonical_keys:
+                continue
+            canonical_keys.add(canonical_key)
+            reports.append(
+                BaseReport(
+                    member_id=row.member,
+                    phase_index=row.phase,
+                    display_name=row.display_name,
+                    created_at=row.created_at,
+                    game_account=game_account,
+                    report_key=report_key,
+                )
             )
-            for row in rows
-        )
+        return tuple(reports)
 
     async def add(
         self,
@@ -140,6 +172,31 @@ class BaseReportRepository(SessionRepository):
         report_key: str | None = None,
     ) -> None:
         """Save one report after ownership, duplicate, and limit checks."""
+        account_row: MemberGameAccount | None = None
+        if member_id != 0 and game_account is not None:
+            async with self.session_factory() as session:
+                account_row = await session.scalar(
+                    select(MemberGameAccount)
+                    .where(
+                        MemberGameAccount.guild == guild_id,
+                        MemberGameAccount.member == member_id,
+                        MemberGameAccount.account == game_account,
+                    )
+                    .limit(1)
+                )
+            if account_row is None:
+                raise InvalidGameAccount("The account is not linked to this member.")
+            if account_row.is_main:
+                report_key = f"member:{member_id}"
+                game_account = None
+            else:
+                report_key = f"account:{game_account}"
+        elif member_id != 0:
+            report_key = f"member:{member_id}"
+        else:
+            report_key = (
+                report_key or f"external:{normalize_hs_player_name(display_name)}"
+            )
         report_key = report_key or (
             f"member:{member_id}" if game_account is None else f"account:{game_account}"
         )
