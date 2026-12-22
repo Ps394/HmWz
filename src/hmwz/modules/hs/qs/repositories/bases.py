@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hmwz.db.models import HsQsBase, MemberGameAccount
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
+from hmwz.modules.hs.player_matching import normalize_hs_player_name
 
 from ..models import BASE_TOTAL, BaseReport
 
@@ -185,6 +187,31 @@ class BaseReportRepository(SessionRepository):
                     raise DuplicateBaseReport(
                         "This identity has already reported a base."
                     )
+
+                if member_id != 0:
+                    alias_duplicate = await self._has_member_alias_duplicate(
+                        session=session,
+                        guild_id=guild_id,
+                        channel_id=channel_id,
+                        member_id=member_id,
+                        game_account=game_account,
+                        display_name=display_name,
+                    )
+                    if alias_duplicate:
+                        raise DuplicateBaseReport(
+                            "This Discord member has already reported a base."
+                        )
+                if member_id != 0:
+                    external_duplicate = await self._has_external_alias_duplicate(
+                        session=session,
+                        guild_id=guild_id,
+                        channel_id=channel_id,
+                        display_name=display_name,
+                    )
+                    if external_duplicate:
+                        raise DuplicateBaseReport(
+                            "This external identity has already been reported."
+                        )
                 session.add(
                     HsQsBase(
                         guild=guild_id,
@@ -197,6 +224,92 @@ class BaseReportRepository(SessionRepository):
                         created_at=created_at,
                     )
                 )
+
+    async def _has_member_alias_duplicate(
+        self,
+        *,
+        session: AsyncSession,
+        guild_id: int,
+        channel_id: int,
+        member_id: int,
+        game_account: str | None,
+        display_name: str,
+    ) -> bool:
+        """Detect main-account/member aliases for the same Discord identity."""
+        del display_name
+        if game_account is None:
+            main_account = await session.scalar(
+                select(MemberGameAccount.account)
+                .where(
+                    MemberGameAccount.guild == guild_id,
+                    MemberGameAccount.member == member_id,
+                    MemberGameAccount.is_main.is_(True),
+                )
+                .limit(1)
+            )
+            if main_account is None:
+                return False
+            existing = await session.scalar(
+                select(HsQsBase)
+                .where(
+                    HsQsBase.guild == guild_id,
+                    HsQsBase.channel == channel_id,
+                    HsQsBase.member == member_id,
+                    HsQsBase.report_key == f"account:{main_account}",
+                )
+                .limit(1)
+            )
+            return existing is not None
+
+        account_row = await session.scalar(
+            select(MemberGameAccount)
+            .where(
+                MemberGameAccount.guild == guild_id,
+                MemberGameAccount.member == member_id,
+                MemberGameAccount.account == game_account,
+            )
+            .limit(1)
+        )
+        if account_row is None or not account_row.is_main:
+            return False
+        member_report = await session.scalar(
+            select(HsQsBase)
+            .where(
+                HsQsBase.guild == guild_id,
+                HsQsBase.channel == channel_id,
+                HsQsBase.member == member_id,
+                HsQsBase.report_key == f"member:{member_id}",
+            )
+            .limit(1)
+        )
+        return member_report is not None
+
+    async def _has_external_alias_duplicate(
+        self,
+        *,
+        session: AsyncSession,
+        guild_id: int,
+        channel_id: int,
+        display_name: str,
+    ) -> bool:
+        """Detect an external H&S report after the player became linked."""
+        normalized_display_name = normalize_hs_player_name(display_name)
+        if not normalized_display_name:
+            return False
+        external_rows = (
+            await session.scalars(
+                select(HsQsBase).where(
+                    HsQsBase.guild == guild_id,
+                    HsQsBase.channel == channel_id,
+                    HsQsBase.member == 0,
+                    HsQsBase.report_key.startswith("external:"),
+                )
+            )
+        ).all()
+        return any(
+            normalize_hs_player_name(row.display_name) == normalized_display_name
+            for row in external_rows
+        )
 
     async def withdraw(
         self,

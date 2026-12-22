@@ -60,6 +60,7 @@ from hmwz.client.snapshots.processing import SnapshotProcessing
 from hmwz.client.snapshots.storage import TemporarySnapshotStore
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.hs.qs.repositories.members import MemberSignup
+from hmwz.modules.hs.qs.repositories.bases import DuplicateBaseReport
 from hmwz.modules.manager import Manager
 from hmwz.modules.protocols import MessageModuleProtocol
 from hmwz.db.legacy import Database
@@ -1605,6 +1606,46 @@ async def test_selecting_alt_updates_default_option_and_saves_alt(
 
 
 @pytest.mark.asyncio
+async def test_main_member_and_main_account_reports_are_alias_duplicates(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    await module.game_accounts.database.execute(
+        "UPDATE GameAccounts SET isMain=1 WHERE Guild=? AND Member_id=? AND Account=?",
+        (10, 100, "Account-100"),
+    )
+
+    await module.qs.report(10, 20, 1, 100, None, "Player", 1)
+    with pytest.raises(DuplicateBaseReport):
+        await module.qs.report(10, 20, 1, 100, "Account-100", "Account-100", 2)
+
+
+@pytest.mark.asyncio
+async def test_external_report_is_alias_duplicate_after_account_mapping(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.game_accounts.add(
+        guild=environment.guild,
+        member=100,
+        account="Unknown",
+    )
+    await module.qs.report(
+        10,
+        20,
+        1,
+        0,
+        None,
+        "Unknown",
+        1,
+        "external:unknown",
+    )
+
+    with pytest.raises(DuplicateBaseReport):
+        await module.qs.report(10, 20, 1, 100, "Unknown", "Unknown", 2)
+
+
+@pytest.mark.asyncio
 async def test_main_account_and_alt_can_be_reported_and_withdrawn_separately(
     environment: SimpleNamespace,
 ) -> None:
@@ -2371,9 +2412,7 @@ async def test_optional_threads_are_created_with_read_only_boost_overview(
         for call in boost.send.await_args_list
         if "content" in call.kwargs
     ]
-    assert boost_content_calls == [
-        "<@&30> · Dieser Qs-Thread ist bereit."
-    ]
+    assert boost_content_calls == ["<@&30> · Dieser Qs-Thread ist bereit."]
     overview = environment.messages[configuration.message_id]
     overview_edit = overview.edit.await_args
     overview_fields = overview_edit.kwargs["embeds"][0].fields
@@ -2388,8 +2427,7 @@ async def test_optional_threads_are_created_with_read_only_boost_overview(
         for call in mission.send.await_args_list
     )
     boost_ready_pings = sum(
-        call.kwargs.get("content") == ready_text
-        for call in boost.send.await_args_list
+        call.kwargs.get("content") == ready_text for call in boost.send.await_args_list
     )
     await mission.send(content="missionsbesprechung")
     await boost.send(content="unrelated")
@@ -2498,9 +2536,7 @@ async def test_boost_snapshot_is_deduplicated_and_updates_read_only_overview(
     assert configuration is not None
     message = environment.messages[configuration.ice_planet_boost_message_id]
     edited = message.edit.await_args.kwargs["embeds"][0]
-    assert edited.title == (
-        "🧊 Eisplanet Boost · 2 von 80"
-    )
+    assert edited.title == ("🧊 Eisplanet Boost · 2 von 80")
     assert "Account-100 · **2 Boosts**" in edited.description
 
 
@@ -2583,9 +2619,10 @@ async def test_hs_player_utility_resolves_unique_display_name(
 
 
 def test_similar_name_helper_requires_threshold_and_unique_best() -> None:
-    assert find_similar_name(
-        "Galactic Navigators", ("Galactic Navigator",)
-    ) == "Galactic Navigator"
+    assert (
+        find_similar_name("Galactic Navigators", ("Galactic Navigator",))
+        == "Galactic Navigator"
+    )
     assert find_similar_name("unrelated", ("Galactic Navigator",)) is None
     assert (
         find_similar_name(
