@@ -89,7 +89,12 @@ async def import_entries(
                         f"Account {player!r}: already owned by another member"
                     )
                 continue
-            if await repository.add(guild=guild, member=member.id, account=player):
+            if await repository.add(
+                guild=guild,
+                member=member.id,
+                member_name=member.name,
+                account=player,
+            ):
                 result.imported += 1
             else:
                 result.skipped += 1

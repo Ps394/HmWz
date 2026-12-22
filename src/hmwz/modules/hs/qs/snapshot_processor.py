@@ -62,6 +62,12 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
             _logger.warning("HS base snapshot has no valid PlayerName.")
             return False
         player_name = player_name.strip()
+        player_id_value = player.get("PlayerID")
+        player_id = (
+            player_id_value.strip()
+            if isinstance(player_id_value, str) and player_id_value.strip()
+            else None
+        )
         player_key = normalize_hs_player_name(player_name)
         if not player_key:
             _logger.warning("HS base snapshot has no matchable PlayerName.")
@@ -91,6 +97,7 @@ class HsWebhookBaseDestroyedProcessor(SnapshotProcessor):
                 guild=self.module.guild,
                 game_accounts=self.module.game_accounts,
                 player_name=player_name,
+                player_id=player_id,
             )
             try:
                 if mapping is None:
@@ -192,6 +199,7 @@ class HsWebhookArtifactBoostedProcessor(SnapshotProcessor):
             return False
         corporation = self._mapping_string(payload.get("Corporation"), "CorporationName")
         player_name = self._mapping_string(payload.get("Player"), "PlayerName")
+        player_id = self._mapping_string(payload.get("Player"), "PlayerID")
         if corporation is None or player_name is None:
             _logger.warning(
                 "HS boost snapshot has no valid CorporationName or PlayerName."
@@ -201,6 +209,7 @@ class HsWebhookArtifactBoostedProcessor(SnapshotProcessor):
             guild=self.module.guild,
             game_accounts=self.module.game_accounts,
             player_name=player_name,
+            player_id=player_id,
         )
         resolved_name = mapping.display_name if mapping is not None else player_name
         event_key = self._event_key(document)

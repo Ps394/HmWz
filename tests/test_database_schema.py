@@ -75,6 +75,49 @@ async def test_schema_is_explicit_idempotent_and_referentially_valid(
 
 
 @pytest.mark.asyncio
+async def test_game_accounts_schema_migrates_existing_rows(tmp_path: Path) -> None:
+    database = Database(folder=str(tmp_path), filename="game-accounts.db")
+    assert await database.execute(
+        """
+        CREATE TABLE GameAccounts (
+            guild INTEGER NOT NULL,
+            member INTEGER NOT NULL,
+            account TEXT COLLATE NOCASE NOT NULL,
+            PRIMARY KEY (guild, member, account),
+            UNIQUE (guild, account)
+        ) WITHOUT ROWID
+        """
+    )
+    assert await database.execute(
+        "INSERT INTO GameAccounts (guild, member, account) VALUES (?, ?, ?)",
+        (123, 234, "Main"),
+    )
+
+    repository = MemberGameAccountRepository(database)
+    assert await repository.migrate_schema()
+    assert await repository.migrate_schema()
+
+    columns = await database.fetch_all('PRAGMA table_info("GameAccounts")')
+    column_names = {column["name"] for column in columns}
+    assert {
+        "guild",
+        "member_id",
+        "member_name",
+        "account_id",
+        "account",
+        "isMain",
+    }.issubset(column_names)
+    migrated = await database.fetch_one(
+        """
+        SELECT guild, member_id, member_name, account_id, account, isMain
+        FROM GameAccounts
+        """
+    )
+    assert migrated is not None
+    assert tuple(migrated) == (123, 234, "", None, "Main", 0)
+
+
+@pytest.mark.asyncio
 async def test_schema_enforces_server_foreign_keys(tmp_path: Path) -> None:
     database = Database(folder=str(tmp_path), filename="foreign-keys.db")
     await initialize_schema(database)

@@ -69,12 +69,26 @@ class MemberGameAccount(Base):
     """Game account owned by a Discord guild member."""
 
     __tablename__ = "gameaccounts"
-    __table_args__ = (UniqueConstraint("guild", "account"),)
+    __table_args__ = (
+        UniqueConstraint("guild", "account"),
+        UniqueConstraint(
+            "guild",
+            "account_id",
+            name="uq_gameaccounts_guild_account_id",
+        ),
+    )
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
-    member: Mapped[int] = mapped_column("member", DiscordId, primary_key=True)
+    member: Mapped[int] = mapped_column("member_id", DiscordId, primary_key=True)
+    member_name: Mapped[str] = mapped_column(
+        "member_name", Text, default="", server_default="", nullable=False
+    )
+    account_id: Mapped[str | None] = mapped_column("account_id", String(64))
     account: Mapped[str] = mapped_column(
         "account", CaseInsensitiveText, primary_key=True
+    )
+    is_main: Mapped[bool] = mapped_column(
+        "isMain", Boolean, default=False, server_default="false", nullable=False
     )
 
 

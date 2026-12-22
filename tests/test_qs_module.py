@@ -21,7 +21,7 @@ from hmwz.modules.hs.qs.commands import QsGroup
 from hmwz.modules.hs.qs.models import BaseReport, Configuration, Phase, PingSettings
 from hmwz.modules.hs.qs.models.ping_settings import PING_EVENTS, PingEvent
 from hmwz.modules.hs.qs.commands.maintenance import QsMaintenanceConfirmation
-from hmwz.modules.hs.player_matching import resolve_hs_player
+from hmwz.modules.hs.player_matching import find_similar_name, resolve_hs_player
 from hmwz.modules.hs.qs.module import QsModule
 from hmwz.modules.hs.qs.notifications import QsNotifications
 from hmwz.modules.hs.qs.overview import (
@@ -84,7 +84,7 @@ async def environment(tmp_path: Path, notification_worker: object) -> SimpleName
     accounts = MemberGameAccountRepository(database)
     assert await database.execute(accounts.table)
     assert await database.execute_many(
-        "INSERT INTO GameAccounts (Guild, Member, Account) VALUES (?, ?, ?)",
+        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (?, ?, ?)",
         tuple((10, member_id, f"Account-{member_id}") for member_id in range(1000)),
     )
     ids = count(1000)
@@ -2450,6 +2450,10 @@ async def test_optional_thread_toggles_are_persisted_from_setup(
 async def test_boost_snapshot_is_deduplicated_and_updates_read_only_overview(
     environment: SimpleNamespace,
 ) -> None:
+    assert await environment.module.qs.database.execute(
+        "UPDATE GameAccounts SET account_id = ? WHERE guild = ? AND account = ?",
+        ("ignored", 10, "Account-100"),
+    )
     assert await environment.module.configure(
         20,
         30,
@@ -2468,7 +2472,7 @@ async def test_boost_snapshot_is_deduplicated_and_updates_read_only_overview(
             "EventType": "QuantumStarArtifactBoosted",
             "Timestamp": "2026-11-01T01:00:00Z",
             "Corporation": {"CorporationName": "Hinterm Mars"},
-            "Player": {"PlayerID": "ignored", "PlayerName": "Account-100"},
+            "Player": {"PlayerID": "ignored", "PlayerName": "Unknown Alias"},
         },
     )
     assert await environment.module.hs_boost_processor.process(document)
@@ -2576,6 +2580,60 @@ async def test_hs_player_utility_resolves_unique_display_name(
     assert resolved.member_id == 4242
     assert resolved.game_account is None
     assert resolved.display_name == "Moon [Pilot]"
+
+
+def test_similar_name_helper_requires_threshold_and_unique_best() -> None:
+    assert find_similar_name(
+        "Galactic Navigators", ("Galactic Navigator",)
+    ) == "Galactic Navigator"
+    assert find_similar_name("unrelated", ("Galactic Navigator",)) is None
+    assert (
+        find_similar_name(
+            "Interstellar Explorer",
+            ("Interstellar ExplorerA", "Interstellar ExplorerB"),
+        )
+        is None
+    )
+    with pytest.raises(ValueError):
+        find_similar_name("name", ("name",), min_similarity=1.1)
+
+
+@pytest.mark.asyncio
+async def test_hs_player_utility_uses_similarity_only_for_unique_account(
+    environment: SimpleNamespace,
+) -> None:
+    module = environment.module
+    assert await module.game_accounts.add(
+        guild=environment.guild,
+        member=4242,
+        account="Galactic Navigator",
+    )
+    assert await module.game_accounts.add(
+        guild=environment.guild,
+        member=4243,
+        account="Interstellar ExplorerA",
+    )
+    assert await module.game_accounts.add(
+        guild=environment.guild,
+        member=4244,
+        account="Interstellar ExplorerB",
+    )
+
+    similar = await resolve_hs_player(
+        guild=environment.guild,
+        game_accounts=module.game_accounts,
+        player_name="Galactic Navigators",
+    )
+    ambiguous = await resolve_hs_player(
+        guild=environment.guild,
+        game_accounts=module.game_accounts,
+        player_name="Interstellar Explorer",
+    )
+
+    assert similar is not None
+    assert similar.member_id == 4242
+    assert similar.game_account == "Galactic Navigator"
+    assert ambiguous is None
 
 
 @pytest.mark.asyncio
@@ -3713,6 +3771,12 @@ async def test_hs_base_processor_maps_account_and_corporation(
     environment: SimpleNamespace,
 ) -> None:
     module = environment.module
+    assert await module.game_accounts.add(
+        guild=environment.guild,
+        member=100,
+        account="ID-linked-account",
+        account_id="player-123",
+    )
     assert await module.configure(
         20,
         30,
@@ -3745,6 +3809,7 @@ async def test_hs_base_processor_maps_account_and_corporation(
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
     assert reports[0].member_id == 100
+    assert reports[0].game_account == "ID-linked-account"
     assert reports[0].display_name == "Account-100"
 
 

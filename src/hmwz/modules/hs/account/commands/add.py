@@ -59,7 +59,10 @@ async def account_add(interaction: Interaction, account: str) -> None:
             await send_followup(interaction, t(interaction, key), ephemeral=True)
             return
         if not await module.game_accounts.add(
-            guild=guild, member=member.id, account=account
+            guild=guild,
+            member=member.id,
+            member_name=member.name,
+            account=account,
         ):
             await send_followup(
                 interaction,

@@ -47,6 +47,7 @@ async def test_import_resolves_members_and_preserves_existing_accounts(tmp_path:
     records = await repository.get(guild=guild, member=1)
     assert records is not None
     assert [record.account for record in records] == ["First", "Second"]
+    assert {record.member_name for record in records} == {"User"}
     owned = await repository.get(guild=guild, account="Owned")
     assert owned is not None
     assert owned[0].member == 99

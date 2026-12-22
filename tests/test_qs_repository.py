@@ -30,7 +30,7 @@ async def repository(tmp_path: Path) -> QsRepository:
     accounts = MemberGameAccountRepository(database)
     assert await database.execute(accounts.table)
     assert await database.execute_many(
-        "INSERT INTO GameAccounts (Guild, Member, Account) VALUES (?, ?, ?)",
+        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (?, ?, ?)",
         tuple((10, member_id, f"Account-{member_id}") for member_id in range(2000)),
     )
     repository = QsRepository(database)
@@ -287,7 +287,7 @@ async def test_report_once_per_alias_and_base_across_phases(
     repository: QsRepository,
 ) -> None:
     assert await repository.database.execute(
-        "INSERT INTO GameAccounts (Guild, Member, Account) VALUES (10, 100, 'Alt-100')"
+        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (10, 100, 'Alt-100')"
     )
     await repository.report(10, 20, 1, 100, "Account-100", "Player", 123)
     with pytest.raises(DuplicateBaseReport):
@@ -327,7 +327,7 @@ async def test_withdrawal_removes_only_the_selected_alias_report(
     repository: QsRepository,
 ) -> None:
     assert await repository.database.execute(
-        "INSERT INTO GameAccounts (Guild, Member, Account) VALUES (10, 100, 'Alt-100')"
+        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (10, 100, 'Alt-100')"
     )
     await repository.report(10, 20, 1, 100, "Account-100", "Player", 123)
     await repository.report(10, 20, 2, 100, "Alt-100", "Player", 124)

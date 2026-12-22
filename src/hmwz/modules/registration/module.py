@@ -484,6 +484,7 @@ class RegistrationModule(
             self.registration,
             self.roles,
             self.registrations,
+            self.game_accounts,
         ):
             if not await repository.migrate_schema():
                 _logger.error(

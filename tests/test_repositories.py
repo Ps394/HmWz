@@ -125,12 +125,32 @@ async def test_repositories_create_read_update_and_remove_records(
     assert {record.account for record in multi_account_records} == {"Main", "Alt"}
 
     game_accounts = MemberGameAccountRepository(database)
-    assert await game_accounts.add(guild=guild, member=234, account="Main")
-    assert await game_accounts.add(guild=guild, member=234, account="Alt")
+    assert await game_accounts.add(
+        guild=guild,
+        member=234,
+        member_name="player",
+        account_id="account-main",
+        account="Main",
+        is_main=True,
+    )
+    assert await game_accounts.add(
+        guild=guild, member=234, member_name="player", account="Alt"
+    )
     assert not await game_accounts.add(guild=guild, member=345, account="main")
+    assert not await game_accounts.add(
+        guild=guild,
+        member=345,
+        account="Other",
+        account_id="account-main",
+    )
     linked_accounts = await game_accounts.get(guild=guild, member=234)
     assert linked_accounts is not None
     assert [record.account for record in linked_accounts] == ["Alt", "Main"]
+    main_account = next(record for record in linked_accounts if record.is_main)
+    assert main_account.member_id == 234
+    assert main_account.member_name == "player"
+    assert main_account.account_id == "account-main"
+    assert await game_accounts.get(guild=guild, account_id="account-main")
     assert await game_accounts.remove(guild=guild, member=234, account="main")
     assert await game_accounts.get(guild=guild, member=234, account="Main") is None
     assert await registrations.remove_member_role(guild=guild, member=234, role=789)
