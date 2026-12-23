@@ -68,8 +68,21 @@ class SignupService:
             if await module.access.phase(interaction, channel_id, phase_index) is None:
                 return
             try:
+                main_account = await module.access.main_account_for(
+                    interaction.user.id
+                )
+                if main_account is None:
+                    await send_followup(
+                        interaction,
+                        t(interaction, "wz.registration.account.not_linked"),
+                    )
+                    return
                 joined = await module.qs.toggle(
-                    module.guild.id, channel_id, phase_index, interaction.user.id
+                    module.guild.id,
+                    channel_id,
+                    phase_index,
+                    interaction.user.id,
+                    main_account,
                 )
             except DatabaseError:
                 _logger.exception(
@@ -80,7 +93,7 @@ class SignupService:
                 )
                 return
             updates = await self._queue_account_updates(
-                channel_id, phase_index, interaction.user.id, None
+                channel_id, phase_index, interaction.user.id, main_account
             )
         refreshed = all(
             await asyncio.gather(*(asyncio.shield(task) for task in set(updates)))
@@ -106,6 +119,9 @@ class SignupService:
                 ):
                     return
                 accounts = await module.access.game_accounts_for(interaction.user.id)
+                main_account = await module.access.main_account_for(
+                    interaction.user.id
+                )
                 signups = await module.qs.member_signups(
                     module.guild.id, channel_id, phase_index
                 )
@@ -117,8 +133,17 @@ class SignupService:
                     interaction, t(interaction, "qs.event.database_failed")
                 )
                 return
+        if not accounts or main_account is None:
+            await send_interaction_response(
+                interaction, t(interaction, "wz.registration.account.not_linked")
+            )
+            return
         registered_accounts = {
-            signup.game_account.casefold() if signup.game_account is not None else None
+            (
+                signup.game_account
+                if signup.game_account is not None
+                else main_account
+            ).casefold()
             for signup in signups
             if signup.member_id == interaction.user.id
         }
@@ -127,30 +152,15 @@ class SignupService:
             for account in accounts
             if account.casefold() not in registered_accounts
         )
-        main_account_available = None not in registered_accounts
-        if not main_account_available and not available_accounts:
+        if not available_accounts:
             await send_interaction_response(
                 interaction, t(interaction, "qs.event.signup_all_registered")
             )
             return
-        if not accounts:
-            await self.confirm_phase_signup(
-                interaction, channel_id, phase_index, game_account=None
-            )
-            return
-        choices: list[AccountChoice] = []
-        if main_account_available:
-            choices.append(
-                AccountChoice(
-                    key="main-account",
-                    game_account=None,
-                    label=interaction.user.display_name,
-                )
-            )
-        choices.extend(
+        choices = [
             AccountChoice(key=f"account-{index}", game_account=account, label=account)
             for index, account in enumerate(available_accounts)
-        )
+        ]
         view = SignupConfirmation(
             module,
             channel_id,
@@ -160,7 +170,7 @@ class SignupService:
             t(
                 interaction,
                 "qs.event.signup_confirmation",
-                member=escape_discord_text(interaction.user.display_name),
+                member=escape_discord_text(interaction.user.name),
             ),
         )
         view.message = await send_interaction_response(
@@ -188,6 +198,9 @@ class SignupService:
                     )
                     if signup.member_id == interaction.user.id
                 )
+                main_account = await module.access.main_account_for(
+                    interaction.user.id
+                )
             except DatabaseError:
                 _logger.exception(
                     "%s Failed to load phase signups.", log_guild(module.guild)
@@ -213,10 +226,10 @@ class SignupService:
                 key=f"signup-{index}",
                 game_account=signup.game_account,
                 label=(
-                    interaction.user.display_name
+                    main_account
                     if signup.game_account is None
                     else signup.game_account
-                ),
+                ) or t(interaction, "qs.event.unknown_player"),
             )
             for index, signup in enumerate(selectable_signups)
         )
@@ -229,7 +242,7 @@ class SignupService:
             t(
                 interaction,
                 "qs.event.unregister_confirmation",
-                member=escape_discord_text(interaction.user.display_name),
+                member=escape_discord_text(interaction.user.name),
             ),
             unregister=True,
         )
@@ -254,8 +267,8 @@ class SignupService:
                 return
             if await module.access.phase(interaction, channel_id, phase_index) is None:
                 return
-            if game_account is not None:
-                try:
+            try:
+                if game_account is not None:
                     accounts = await module.access.game_accounts_for(
                         interaction.user.id
                     )
@@ -267,15 +280,26 @@ class SignupService:
                             t(interaction, "qs.event.signup_account_invalid"),
                         )
                         return
-                except DatabaseError:
-                    _logger.exception(
-                        "%s Failed to validate Qs signup account.",
-                        log_guild(module.guild),
+                else:
+                    main_account = await module.access.main_account_for(
+                        interaction.user.id
                     )
-                    await send_followup(
-                        interaction, t(interaction, "qs.event.database_failed")
-                    )
-                    return
+                    if main_account is None:
+                        await send_followup(
+                            interaction,
+                            t(interaction, "wz.registration.account.not_linked"),
+                        )
+                        return
+                    game_account = main_account
+            except DatabaseError:
+                _logger.exception(
+                    "%s Failed to validate Qs signup account.",
+                    log_guild(module.guild),
+                )
+                await send_followup(
+                    interaction, t(interaction, "qs.event.database_failed")
+                )
+                return
             try:
                 signups = await module.qs.member_signups(
                     module.guild.id, channel_id, phase_index

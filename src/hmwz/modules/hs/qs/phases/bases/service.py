@@ -193,12 +193,20 @@ class BaseService:
             )
             return
         try:
+            if game_account is None:
+                game_account = await module.access.main_account_for(reporter.id)
+            if game_account is None:
+                await send_followup(
+                    interaction,
+                    t(interaction, "wz.registration.account.not_linked"),
+                )
+                return
             result = await module.bases.record_base(
                 channel_id,
                 phase_index,
                 reporter.id,
                 game_account,
-                reporter.display_name,
+                game_account,
             )
         except BaseLimitReached:
             await send_followup(interaction, t(interaction, "qs.event.base_limit"))

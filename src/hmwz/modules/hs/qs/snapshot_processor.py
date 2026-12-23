@@ -211,7 +211,7 @@ class HsWebhookArtifactBoostedProcessor(SnapshotProcessor):
             player_name=player_name,
             player_id=player_id,
         )
-        resolved_name = mapping.display_name if mapping is not None else player_name
+        resolved_name = mapping.player_name if mapping is not None else player_name
         event_key = self._event_key(document)
         processed = False
         for configuration in await self.module.qs.all(self.module.guild.id):

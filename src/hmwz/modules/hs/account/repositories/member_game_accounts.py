@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import discord
 from sqlalchemy import delete, inspect, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from hmwz.db.models import MemberGameAccount
@@ -100,6 +102,17 @@ class MemberGameAccountRepository(SessionRepository):
                     f"ON {quote(self.table_name)} "
                     f"({quote('guild')}, {quote('account_id')})"
                 )
+            async with transaction(self.session_factory) as session:
+                rows = (
+                    await session.scalars(
+                        select(MemberGameAccount).order_by(
+                            MemberGameAccount.guild,
+                            MemberGameAccount.member,
+                            MemberGameAccount.account,
+                        )
+                    )
+                ).all()
+                await self._normalize_main_accounts(session, rows)
             return True
         except SQLAlchemyError:
             _logger.exception("Failed to migrate the game account schema.")
@@ -129,6 +142,24 @@ class MemberGameAccountRepository(SessionRepository):
             return False
         try:
             async with transaction(self.session_factory) as session:
+                existing = (
+                    await session.scalars(
+                        select(MemberGameAccount)
+                        .where(
+                            MemberGameAccount.guild == guild.id,
+                            MemberGameAccount.member == member,
+                        )
+                        .order_by(MemberGameAccount.account)
+                    )
+                ).all()
+                current_main = next((row for row in existing if row.is_main), None)
+                promote_existing = current_main is None and bool(existing)
+                effective_main = is_main or not existing
+                if effective_main:
+                    for row in existing:
+                        row.is_main = False
+                elif promote_existing:
+                    existing[0].is_main = True
                 session.add(
                     MemberGameAccount(
                         guild=guild.id,
@@ -136,7 +167,7 @@ class MemberGameAccountRepository(SessionRepository):
                         member_name=member_name,
                         account_id=account_id,
                         account=account,
-                        is_main=is_main,
+                        is_main=effective_main,
                     )
                 )
             return True
@@ -170,7 +201,9 @@ class MemberGameAccountRepository(SessionRepository):
                 statement = statement.where(MemberGameAccount.account == account)
             if account_id is not None:
                 statement = statement.where(MemberGameAccount.account_id == account_id)
-            statement = statement.order_by(MemberGameAccount.account)
+            statement = statement.order_by(
+                MemberGameAccount.is_main.desc(), MemberGameAccount.account
+            )
             async with self.session_factory() as session:
                 rows = (await session.scalars(statement)).all()
             return (
@@ -208,15 +241,41 @@ class MemberGameAccountRepository(SessionRepository):
                             MemberGameAccount.guild == guild_id,
                             MemberGameAccount.member == member_id,
                         )
-                        .order_by(MemberGameAccount.account)
+                        .order_by(
+                            MemberGameAccount.is_main.desc(),
+                            MemberGameAccount.account,
+                        )
                     )
                 ).all()
+            )
+
+    async def main_account_for(
+        self, *, guild_id: int, member_id: int
+    ) -> str | None:
+        """Return the member's main account, propagating database errors."""
+        async with self.session_factory() as session:
+            return await session.scalar(
+                select(MemberGameAccount.account)
+                .where(
+                    MemberGameAccount.guild == guild_id,
+                    MemberGameAccount.member == member_id,
+                    MemberGameAccount.is_main.is_(True),
+                )
+                .limit(1)
             )
 
     async def remove(self, *, guild: discord.Guild, member: int, account: str) -> bool:
         """Remove one case-insensitive account mapping."""
         try:
             async with transaction(self.session_factory) as session:
+                removed = await session.scalar(
+                    select(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.member == member,
+                        MemberGameAccount.account == account,
+                    )
+                )
+                was_main = removed is not None and removed.is_main
                 await session.execute(
                     delete(MemberGameAccount).where(
                         MemberGameAccount.guild == guild.id,
@@ -224,6 +283,18 @@ class MemberGameAccountRepository(SessionRepository):
                         MemberGameAccount.account == account,
                     )
                 )
+                if was_main:
+                    replacement = await session.scalar(
+                        select(MemberGameAccount)
+                        .where(
+                            MemberGameAccount.guild == guild.id,
+                            MemberGameAccount.member == member,
+                        )
+                        .order_by(MemberGameAccount.account)
+                        .limit(1)
+                    )
+                    if replacement is not None:
+                        replacement.is_main = True
             return True
         except SQLAlchemyError:
             _logger.exception(
@@ -233,6 +304,58 @@ class MemberGameAccountRepository(SessionRepository):
                 member,
             )
             return False
+
+    async def set_main(
+        self, *, guild: discord.Guild, member: int, account: str
+    ) -> bool:
+        """Set exactly one linked account as the member's main account."""
+        try:
+            async with transaction(self.session_factory) as session:
+                records = (
+                    await session.scalars(
+                        select(MemberGameAccount).where(
+                            MemberGameAccount.guild == guild.id,
+                            MemberGameAccount.member == member,
+                        )
+                    )
+                ).all()
+                selected = next(
+                    (
+                        record
+                        for record in records
+                        if record.account.casefold() == account.casefold()
+                    ),
+                    None,
+                )
+                if selected is None:
+                    return False
+                for record in records:
+                    record.is_main = record is selected
+            return True
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to set the main game account %r for member %s.",
+                self.log_prefix(guild),
+                account,
+                member,
+            )
+            return False
+
+    @staticmethod
+    async def _normalize_main_accounts(
+        session: AsyncSession, records: Sequence[MemberGameAccount]
+    ) -> None:
+        grouped: dict[tuple[int, int], list[MemberGameAccount]] = {}
+        for record in records:
+            grouped.setdefault((record.guild, record.member), []).append(record)
+        for member_records in grouped.values():
+            selected = next(
+                (record for record in member_records if record.is_main),
+                member_records[0],
+            )
+            for record in member_records:
+                record.is_main = record is selected
+        await session.flush()
 
     async def remove_member(self, *, guild: discord.Guild, member: int) -> bool:
         """Remove every linked account for a member."""

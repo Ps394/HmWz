@@ -14,6 +14,7 @@
   "command.description.wz.channel.add": "Add channels to the WZ cleanup list",
   "command.description.wz.channel.remove": "Remove channels from the WZ cleanup list",
   "command.description.wz.registration.account_add": "Link an in-game account to your Discord member",
+  "command.description.account.manage": "Manage your in-game accounts",
   "command.description.wz.registration.account_import": "Import game accounts from a JSON file",
   "command.description.wz.registration.account_list": "List your linked in-game accounts",
   "command.description.wz.registration.account_remove": "Unlink one of your in-game accounts",

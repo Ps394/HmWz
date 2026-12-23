@@ -68,6 +68,7 @@ async def report_dialog(
             return
         try:
             accounts = await module.access.game_accounts_for(player.id)
+            main_account = await module.access.main_account_for(player.id)
         except DatabaseError:
             _logger.exception(
                 "Failed to load Qs reporting accounts for member %s.", player.id
@@ -77,8 +78,8 @@ async def report_dialog(
             )
             return
         choices = reporting_choices(
-            player.display_name,
             accounts,
+            main_account=main_account,
             member_id=player.id,
             reports=reports,
         )
@@ -97,7 +98,7 @@ async def report_dialog(
         prompt=t(
             interaction,
             (
-                "qs.event.withdraw_confirmation_display_name"
+                "qs.event.withdraw_confirmation_default"
                 if len(player_reports) == 1 and player_reports[0].game_account is None
                 else (
                     "qs.event.withdraw_confirmation_default"
@@ -107,7 +108,7 @@ async def report_dialog(
             )
             if phase is None
             else "qs.event.moderator_report_confirmation",
-            member=escape_discord_text(player.display_name),
+            member=escape_discord_text(player.name),
             phase=phase_index,
         ),
         withdraw_member_id=player.id if phase is None else None,

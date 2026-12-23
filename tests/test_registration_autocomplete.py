@@ -11,9 +11,13 @@ import pytest
 from hmwz.modules.hs.account.commands import list as account_list_commands
 from hmwz.modules.hs.account.commands import remove as account_remove_commands
 from hmwz.modules.hs.account.commands import AccountGroup
+from hmwz.modules.hs.account.commands.manage import (
+    AccountManageView,
+    _main_affirmative,
+    account_manage,
+)
 from hmwz.i18n import CommandLocalizations
 from hmwz.modules.registration.commands.autocomplete import (
-    DISPLAY_NAME_ACCOUNT_VALUE,
     linked_accounts,
     registered_accounts,
     registration_roles,
@@ -38,6 +42,7 @@ def test_account_commands_have_an_independent_root_group() -> None:
         "account-import",
         "account-list",
         "account-remove",
+        "manage",
     }
 
 
@@ -69,8 +74,8 @@ def autocomplete_interaction() -> discord.Interaction:
             assert guild is server_guild
             assert member == 123
             return (
-                SimpleNamespace(account="Main Account"),
-                SimpleNamespace(account="Alt Account"),
+                SimpleNamespace(account="Main Account", is_main=True),
+                SimpleNamespace(account="Alt Account", is_main=False),
             )
 
     class Registrations:
@@ -121,31 +126,19 @@ async def test_account_autocomplete_is_scoped_to_registration_state(
     linked = await linked_accounts(autocomplete_interaction, "")
     registered = await registered_accounts(autocomplete_interaction, "alt")
 
-    assert [choice.value for choice in linked] == [
-        DISPLAY_NAME_ACCOUNT_VALUE,
+    assert [choice.value for choice in linked] == ["Main Account", "Alt Account"]
+    assert [choice.name for choice in linked] == [
         "Main Account",
         "Alt Account",
     ]
-    assert [choice.name for choice in linked] == [
-        "Player One",
-        "Main Account (Player One)",
-        "Alt Account (Player One)",
-    ]
     assert [choice.value for choice in registered] == ["Alt Account"]
-    assert registered[0].name == "Alt Account (Player One)"
+    assert registered[0].name == "Alt Account"
     registered_by_display_name = await registered_accounts(
         autocomplete_interaction, "player"
     )
-    assert [choice.value for choice in registered_by_display_name] == [
-        DISPLAY_NAME_ACCOUNT_VALUE,
-        "Alt Account",
-    ]
+    assert registered_by_display_name == []
     linked_by_display_name = await linked_accounts(autocomplete_interaction, "player")
-    assert [choice.value for choice in linked_by_display_name] == [
-        DISPLAY_NAME_ACCOUNT_VALUE,
-        "Main Account",
-        "Alt Account",
-    ]
+    assert linked_by_display_name == []
 
 
 @pytest.mark.asyncio
@@ -167,7 +160,7 @@ def test_register_and_deregister_expose_autocomplete_options() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_list_embed_includes_display_name_and_linked_accounts() -> None:
+async def test_account_list_embed_lists_only_linked_accounts_and_main() -> None:
     member = Mock(spec=discord.Member)
     member.id = 123
     member.display_name = "Player One"
@@ -181,8 +174,8 @@ async def test_account_list_embed_includes_display_name_and_linked_accounts() ->
         ) -> tuple[SimpleNamespace, ...]:
             assert member == 123
             return (
-                SimpleNamespace(account="Main Account"),
-                SimpleNamespace(account="Alt Account"),
+                SimpleNamespace(account="Main Account", is_main=True),
+                SimpleNamespace(account="Alt Account", is_main=False),
             )
 
     class ModuleManager:
@@ -201,26 +194,22 @@ async def test_account_list_embed_includes_display_name_and_linked_accounts() ->
     await account_list.callback(interaction)
 
     embed = interaction.followup.send.await_args.kwargs["embed"]
-    assert "Player One" in embed.description
-    assert "Discord-Anzeigename" in embed.description
-    assert "**1.** Player One" in embed.description
-    assert "Main Account" in embed.description
+    assert "Player One" not in embed.description
+    assert "Discord-Anzeigename" not in embed.description
+    assert "👑 **Main:** Main Account" in embed.description
     assert "Alt Account" in embed.description
     assert interaction.followup.send.await_args.kwargs["ephemeral"] is True
 
 
 @pytest.mark.asyncio
-async def test_display_name_registration_uses_button_registration_handler() -> None:
+async def test_register_rejects_unlinked_pseudo_display_name() -> None:
     member = Mock(spec=discord.Member)
     member.id = 123
     member.display_name = "Player One"
-    role = Mock(spec=discord.Role)
-    role.id = 456
     guild = Mock(spec=discord.Guild)
-    guild.get_role.return_value = role
     module = SimpleNamespace(
+        game_accounts=SimpleNamespace(get=AsyncMock(return_value=None)),
         roles=SimpleNamespace(get=AsyncMock(return_value=(SimpleNamespace(role=456),))),
-        _handle_registration=AsyncMock(),
     )
 
     class ModuleManager:
@@ -236,10 +225,59 @@ async def test_display_name_registration_uses_button_registration_handler() -> N
     interaction.response.defer = AsyncMock()
     interaction.followup.send = AsyncMock()
 
-    await register.callback(interaction, DISPLAY_NAME_ACCOUNT_VALUE, "456")
+    await register.callback(interaction, member.display_name, "456")
 
-    module._handle_registration.assert_awaited_once_with(
-        interaction, role, response_deferred=True
+    module.game_accounts.get.assert_awaited_once_with(
+        guild=guild, member=member.id, account=member.display_name
     )
     interaction.response.defer.assert_awaited_once_with(ephemeral=True)
-    interaction.followup.send.assert_not_awaited()
+    assert "zuerst" in interaction.followup.send.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_account_manage_opens_private_panel_and_highlights_main() -> None:
+    member = Mock(spec=discord.Member)
+    member.id = 123
+    member.name = "player"
+    member.display_avatar = None
+    member.color = discord.Color.blurple()
+    guild = Mock(spec=discord.Guild)
+    module = SimpleNamespace(
+        game_accounts=SimpleNamespace(
+            get=AsyncMock(
+                return_value=(
+                    SimpleNamespace(account="Main", is_main=True),
+                    SimpleNamespace(account="Alt", is_main=False),
+                )
+            )
+        )
+    )
+
+    class ModuleManager:
+        async def get_module(
+            self, _guild: discord.Guild, _module_type: type
+        ) -> SimpleNamespace:
+            return module
+
+    interaction = Mock(spec=discord.Interaction)
+    interaction.guild = guild
+    interaction.user = member
+    interaction.client = SimpleNamespace(module_manager=ModuleManager())
+    interaction.response.send_message = AsyncMock()
+    interaction.original_response = AsyncMock(return_value=Mock(spec=discord.Message))
+
+    await account_manage.callback(interaction)
+
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    assert isinstance(kwargs["view"], AccountManageView)
+    assert "👑 **Main:** Main" in kwargs["embed"].description
+    assert "Alt" in kwargs["embed"].description
+
+
+def test_account_main_input_is_optional_and_bilingual() -> None:
+    assert _main_affirmative("") is False
+    assert _main_affirmative("nein") is False
+    assert _main_affirmative("yes") is True
+    assert _main_affirmative("ja") is True
+    assert _main_affirmative("perhaps") is None

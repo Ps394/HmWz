@@ -104,13 +104,10 @@ class RegistrationSnapshotBuilder:
             member_name = (
                 member_names[0] if member_names is not None else str(member_id)
             )
-        display_name = record.member_display_name
-        if not display_name:
-            display_name = member_names[1] if member_names is not None else member_name
         return {
             "member_id": member_id,
             "member_name": member_name,
-            "registration_alias": record.account or display_name,
+            "registration_alias": record.account or member_name,
         }
 
 

@@ -24,9 +24,9 @@ _logger = logging.getLogger(__name__)
 
 
 def reporting_choices(
-    display_name: str,
     accounts: tuple[str, ...],
     *,
+    main_account: str | None,
     member_id: int,
     reports: tuple[BaseReport, ...],
 ) -> tuple[AccountChoice, ...]:
@@ -36,24 +36,22 @@ def reporting_choices(
         for report in reports
         if report.game_account is not None
     }
-    main_account_available = not any(
+    main_reported = any(
         report.member_id == member_id and report.game_account is None
         for report in reports
     )
-    choices: list[AccountChoice] = []
-    if main_account_available:
-        choices.append(
-            AccountChoice(
-                key="discord-display-name",
-                game_account=None,
-                label=display_name,
-            )
-        )
-    choices.extend(
+    choices = [
         AccountChoice(key=f"account-{index}", game_account=account, label=account)
         for index, account in enumerate(accounts)
-        if account.casefold() not in reported_accounts
-    )
+        if (
+            account.casefold() not in reported_accounts
+            and not (
+                main_reported
+                and main_account is not None
+                and account.casefold() == main_account.casefold()
+            )
+        )
+    ]
     return tuple(choices)
 
 
@@ -80,9 +78,7 @@ class BaseReportConfirmation(AccountConfirmation):
             raise ValueError("A base-report confirmation requires at least one choice.")
         if len({choice.key for choice in choices}) != len(choices):
             raise ValueError("Base-report choices must have unique values.")
-        default_choice = next(
-            (choice for choice in choices if choice.game_account is None), None
-        )
+        default_choice = choices[0]
         super().__init__(
             module,
             channel_id,
@@ -90,8 +86,8 @@ class BaseReportConfirmation(AccountConfirmation):
             owner_id,
             choices,
             prompt,
-            selected_account=default_choice.key if default_choice else None,
-            show_selection=not (len(choices) == 1 and choices[0].game_account is None),
+            selected_account=default_choice.key,
+            show_selection=len(choices) > 1,
         )
         self.withdraw_member_id = withdraw_member_id
         self.withdraw_reports = withdraw_reports
@@ -181,6 +177,9 @@ class ReportButton(LocalizedButton):
             return
         try:
             accounts = await self.module.access.game_accounts_for(interaction.user.id)
+            main_account = await self.module.access.main_account_for(
+                interaction.user.id
+            )
             reports = await self.module.qs.reports(
                 self.module.guild.id, self.channel_id
             )
@@ -194,8 +193,8 @@ class ReportButton(LocalizedButton):
             )
             return
         choices = reporting_choices(
-            interaction.user.display_name,
             accounts,
+            main_account=main_account,
             member_id=interaction.user.id,
             reports=reports,
         )
@@ -212,10 +211,8 @@ class ReportButton(LocalizedButton):
             choices=choices,
             prompt=t(
                 interaction,
-                "qs.event.report_confirmation"
-                if any(choice.game_account is not None for choice in choices)
-                else "qs.event.report_confirmation_display_name",
-                member=escape_discord_text(interaction.user.display_name),
+                "qs.event.report_confirmation",
+                member=escape_discord_text(interaction.user.name),
             ),
         )
         view.message = await send_interaction_response(
@@ -274,14 +271,14 @@ class WithdrawButton(LocalizedButton):
             choices=choices,
             prompt=t(
                 interaction,
-                "qs.event.withdraw_confirmation_display_name"
+                "qs.event.withdraw_confirmation_default"
                 if len(reports) == 1 and reports[0].game_account is None
                 else (
                     "qs.event.withdraw_confirmation_default"
                     if any(report.game_account is None for report in reports)
                     else "qs.event.withdraw_confirmation"
                 ),
-                member=escape_discord_text(interaction.user.display_name),
+                member=escape_discord_text(interaction.user.name),
             ),
             withdraw_member_id=interaction.user.id,
             withdraw_reports=reports,

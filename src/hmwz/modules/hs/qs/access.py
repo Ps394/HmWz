@@ -42,6 +42,18 @@ class QsAccess:
                 return ()
             raise
 
+    async def main_account_for(self, member_id: int) -> str | None:
+        """Return the member's main in-game account when one is configured."""
+        try:
+            return await self.module.game_accounts.main_account_for(
+                guild_id=self.module.guild.id, member_id=member_id
+            )
+        except OperationalError as error:
+            message = str(error).casefold()
+            if "no such table: gameaccounts" in message or "gameaccounts" in message:
+                return None
+            raise
+
     async def authorize(
         self, interaction: discord.Interaction, channel_id: int
     ) -> Configuration | None:

@@ -111,11 +111,7 @@ class RegistrationListOverview:
                     _RegistrationListEntry(
                         role_name=role.name,
                         permanent=registration.role.permanent,
-                        display_name=(
-                            f"{registration.account} ({member.display_name})"
-                            if registration.account
-                            else member.display_name
-                        ),
+                        display_name=registration.account or member.name,
                     )
                 )
         return entries

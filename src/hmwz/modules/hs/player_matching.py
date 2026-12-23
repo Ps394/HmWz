@@ -27,7 +27,7 @@ class ResolvedHsPlayer:
 
     member_id: int
     game_account: str | None
-    display_name: str
+    player_name: str
 
 
 def normalize_hs_player_name(value: str) -> str:
@@ -124,23 +124,7 @@ async def resolve_hs_player(
             member_id, account = account_candidates.pop()
             return ResolvedHsPlayer(member_id, account, account)
 
-    candidates: set[tuple[int, str | None, str]] = set()
-    members = getattr(guild, "members", ())
-    if not isinstance(members, (list, tuple, set)):
-        members = ()
-    for member in members:
-        if not isinstance(member, discord.Member):
-            continue
-        display_name = member.display_name.strip()
-        if (
-            display_name.casefold() == exact_name
-            or normalize_hs_player_name(display_name) == normalized_name
-        ):
-            candidates.add((member.id, None, display_name))
-    if len(candidates) == 1:
-        member_id, game_account, display_name = candidates.pop()
-        return ResolvedHsPlayer(member_id, game_account, display_name)
-    if not account_candidates and not candidates:
+    if not account_candidates:
         similar_account = find_similar_name(
             player_name,
             tuple(record.account for record in records),
@@ -154,7 +138,7 @@ async def resolve_hs_player(
             if len(similar_candidates) == 1:
                 member_id, account = similar_candidates[0]
                 return ResolvedHsPlayer(member_id, account, account)
-    if len(account_candidates) > 1 or len(candidates) > 1:
+    if len(account_candidates) > 1:
         _logger.warning(
             "H&S player %r matched multiple identities in guild %s.",
             player_name,

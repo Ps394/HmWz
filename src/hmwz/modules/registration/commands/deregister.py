@@ -11,7 +11,7 @@ from hmwz.i18n import CommandLocalizations, t
 from hmwz.ui.messages import send_temporary_followup
 from hmwz.utils.interactions import log_interaction
 
-from .autocomplete import DISPLAY_NAME_ACCOUNT_VALUE, registered_accounts
+from .autocomplete import registered_accounts
 from hmwz.modules.registration.module import RegistrationModule
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ async def deregister(interaction: Interaction, account: str) -> None:
 
     Args:
         interaction: The interaction that invoked the command.
-        account: Linked in-game account or display-name registration to remove.
+        account: Linked in-game account registration to remove.
     """
     await interaction.response.defer(ephemeral=True)
     account = account.strip()
@@ -67,23 +67,18 @@ async def deregister(interaction: Interaction, account: str) -> None:
                 ephemeral=True,
             )
             return
-        is_display_name = account == DISPLAY_NAME_ACCOUNT_VALUE
-        if is_display_name:
-            canonical_account = ""
-            account_label = member.display_name
-        else:
-            linked_accounts = await module.game_accounts.get(
-                guild=guild, member=member.id, account=account
+        linked_accounts = await module.game_accounts.get(
+            guild=guild, member=member.id, account=account
+        )
+        if not linked_accounts:
+            await send_temporary_followup(
+                interaction,
+                t(interaction, "wz.registration.account.not_linked"),
+                ephemeral=True,
             )
-            if not linked_accounts:
-                await send_temporary_followup(
-                    interaction,
-                    t(interaction, "wz.registration.account.not_linked"),
-                    ephemeral=True,
-                )
-                return
-            canonical_account = linked_accounts[0].account
-            account_label = canonical_account
+            return
+        canonical_account = linked_accounts[0].account
+        account_label = canonical_account
         registrations = await module.registrations.get(
             guild=guild,
             member=member.id,

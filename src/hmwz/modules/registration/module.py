@@ -159,21 +159,45 @@ class RegistrationModule(
 
         lock = self._registration_locks.setdefault(channel_id, asyncio.Lock())
         async with lock:
+            accounts = await self.game_accounts.get(
+                guild=guild, member=member.id
+            )
+            main_account = next(
+                (record.account for record in accounts or () if record.is_main), None
+            )
+            if main_account is None:
+                await send_temporary_followup(
+                    interaction,
+                    t(interaction, "wz.registration.account.not_linked"),
+                    ephemeral=True,
+                )
+                return
             records = await self.registrations.get(
                 guild=guild,
                 member=member.id,
-                account="",
+                account=main_account,
                 channel_id=channel_id,
             )
             current = records[0] if records else None
             if current is not None and current.role == role.id:
                 await self._remove_member_registration(
-                    interaction, guild, member, role, channel_id
+                    interaction,
+                    guild,
+                    member,
+                    role,
+                    channel_id,
+                    main_account,
                 )
                 return
 
             await self._add_member_registration(
-                interaction, guild, member, role, channel_id, current
+                interaction,
+                guild,
+                member,
+                role,
+                channel_id,
+                main_account,
+                current,
             )
 
     async def _remove_member_registration(
@@ -183,11 +207,12 @@ class RegistrationModule(
         member: discord.Member,
         role: discord.Role,
         channel_id: int,
+        account: str,
     ) -> None:
         if not await self.registrations.remove(
             guild=guild,
             member=member.id,
-            account="",
+            account=account,
             channel_id=channel_id,
         ):
             await self._send_registration_error(interaction)
@@ -220,6 +245,7 @@ class RegistrationModule(
         member: discord.Member,
         role: discord.Role,
         channel_id: int,
+        account: str,
         current: MemberRegistrationRepository._Data | None,
     ) -> None:
         if current is None and self.max_players is not None:
@@ -240,10 +266,10 @@ class RegistrationModule(
             guild=guild,
             member=member.id,
             role=role.id,
-            account="",
+            account=account,
             channel_id=channel_id,
             member_username=member.name,
-            member_display_name=member.display_name,
+            member_display_name=member.name,
             role_name=role.name,
         ):
             await self._send_registration_error(interaction)
@@ -584,10 +610,18 @@ class RegistrationModule(
         changed = False
         changed_channels: set[int] = set()
         for channel_id, channel_role_ids in added_by_channel.items():
+            accounts = await self.game_accounts.get(
+                guild=self.guild, member=member.id
+            )
+            main_account = next(
+                (record.account for record in accounts or () if record.is_main), None
+            )
+            if main_account is None:
+                continue
             current = await self.registrations.get(
                 guild=self.guild,
                 member=member.id,
-                account="",
+                account=main_account,
                 channel_id=channel_id,
             )
             current_registration = current[0] if current else None
@@ -605,10 +639,10 @@ class RegistrationModule(
                     guild=self.guild,
                     member=member.id,
                     role=selected_role_id,
-                    account="",
+                    account=main_account,
                     channel_id=channel_id,
                     member_username=member.name,
-                    member_display_name=member.display_name,
+                    member_display_name=member.name,
                     role_name=selected_role.name if selected_role is not None else None,
                 )
                 or changed

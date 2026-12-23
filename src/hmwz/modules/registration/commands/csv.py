@@ -93,7 +93,7 @@ async def csv(interaction: Interaction, ephemeral: bool = True):
             role = interaction.guild.get_role(reg.role) if reg.role else None
 
             user_name = member.name if member else "null"
-            member_name = member.display_name if member else "null"
+            member_name = member.name if member else "null"
             role_name = role.name if role else "Unknown Role"
             score = role_obj.score if role_obj else 0
             timestamp = reg.timestamp if reg.timestamp else "Unknown Timestamp"

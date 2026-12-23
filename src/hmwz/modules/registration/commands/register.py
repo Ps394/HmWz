@@ -11,11 +11,7 @@ from hmwz.i18n import CommandLocalizations, t
 from hmwz.ui.messages import send_temporary_followup
 from hmwz.utils.interactions import log_interaction
 
-from .autocomplete import (
-    DISPLAY_NAME_ACCOUNT_VALUE,
-    linked_accounts,
-    registration_roles,
-)
+from .autocomplete import linked_accounts, registration_roles
 from hmwz.modules.registration.module import RegistrationModule
 
 logger = logging.getLogger(__name__)
@@ -53,7 +49,7 @@ async def register(interaction: Interaction, account: str, role: str) -> None:
 
     Args:
         interaction: The interaction that invoked the command.
-        account: Linked in-game account or the member's display name.
+        account: Linked in-game account.
         role: Configured registration role identifier.
     """
     await interaction.response.defer(ephemeral=True)
@@ -72,23 +68,18 @@ async def register(interaction: Interaction, account: str, role: str) -> None:
             return
 
         module: RegistrationModule = await manager.get_module(guild, RegistrationModule)
-        is_display_name = account == DISPLAY_NAME_ACCOUNT_VALUE
-        if is_display_name:
-            canonical_account = ""
-            account_label = member.display_name
-        else:
-            linked_accounts = await module.game_accounts.get(
-                guild=guild, member=member.id, account=account
+        linked_accounts = await module.game_accounts.get(
+            guild=guild, member=member.id, account=account
+        )
+        if not linked_accounts:
+            await send_temporary_followup(
+                interaction,
+                t(interaction, "wz.registration.account.not_linked"),
+                ephemeral=True,
             )
-            if not linked_accounts:
-                await send_temporary_followup(
-                    interaction,
-                    t(interaction, "wz.registration.account.not_linked"),
-                    ephemeral=True,
-                )
-                return
-            canonical_account = linked_accounts[0].account
-            account_label = canonical_account
+            return
+        canonical_account = linked_accounts[0].account
+        account_label = canonical_account
         channel_id = interaction.channel_id
         if channel_id is None:
             await send_temporary_followup(
@@ -117,12 +108,6 @@ async def register(interaction: Interaction, account: str, role: str) -> None:
                 interaction,
                 t(interaction, "wz.registration.account.invalid_role"),
                 ephemeral=True,
-            )
-            return
-
-        if is_display_name:
-            await module._handle_registration(
-                interaction, selected_role, response_deferred=True
             )
             return
 
@@ -167,7 +152,7 @@ async def register(interaction: Interaction, account: str, role: str) -> None:
             role=selected_role.id,
             channel_id=channel_id,
             member_username=member.name,
-            member_display_name=member.display_name,
+            member_display_name=member.name,
             role_name=selected_role.name,
         ):
             await send_temporary_followup(

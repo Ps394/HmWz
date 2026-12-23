@@ -11,6 +11,7 @@ from hmwz.utils.interactions import log_interaction
 
 from hmwz.modules.registration.commands.autocomplete import linked_accounts
 from .common import command_description, get_member_context
+from .operations import remove_linked_account
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +45,9 @@ async def account_remove(interaction: Interaction, account: str) -> None:
             )
             return
         guild, member, module = context
-        linked = await module.game_accounts.get(
+        if not await module.game_accounts.get(
             guild=guild, member=member.id, account=account.strip()
-        )
-        if not linked:
+        ):
             await send_followup(
                 interaction,
                 t(interaction, "wz.registration.account.not_found"),
@@ -55,38 +55,12 @@ async def account_remove(interaction: Interaction, account: str) -> None:
             )
             return
 
-        registrations = await module.registrations.get(
-            guild=guild, member=member.id, account=linked[0].account
-        )
-        all_registrations = await module.registrations.get(
-            guild=guild, member=member.id
-        )
-        role_ids = {
-            record.role for record in registrations or () if record.role is not None
-        }
-        other_role_ids = {
-            record.role
-            for record in all_registrations or ()
-            if record.account.casefold() != linked[0].account.casefold()
-            and record.role is not None
-        }
-        for role_id in role_ids - other_role_ids:
-            role = guild.get_role(role_id)
-            if role is not None and role in member.roles:
-                await member.remove_roles(role, reason="WZ game account unlinked")
-
-        if registrations and not await module.registrations.remove(
-            guild=guild, member=member.id, account=linked[0].account
-        ):
-            await send_followup(
-                interaction,
-                t(interaction, "wz.registration.account.error"),
-                ephemeral=True,
-            )
-            return
-
-        if not await module.game_accounts.remove(
-            guild=guild, member=member.id, account=linked[0].account
+        linked_account = account.strip()
+        if not await remove_linked_account(
+            guild=guild,
+            member=member,
+            module=module,
+            account=linked_account,
         ):
             await send_followup(
                 interaction,
@@ -100,11 +74,10 @@ async def account_remove(interaction: Interaction, account: str) -> None:
             t(
                 interaction,
                 "wz.registration.account.removed",
-                account=linked[0].account,
+                account=linked_account,
             ),
             ephemeral=True,
         )
-        await module.compose_registration_overview(force=True)
     except discord.HTTPException:
         logger.exception(
             "%s Failed to remove Discord roles for game account %r.",

@@ -34,11 +34,10 @@ def phase_title(context: discord.Guild, phase: Phase, timezone: str) -> str:
 
 
 def report_name(guild: discord.Guild, report: BaseReport) -> str:
-    """Show the linked game account or the reporting member's display name."""
+    """Show the linked game account stored with a report."""
     if report.game_account is not None:
         return escape_discord_text(report.game_account[:32])
-    member = guild.get_member(report.member_id)
-    name = member.display_name if member is not None else report.display_name
+    name = report.display_name
     if not name:
         name = t(guild, "qs.event.unknown_player")
     return escape_discord_text(name[:32])
@@ -93,12 +92,8 @@ def member_list(
                 account=name,
             )
         else:
-            discord_member = context.get_member(member)
-            name = (
-                discord_member.display_name
-                if discord_member is not None
-                else t(context, "qs.event.unknown_player")
-            )
+            account_name = accounts.get(member) if accounts is not None else None
+            name = account_name or t(context, "qs.event.unknown_player")
             line = t(
                 context,
                 "qs.event.member_signup_main",

@@ -35,7 +35,7 @@ async def _remove_registration_roles(
                 role.name,
                 role.id,
                 member.name,
-                member.display_name,
+                member.name,
                 member.id,
                 guild.name,
                 guild.id,

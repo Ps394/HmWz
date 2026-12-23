@@ -145,14 +145,22 @@ async def test_repositories_create_read_update_and_remove_records(
     )
     linked_accounts = await game_accounts.get(guild=guild, member=234)
     assert linked_accounts is not None
-    assert [record.account for record in linked_accounts] == ["Alt", "Main"]
+    assert [record.account for record in linked_accounts] == ["Main", "Alt"]
     main_account = next(record for record in linked_accounts if record.is_main)
     assert main_account.member_id == 234
     assert main_account.member_name == "player"
     assert main_account.account_id == "account-main"
     assert await game_accounts.get(guild=guild, account_id="account-main")
-    assert await game_accounts.remove(guild=guild, member=234, account="main")
-    assert await game_accounts.get(guild=guild, member=234, account="Main") is None
+    assert await game_accounts.set_main(guild=guild, member=234, account="Alt")
+    switched_accounts = await game_accounts.get(guild=guild, member=234)
+    assert switched_accounts is not None
+    assert [record.account for record in switched_accounts if record.is_main] == ["Alt"]
+    assert await game_accounts.remove(guild=guild, member=234, account="Alt")
+    remaining_accounts = await game_accounts.get(guild=guild, member=234)
+    assert remaining_accounts is not None
+    assert [(record.account, record.is_main) for record in remaining_accounts] == [
+        ("Main", True)
+    ]
     assert await registrations.remove_member_role(guild=guild, member=234, role=789)
     assert await registrations.get(guild=guild, member=234) is None
 
@@ -187,6 +195,26 @@ async def test_repositories_create_read_update_and_remove_records(
 
     assert await servers.remove(guild=guild)
     assert await servers.count_all() == 0
+
+
+@pytest.mark.asyncio
+async def test_first_added_game_account_is_always_main(tmp_path: Path) -> None:
+    database = Database(folder=str(tmp_path), filename="main-account.db")
+    game_accounts = MemberGameAccountRepository(database)
+    assert await database.execute(game_accounts.table)
+    guild = SimpleNamespace(id=123, name="guild")
+
+    assert await game_accounts.add(guild=guild, member=234, account="First")
+    records = await game_accounts.get(guild=guild, member=234)
+    assert records is not None
+    assert [(record.account, record.is_main) for record in records] == [
+        ("First", True)
+    ]
+
+    assert await game_accounts.add(guild=guild, member=234, account="Second")
+    records = await game_accounts.get(guild=guild, member=234)
+    assert records is not None
+    assert [record.account for record in records if record.is_main] == ["First"]
 
 
 @pytest.mark.asyncio
