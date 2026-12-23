@@ -230,9 +230,7 @@ class MemberRepository(SessionRepository):
                     signup.created_at,
                     signup.game_account,
                     signup.member,
-                    str(
-                        any(report.phase == signup.phase for report in matching_reports)
-                    ),
+                    str(any(report.phase <= signup.phase for report in matching_reports)),
                 )
             )
         sorted_rows.sort(

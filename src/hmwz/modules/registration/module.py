@@ -269,7 +269,7 @@ class RegistrationModule(
             account=account,
             channel_id=channel_id,
             member_username=member.name,
-            member_display_name=member.name,
+            member_display_name=member.display_name,
             role_name=role.name,
         ):
             await self._send_registration_error(interaction)
@@ -642,7 +642,7 @@ class RegistrationModule(
                     account=main_account,
                     channel_id=channel_id,
                     member_username=member.name,
-                    member_display_name=member.name,
+                    member_display_name=member.display_name,
                     role_name=selected_role.name if selected_role is not None else None,
                 )
                 or changed
