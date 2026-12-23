@@ -76,7 +76,7 @@ async def test_registration_list_shows_lock_emojis_only_when_enabled(
     async def fetch_member(_guild: discord.Guild, member_id: int) -> discord.Member:
         return cast(
             discord.Member,
-            SimpleNamespace(display_name=f"Member {member_id}"),
+            SimpleNamespace(name=f"Member {member_id}"),
         )
 
     monkeypatch.setattr(

@@ -114,7 +114,7 @@ async def test_game_accounts_schema_migrates_existing_rows(tmp_path: Path) -> No
         """
     )
     assert migrated is not None
-    assert tuple(migrated) == (123, 234, "", None, "Main", 0)
+    assert tuple(migrated) == (123, 234, "", None, "Main", 1)
 
 
 @pytest.mark.asyncio

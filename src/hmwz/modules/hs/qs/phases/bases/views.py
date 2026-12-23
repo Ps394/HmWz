@@ -11,8 +11,6 @@ from hmwz.db.errors import DatabaseError
 from hmwz.i18n import t
 from hmwz.ui.components.localized import LocalizedButton
 from hmwz.ui.messages import delete_temporary_message, send_interaction_response
-from hmwz.utils.text import escape_discord_text
-
 from ...models import BaseReport
 from ..accounts import AccountChoice, AccountConfirmation
 from ..embeds import report_name
@@ -78,7 +76,10 @@ class BaseReportConfirmation(AccountConfirmation):
             raise ValueError("A base-report confirmation requires at least one choice.")
         if len({choice.key for choice in choices}) != len(choices):
             raise ValueError("Base-report choices must have unique values.")
-        default_choice = choices[0]
+        default_choice = next(
+            (choice for choice in choices if choice.game_account is None),
+            choices[0],
+        )
         super().__init__(
             module,
             channel_id,
@@ -87,7 +88,7 @@ class BaseReportConfirmation(AccountConfirmation):
             choices,
             prompt,
             selected_account=default_choice.key,
-            show_selection=len(choices) > 1,
+            show_selection=True,
         )
         self.withdraw_member_id = withdraw_member_id
         self.withdraw_reports = withdraw_reports
@@ -212,7 +213,7 @@ class ReportButton(LocalizedButton):
             prompt=t(
                 interaction,
                 "qs.event.report_confirmation",
-                member=escape_discord_text(interaction.user.name),
+                member=str(interaction.user.id),
             ),
         )
         view.message = await send_interaction_response(
@@ -278,7 +279,7 @@ class WithdrawButton(LocalizedButton):
                     if any(report.game_account is None for report in reports)
                     else "qs.event.withdraw_confirmation"
                 ),
-                member=escape_discord_text(interaction.user.name),
+                member=str(interaction.user.id),
             ),
             withdraw_member_id=interaction.user.id,
             withdraw_reports=reports,

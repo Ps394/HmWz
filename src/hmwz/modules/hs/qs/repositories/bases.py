@@ -173,6 +173,7 @@ class BaseReportRepository(SessionRepository):
     ) -> None:
         """Save one report after ownership, duplicate, and limit checks."""
         account_row: MemberGameAccount | None = None
+        player_identity = game_account or display_name
         if member_id != 0 and game_account is not None:
             async with self.session_factory() as session:
                 account_row = await session.scalar(
@@ -186,6 +187,7 @@ class BaseReportRepository(SessionRepository):
                 )
             if account_row is None:
                 raise InvalidGameAccount("The account is not linked to this member.")
+            player_identity = account_row.account
             if account_row.is_main:
                 report_key = f"member:{member_id}"
                 game_account = None
@@ -263,7 +265,7 @@ class BaseReportRepository(SessionRepository):
                         session=session,
                         guild_id=guild_id,
                         channel_id=channel_id,
-                        display_name=display_name,
+                        display_name=player_identity,
                     )
                     if external_duplicate:
                         raise DuplicateBaseReport(
@@ -377,10 +379,24 @@ class BaseReportRepository(SessionRepository):
         game_account: str | None,
     ) -> bool:
         """Delete exactly one report in the specified phase."""
-        report_key = (
-            f"member:{member_id}" if game_account is None else f"account:{game_account}"
-        )
         async with transaction(self.session_factory) as session:
+            if game_account is not None:
+                is_main = await session.scalar(
+                    select(MemberGameAccount.is_main)
+                    .where(
+                        MemberGameAccount.guild == guild_id,
+                        MemberGameAccount.member == member_id,
+                        MemberGameAccount.account == game_account,
+                    )
+                    .limit(1)
+                )
+                if is_main:
+                    game_account = None
+            report_key = (
+                f"member:{member_id}"
+                if game_account is None
+                else f"account:{game_account}"
+            )
             result = await session.execute(
                 delete(HsQsBase).where(
                     HsQsBase.guild == guild_id,

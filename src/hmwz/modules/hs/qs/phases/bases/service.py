@@ -118,6 +118,8 @@ class BaseService:
         """Persist a base report and refresh all affected Discord messages."""
         module = self.module
         now = int(time.time()) if created_at is None else created_at
+        if game_account is not None:
+            display_name = game_account
         async with module.publisher.lock(channel_id):
             configuration = await module.qs.get(module.guild.id, channel_id)
             if configuration is None or configuration.state != "active":

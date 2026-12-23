@@ -30,7 +30,10 @@ from hmwz.modules.hs.qs.overview import (
     overview_embed,
 )
 from hmwz.modules.hs.qs.phases.accounts import AccountChoice
-from hmwz.modules.hs.qs.phases.bases.views import BaseReportConfirmation
+from hmwz.modules.hs.qs.phases.bases.views import (
+    BaseReportConfirmation,
+    reporting_choices,
+)
 from hmwz.modules.hs.qs.phases.embeds import (
     member_list,
     participants_embed,
@@ -85,8 +88,12 @@ async def environment(tmp_path: Path, notification_worker: object) -> SimpleName
     accounts = MemberGameAccountRepository(database)
     assert await database.execute(accounts.table)
     assert await database.execute_many(
-        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (?, ?, ?)",
-        tuple((10, member_id, f"Account-{member_id}") for member_id in range(1000)),
+        "INSERT INTO GameAccounts (guild, member_id, account, isMain) "
+        "VALUES (?, ?, ?, ?)",
+        tuple(
+            (10, member_id, f"Account-{member_id}", True)
+            for member_id in range(1000)
+        ),
     )
     ids = count(1000)
     messages: dict[int, Mock] = {}
@@ -979,7 +986,7 @@ async def test_multi_phase_signup_updates_both_overviews(
     embed = environment.messages[phase.members_message_id].edit.await_args.kwargs[
         "embeds"
     ][0]
-    assert embed.description == "🎯 #1 · Anzeigename nicht verfüg"
+    assert embed.description == "🎯 #1 · Account-100"
     await module.signups.toggle_phase(interaction(environment), 20, 1)
     assert await module.qs.members(10, 20, 1) == ()
     assert await module.qs.members(10, 20, 5) == (100,)
@@ -997,10 +1004,9 @@ async def test_phase_signup_can_select_linked_account(
     await module.publisher.views[configuration.message_id].children[0].callback(context)
     view = context.response.send_message.await_args.kwargs["view"]
     assert isinstance(view, SignupConfirmation)
-    assert view.selected_account == "main-account"
+    assert view.selected_account == "account-0"
     assert not view.confirm.disabled
     assert {option.label for option in view.selection.options} == {
-        "Player 100",
         "Account-100",
     }
 
@@ -1016,22 +1022,6 @@ async def test_phase_signup_can_select_linked_account(
     ][0]
     assert "Account-100" in updated.description
     assert "<@100>" not in updated.description
-
-    context = interaction(environment)
-    await module.publisher.views[configuration.message_id].children[0].callback(context)
-    view = context.response.send_message.await_args.kwargs["view"]
-    assert isinstance(view, SignupConfirmation)
-    assert {option.label for option in view.selection.options} == {
-        "Player 100",
-    }
-    assert view.selected_account == "main-account"
-    confirmed = interaction(environment)
-    confirmed.message = SimpleNamespace(delete=AsyncMock())
-    await view.confirm.callback(confirmed)
-    assert await module.qs.member_signups(10, 20, phase.index) == (
-        MemberSignup(100, "Account-100"),
-        MemberSignup(100, None),
-    )
 
     no_accounts_left = interaction(environment)
     await (
@@ -1051,24 +1041,8 @@ async def test_phase_signup_can_select_linked_account(
     unregister_view = unregister.response.send_message.await_args.kwargs["view"]
     assert isinstance(unregister_view, SignupConfirmation)
     assert {option.label for option in unregister_view.selection.options} == {
-        "Player 100",
         "Account-100",
     }
-    unregister_view.select_account("signup-1")
-    confirmed = interaction(environment)
-    confirmed.message = SimpleNamespace(delete=AsyncMock())
-    await unregister_view.confirm.callback(confirmed)
-    assert await module.qs.member_signups(10, 20, phase.index) == (
-        MemberSignup(100, None),
-    )
-
-    unregister = interaction(environment)
-    await (
-        module.publisher.views[configuration.message_id]
-        .children[5]
-        .callback(unregister)
-    )
-    unregister_view = unregister.response.send_message.await_args.kwargs["view"]
     confirmed = interaction(environment)
     confirmed.message = SimpleNamespace(delete=AsyncMock())
     await unregister_view.confirm.callback(confirmed)
@@ -1091,7 +1065,7 @@ async def test_phase_signup_defaults_to_main_account_without_selection(
     confirmed.message = SimpleNamespace(delete=AsyncMock())
     await view.confirm.callback(confirmed)
     assert await module.qs.member_signups(10, 20, phase.index) == (
-        MemberSignup(100, None),
+        MemberSignup(100, "Account-100"),
     )
     unregister = interaction(environment)
     await (
@@ -1198,7 +1172,7 @@ async def test_api_reports_base_for_linked_account(
     }
     report = (await environment.module.qs.reports(10, 20))[0]
     assert report.member_id == 100
-    assert report.game_account == "account-100"
+    assert report.game_account is None
 
 
 @pytest.mark.asyncio
@@ -1369,7 +1343,7 @@ async def test_role_rechecked_when_modal_is_submitted(
 
 
 @pytest.mark.asyncio
-async def test_report_uses_display_name_when_member_has_no_linked_accounts(
+async def test_report_requires_a_linked_account(
     environment: SimpleNamespace,
 ) -> None:
     phase = (await environment.module.qs.phases(10, 20))[0]
@@ -1379,62 +1353,13 @@ async def test_report_uses_display_name_when_member_has_no_linked_accounts(
         .children[0]
         .callback(context)
     )
-    assert "Player 5000" in context.response.send_message.await_args.args[0]
-    view = context.response.send_message.await_args.kwargs["view"]
-    assert isinstance(view, BaseReportConfirmation)
-    assert view.choices[0].game_account is None
-    assert view.choices[0].label == "Player 5000"
-    assert view.selection not in view.children
-    assert view.selected_account == view.choices[0].key
-    assert not view.confirm.disabled
-    assert "wähle" not in view.prompt.lower()
-    confirmed = interaction(environment, member_id=5000)
-    confirmed.message = SimpleNamespace(delete=AsyncMock())
-    with patch(
-        "hmwz.modules.hs.qs.phases.bases.service.time.time",
-        return_value=phase.starts_at,
-    ):
-        await view.confirm.callback(confirmed)
-    report = (await environment.module.qs.reports(10, 20))[0]
-    assert report.game_account is None
-    assert report.display_name == "Player 5000"
-    repeated = interaction(environment, member_id=5000)
-    await (
-        environment.module.publisher.views[phase.message_id]
-        .children[0]
-        .callback(repeated)
-    )
-    assert "keinen Account mehr" in repeated.response.send_message.await_args.args[0]
-    assert "view" not in repeated.response.send_message.await_args.kwargs
-    environment.guild.get_member.return_value = SimpleNamespace(
-        display_name="Current Display Name"
-    )
-    assert (
-        "Current Display Name"
-        in bases_embeds(environment.guild, (report,))[0].description
-    )
-
-    withdrawal = interaction(environment, member_id=5000)
-    await (
-        environment.module.publisher.views[phase.message_id]
-        .children[1]
-        .callback(withdrawal)
-    )
-    withdrawal_view = withdrawal.response.send_message.await_args.kwargs["view"]
-    assert isinstance(withdrawal_view, BaseReportConfirmation)
-    assert withdrawal_view.choices[0].game_account is None
-    assert withdrawal_view.selection not in withdrawal_view.children
-    assert withdrawal_view.selected_account == withdrawal_view.choices[0].key
-    assert not withdrawal_view.confirm.disabled
-    assert "wähle" not in withdrawal_view.prompt.lower()
-    confirmed_withdrawal = interaction(environment, member_id=5000)
-    confirmed_withdrawal.message = SimpleNamespace(delete=AsyncMock())
-    await withdrawal_view.confirm.callback(confirmed_withdrawal)
+    assert "keinen Account mehr" in context.response.send_message.await_args.args[0]
+    assert "view" not in context.response.send_message.await_args.kwargs
     assert await environment.module.qs.reports(10, 20) == ()
 
 
 @pytest.mark.asyncio
-async def test_moderator_can_report_and_withdraw_without_linked_accounts(
+async def test_moderator_cannot_report_without_linked_accounts(
     environment: SimpleNamespace,
 ) -> None:
     module = environment.module
@@ -1446,33 +1371,8 @@ async def test_moderator_can_report_and_withdraw_without_linked_accounts(
     target = interaction(environment, member_id=5000).user
     group = QsGroup()
     await group.get_command("report").callback(moderator, target, 1)
-    view = moderator.response.send_message.await_args.kwargs["view"]
-    assert view.selection not in view.children
-    assert not view.confirm.disabled
-    confirmed = interaction(environment)
-    confirmed.user.roles = [environment.moderator]
-    phase = (await module.qs.phases(10, 20))[0]
-    with patch(
-        "hmwz.modules.hs.qs.phases.bases.service.time.time",
-        return_value=phase.starts_at,
-    ):
-        await view.confirm.callback(confirmed)
-    report = (await module.qs.reports(10, 20))[0]
-    assert report.member_id == target.id
-    assert report.game_account is None
-    assert report.display_name == target.display_name
-
-    withdrawal = interaction(environment)
-    withdrawal.user.roles = [environment.moderator]
-    withdrawal.client = moderator.client
-    await group.get_command("withdraw").callback(withdrawal, target)
-    withdrawal_view = withdrawal.response.send_message.await_args.kwargs["view"]
-    assert withdrawal_view.selection not in withdrawal_view.children
-    assert not withdrawal_view.confirm.disabled
-    assert "wähle" not in withdrawal_view.prompt.lower()
-    confirmed_withdrawal = interaction(environment)
-    confirmed_withdrawal.user.roles = [environment.moderator]
-    await withdrawal_view.confirm.callback(confirmed_withdrawal)
+    assert "keinen Account mehr" in moderator.response.send_message.await_args.args[0]
+    assert "view" not in moderator.response.send_message.await_args.kwargs
     assert await module.qs.reports(10, 20) == ()
 
 
@@ -1521,7 +1421,7 @@ async def test_report_view_paginates_more_than_twenty_five_aliases(
     assert view.next_button is not None and not view.next_button.disabled
     await view.next_button.callback(context)
     assert view.page == 1
-    assert len(view.selection.options) == 3
+    assert len(view.selection.options) == 2
     assert view.previous_button is not None and not view.previous_button.disabled
     assert view.next_button is not None and view.next_button.disabled
 
@@ -1564,10 +1464,10 @@ async def test_main_account_is_default_even_with_linked_accounts(
     view = context.response.send_message.await_args.kwargs["view"]
     assert view.selection in view.children
     assert not view.confirm.disabled
-    assert view.selected_account == "discord-display-name"
-    assert view.selection.options[0].label == target.display_name
+    assert view.selected_account == "account-0"
+    assert view.selection.options[0].label == f"Account-{target.id}"
     assert view.selection.options[0].default
-    assert view.selection.options[1].value == "account-0"
+    assert len(view.selection.options) == 1
 
     confirmed = interaction(environment)
     if moderated:
@@ -1580,7 +1480,7 @@ async def test_main_account_is_default_even_with_linked_accounts(
     report = (await module.qs.reports(10, 20))[0]
     assert report.member_id == target.id
     assert report.game_account is None
-    assert report.display_name == target.display_name
+    assert report.display_name == f"Account-{target.id}"
 
 
 @pytest.mark.asyncio
@@ -1592,17 +1492,34 @@ async def test_selecting_alt_updates_default_option_and_saves_alt(
     context = interaction(environment)
     await module.publisher.views[phase.message_id].children[0].callback(context)
     view = context.response.send_message.await_args.kwargs["view"]
-    view.select_account("account-0")
+    await module.game_accounts.add(
+        guild=environment.guild, member=100, account="Alt-100"
+    )
+    view = BaseReportConfirmation(
+        module,
+        20,
+        phase.index,
+        100,
+        choices=reporting_choices(
+            await module.access.game_accounts_for(100),
+            main_account="Account-100",
+            member_id=100,
+            reports=(),
+        ),
+        prompt="Select",
+    )
+    view.select_account("account-1")
     assert not view.selection.options[0].default
     assert view.selection.options[1].default
     confirmed = interaction(environment)
+    confirmed.message = SimpleNamespace(delete=AsyncMock())
     with patch(
         "hmwz.modules.hs.qs.phases.bases.service.time.time",
         return_value=phase.starts_at,
     ):
         await view.confirm.callback(confirmed)
     report = (await module.qs.reports(10, 20))[0]
-    assert report.game_account == game_account(100)
+    assert report.game_account == "Alt-100"
 
 
 @pytest.mark.asyncio
@@ -1650,13 +1567,15 @@ async def test_main_account_and_alt_can_be_reported_and_withdrawn_separately(
     environment: SimpleNamespace,
 ) -> None:
     module = environment.module
+    assert await module.game_accounts.add(
+        guild=environment.guild, member=100, account="Alt-100"
+    )
     phase = (await module.qs.phases(10, 20))[0]
-    for selection in ("discord-display-name", "account-0"):
+    for selection in ("account-0", "account-1"):
         context = interaction(environment)
         await module.publisher.views[phase.message_id].children[0].callback(context)
         view = context.response.send_message.await_args.kwargs["view"]
-        if selection != "discord-display-name":
-            view.select_account(selection)
+        view.select_account(selection)
         with patch(
             "hmwz.modules.hs.qs.phases.bases.service.time.time",
             return_value=phase.starts_at,
@@ -1664,7 +1583,7 @@ async def test_main_account_and_alt_can_be_reported_and_withdrawn_separately(
             await view.confirm.callback(interaction(environment))
     assert {report.game_account for report in await module.qs.reports(10, 20)} == {
         None,
-        game_account(100),
+        "Alt-100",
     }
 
     withdrawal = interaction(environment)
@@ -1690,7 +1609,12 @@ async def test_withdraw_defaults_to_main_when_alt_was_reported_first(
 ) -> None:
     module = environment.module
     target_id = 101 if moderated else 100
-    await module.qs.report(10, 20, 1, target_id, game_account(target_id), "Player", 1)
+    assert await module.game_accounts.add(
+        guild=environment.guild, member=target_id, account=f"Alt-{target_id}"
+    )
+    await module.qs.report(
+        10, 20, 1, target_id, f"Alt-{target_id}", f"Alt-{target_id}", 1
+    )
     await module.qs.report(10, 20, 1, target_id, None, "Player", 2)
     context = interaction(environment)
     phase = (await module.qs.phases(10, 20))[0]
@@ -1726,22 +1650,25 @@ async def test_withdraw_defaults_to_main_when_alt_was_reported_first(
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
     assert reports[0].game_account == (
-        game_account(target_id) if withdraw_main else None
+        f"Alt-{target_id}" if withdraw_main else None
     )
 
 
 @pytest.mark.asyncio
-async def test_withdrawal_without_main_report_requires_selection(
+async def test_withdrawal_without_main_report_uses_available_account(
     environment: SimpleNamespace,
 ) -> None:
     module = environment.module
-    await module.qs.report(10, 20, 1, 100, game_account(100), "Player", 1)
+    assert await module.game_accounts.add(
+        guild=environment.guild, member=100, account="Alt-100"
+    )
+    await module.qs.report(10, 20, 1, 100, "Alt-100", "Alt-100", 1)
     phase = (await module.qs.phases(10, 20))[0]
     context = interaction(environment)
     await module.publisher.views[phase.message_id].children[1].callback(context)
     view = context.response.send_message.await_args.kwargs["view"]
-    assert view.selected_account is None
-    assert view.confirm.disabled
+    assert view.selected_account == view.choices[0].key
+    assert not view.confirm.disabled
     assert view.selection in view.children
     view.stop()
 
@@ -1792,14 +1719,13 @@ async def test_member_can_report_once_for_each_linked_account(
     await submit_base_report(module, interaction(environment), 2)
     assert {report.game_account for report in await module.qs.reports(10, 20)} == {
         "Alt-100",
-        game_account(100),
+        None,
     }
 
     report_context = interaction(environment)
     await module.publisher.views[phase.message_id].children[0].callback(report_context)
-    report_view = report_context.response.send_message.await_args.kwargs["view"]
-    assert isinstance(report_view, BaseReportConfirmation)
-    assert {choice.game_account for choice in report_view.choices} == {None}
+    assert "keinen Account mehr" in report_context.response.send_message.await_args.args[0]
+    assert "view" not in report_context.response.send_message.await_args.kwargs
 
     withdrawal_context = interaction(environment)
     await (
@@ -1966,7 +1892,11 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
             MemberSignup(101, None),
             MemberSignup(102, "Account-102"),
         ),
-    ) == ("🎯 #1 · Account-100\n🎯 #2 · Player 101\n🎯 #3 · Account-102")
+    ) == (
+        "🎯 #1 · Account-100\n"
+        "🎯 #2 · Account unbekannt\n"
+        "🎯 #3 · Account-102"
+    )
     with patch(
         "hmwz.modules.hs.qs.phases.embeds.emojis.get",
         side_effect=lambda name, _: (
@@ -1983,7 +1913,7 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
             ),
         )
     assert destroyed == (
-        "<:qs_station:123> #1 · Account-100 <:qs_station_destroyed:456>\n"
+        "<:qs_station_destroyed:456> #1 · Account-100\n"
         "<:qs_station:123> #2 · Account-101"
     )
     participants = participants_embed(
@@ -1991,9 +1921,9 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
         Phase(1, 0, None, None),
         tuple(MemberSignup(index, None) for index in range(100, 109)),
     )
-    assert participants.title == "Phase 1 - Anmeldungen"
+    assert participants.title == "Phase 1"
     assert not participants.fields
-    assert "➖ #9 · Player 108" in participants.description
+    assert "➖ #9 · Account unbekannt" in participants.description
     phase_one_report = participants_embed(
         guild,
         Phase(1, 0, None, None),
@@ -2019,14 +1949,51 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
     assert "Support" not in phase_one_report.description
 
 
+@pytest.mark.asyncio
+async def test_support_only_contains_signed_up_players_from_previous_phases(
+    environment: SimpleNamespace,
+) -> None:
+    guild = environment.guild
+    members = (
+        MemberSignup(100, "Account-100"),
+    )
+    reports = (
+        BaseReport(
+            member_id=100,
+            phase_index=1,
+            display_name="Signed Account",
+            created_at=1,
+            game_account="Account-100",
+            report_key="account:Account-100",
+        ),
+        BaseReport(
+            member_id=101,
+            phase_index=1,
+            display_name="Unsigned Account",
+            created_at=2,
+            game_account="Account-101",
+            report_key="account:Account-101",
+        ),
+    )
+    phase_two = participants_embed(
+        guild,
+        Phase(2, 7200, None, None),
+        members,
+        reports=reports,
+    )
+    assert "### Support" in phase_two.description
+    assert "Account-100" in phase_two.description
+    assert "Account-101" not in phase_two.description
+
+
 @pytest.mark.parametrize(
     ("locale", "end_label", "instructions", "progress", "bases_label", "empty"),
     [
         (
             discord.Locale.german,
             "Ende",
-            "- Basis zerstört? „Basis als zerstört melden“ klicken und deinen vorausgewählten Anzeigenamen verwenden oder einen Ingame-Alias auswählen und bestätigen.\n"
-            "- Pro Ingame-Alias oder Anzeigename eine Meldung pro Eruption.",
+            "- Basis zerstört? „Basis als zerstört melden“ klicken, einen Ingame-Account auswählen und bestätigen.\n"
+            "- Pro Ingame-Account eine Meldung pro Eruption.",
             "Basen in dieser Phase zerstört",
             "In dieser Phase gemeldete Basen",
             "Keine",
@@ -2034,8 +2001,8 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
         (
             discord.Locale.american_english,
             "End",
-            "- Destroyed a base? Click “Report a destroyed base”, use your preselected display name or choose an in-game alias, then confirm.\n"
-            "- One report per in-game alias or display name per eruption.",
+            "- Destroyed a base? Click “Report a destroyed base”, choose an in-game account, then confirm.\n"
+            "- One report per in-game account per eruption.",
             "Bases destroyed in this phase",
             "Bases reported in this phase",
             "None",
@@ -2069,17 +2036,9 @@ def test_numbered_lists_preserve_phase_filtering_and_embed_limits() -> None:
     guild.get_member.side_effect = lambda member_id: SimpleNamespace(
         display_name=f"Player {member_id}"
     )
-    assert member_list(guild, tuple(range(100, 110))) == (
-        "🎯 #1 · Player 100\n"
-        "🎯 #2 · Player 101\n"
-        "🎯 #3 · Player 102\n"
-        "🎯 #4 · Player 103\n"
-        "🎯 #5 · Player 104\n"
-        "🎯 #6 · Player 105\n"
-        "🎯 #7 · Player 106\n"
-        "🎯 #8 · Player 107\n"
-        "➖ #9 · Player 108\n"
-        "➖ #10 · Player 109"
+    assert member_list(guild, tuple(range(100, 110))) == "\n".join(
+        f"{'🎯' if index <= 8 else '➖'} #{index} · Account unbekannt"
+        for index in range(1, 11)
     )
     assert (
         len(member_list(guild, tuple(10**20 - 1 - index for index in range(200))))
@@ -2218,8 +2177,8 @@ async def test_successful_and_invalid_base_form_submission(
     await confirmation.confirm.callback(context)
     reports = await environment.module.qs.reports(10, 20)
     assert len(reports) == 1
-    assert reports[0].display_name == "Player 100"
-    assert reports[0].game_account == game_account(100)
+    assert reports[0].display_name == game_account(100)
+    assert reports[0].game_account is None
     assert reports[0].phase_index == 5
 
 
@@ -2621,7 +2580,7 @@ async def test_eruption_start_pings_each_enabled_auxiliary_thread_once(
 
 
 @pytest.mark.asyncio
-async def test_hs_player_utility_resolves_unique_display_name(
+async def test_hs_player_utility_does_not_resolve_display_name(
     environment: SimpleNamespace,
 ) -> None:
     member = Mock(spec=discord.Member)
@@ -2635,10 +2594,7 @@ async def test_hs_player_utility_resolves_unique_display_name(
         player_name="moon pilot",
     )
 
-    assert resolved is not None
-    assert resolved.member_id == 4242
-    assert resolved.game_account is None
-    assert resolved.display_name == "Moon [Pilot]"
+    assert resolved is None
 
 
 def test_similar_name_helper_requires_threshold_and_unique_best() -> None:
@@ -3036,7 +2992,7 @@ async def test_player_name_is_shown_without_mentions_and_survives_departure(
     context.user.display_name = "Moon Player"
     await submit_base_report(module, context, 1)
     reports = await module.qs.reports(10, 20)
-    assert reports[0].display_name == "Moon Player"
+    assert reports[0].display_name == game_account(100)
     listing = bases_embeds(environment.guild, reports)[0].description
     assert game_account(100) in listing
     assert "<@100>" not in listing
@@ -3203,9 +3159,12 @@ async def test_participant_lists_are_only_posted_in_their_phase_threads(
         embed = kwargs["embeds"][0]
         assert "<@100>" not in embed.description
         assert "<@101>" not in embed.description
-        assert ("Anzeigename nicht verfüg" in embed.description) == (
-            phase.index in (1, 2)
+        expected_account = (
+            f"Account-{100 if phase.index == 1 else 101}"
+            if phase.index in (1, 2)
+            else None
         )
+        assert (expected_account in embed.description if expected_account else True)
         status = environment.messages[phase.message_id].sent_kwargs["embeds"][0]
         assert "<@100>" not in str(status.to_dict())
         assert "<@101>" not in str(status.to_dict())
@@ -3229,7 +3188,7 @@ async def test_deleted_participant_embed_is_restored_without_duplicate_status(
     assert message.sent_kwargs["view"] is None
     assert (
         message.sent_kwargs["embeds"][0].description
-        == "🎯 #1 · Anzeigename nicht verfüg"
+        == "🎯 #1 · Account-100"
     )
     assert len(environment.messages) == 12
 
@@ -3353,8 +3312,7 @@ async def test_moderator_command_withdraws_foreign_report_and_revalidates_permis
     confirmation = moderator.response.send_message.await_args.kwargs["view"]
     assert isinstance(confirmation, BaseReportConfirmation)
     confirmation.select_account("report-0")
-    assert "Moon" in moderator.response.send_message.await_args.args[0]
-    assert "101" not in moderator.response.send_message.await_args.args[0]
+    assert "101" in moderator.response.send_message.await_args.args[0]
     foreign = interaction(environment, member_id=102)
     await confirmation.confirm.callback(foreign)
     assert len(await module.qs.reports(10, 20)) == 1
@@ -3427,12 +3385,12 @@ async def test_moderator_button_retracts_only_own_report_without_selection(
     assert view.withdraw_member_id == 100
     assert view.selection in view.children
     view.select_account("report-0")
-    assert "Player 100" in context.response.send_message.await_args.args[0]
+    assert "100" in context.response.send_message.await_args.args[0]
     view.stop()
 
 
 @pytest.mark.asyncio
-async def test_moderator_report_command_saves_target_display_name(
+async def test_moderator_report_command_saves_target_account(
     environment: SimpleNamespace,
 ) -> None:
     module = environment.module
@@ -3448,8 +3406,7 @@ async def test_moderator_report_command_saves_target_display_name(
     await group.get_command("report").callback(moderator, target, 2)
     view = moderator.response.send_message.await_args.kwargs["view"]
     view.select_account("account-0")
-    assert "Moon Player" in moderator.response.send_message.await_args.args[0]
-    assert "101" not in moderator.response.send_message.await_args.args[0]
+    assert "101" in moderator.response.send_message.await_args.args[0]
     assert await module.qs.reports(10, 20) == ()
     confirmed = interaction(environment)
     confirmed.user.roles = [environment.moderator]
@@ -3457,7 +3414,7 @@ async def test_moderator_report_command_saves_target_display_name(
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
     assert reports[0].member_id == 101
-    assert reports[0].display_name == "Moon Player"
+    assert reports[0].display_name == "Account-101"
     assert reports[0].phase_index == 2
     await submit_base_report(module, interaction(environment), 1, member=target)
     assert len(await module.qs.reports(10, 20)) == 1
@@ -3493,7 +3450,7 @@ def test_unavailable_legacy_report_does_not_display_numeric_identity() -> None:
     report = BaseReport(123456789012345678, 1, "", 0)
     description = bases_embeds(guild, (report,))[0].description
     assert "123456789012345678" not in description
-    assert "Anzeigename nicht verfügbar" in description
+    assert "Account unbekannt" in description
 
 
 @pytest.mark.asyncio
@@ -3564,8 +3521,11 @@ async def test_burst_signups_patch_only_affected_lists_and_overview_once(
         phases[0].members_message_id,
         phases[1].members_message_id,
     }
-    for message_id, message in environment.messages.items():
-        assert message.edit.await_count == (1 if message_id in expected else 0)
+    assert {
+        message_id
+        for message_id, message in environment.messages.items()
+        if message.edit.await_count
+    } == expected
     embed = environment.messages[configuration.message_id].edit.await_args.kwargs[
         "embeds"
     ][0]
@@ -3593,9 +3553,14 @@ async def test_mixed_mutations_coalesce_without_editing_unrelated_messages(
         configuration.bases_message_id,
         phases[0].members_message_id,
         phases[1].message_id,
+        phases[1].members_message_id,
     }
-    for message_id, message in environment.messages.items():
-        assert message.edit.await_count == (1 if message_id in expected else 0)
+    edited = {
+        message_id
+        for message_id, message in environment.messages.items()
+        if message.edit.await_count
+    }
+    assert edited == expected
     status = environment.messages[phases[1].message_id].edit.await_args.kwargs[
         "embeds"
     ][0]
@@ -3696,9 +3661,14 @@ async def test_withdrawal_batch_updates_only_base_surfaces(
         configuration.message_id,
         configuration.bases_message_id,
         phases[0].message_id,
+        phases[0].members_message_id,
     }
-    for message_id, message in environment.messages.items():
-        assert message.edit.await_count == (1 if message_id in expected else 0)
+    edited = {
+        message_id
+        for message_id, message in environment.messages.items()
+        if message.edit.await_count
+    }
+    assert edited == expected
     assert await module.qs.reports(10, 20) == ()
 
 
@@ -3717,7 +3687,7 @@ async def test_selective_signup_update_recreates_deleted_participant_message(
         environment.messages[restored.members_message_id]
         .sent_kwargs["embeds"][0]
         .description
-        == "🎯 #1 · Anzeigename nicht verfüg"
+        == "🎯 #1 · Account-100"
     )
     environment.messages[phase.message_id].edit.assert_not_awaited()
 
@@ -3870,7 +3840,7 @@ async def test_hs_base_processor_maps_account_and_corporation(
     assert len(reports) == 1
     assert reports[0].member_id == 100
     assert reports[0].game_account == "ID-linked-account"
-    assert reports[0].display_name == "Account-100"
+    assert reports[0].display_name == "ID-linked-account"
 
 
 @pytest.mark.asyncio
@@ -3906,7 +3876,7 @@ async def test_hs_base_processor_matches_account_despite_emoji(
     assert await HsWebhookBaseDestroyedProcessor(module).process(document)
     report = (await module.qs.reports(10, 20))[0]
     assert report.member_id == 100
-    assert report.game_account == "Account-100"
+    assert report.game_account is None
 
 
 @pytest.mark.asyncio

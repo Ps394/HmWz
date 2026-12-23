@@ -188,7 +188,12 @@ def participants_embed(
         if signup_key(signup).casefold() not in previous_report_keys
     )
 
-    support_report_keys: set[str] = set(previous_report_keys)
+    signup_report_keys = {signup_key(signup).casefold() for signup in members}
+    support_report_keys = {
+        key
+        for key in previous_report_keys
+        if key in signup_report_keys
+    }
     support_reports = tuple(
         report
         for report in reports

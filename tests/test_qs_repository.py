@@ -550,8 +550,8 @@ async def test_account_unique_schema_migrates_alias_and_display_name_reports(
     assert await repository.ensure_schema()
     reports = await repository.reports(10, 20)
     assert [(report.game_account, report.report_key) for report in reports] == [
-        ("Account-100", "account:Account-100"),
         (None, "member:101"),
+        ("Account-100", "account:Account-100"),
     ]
 
 

@@ -91,7 +91,7 @@ async def test_registration_module_removes_all_guild_data(
             (guild.id, 10, 40, 50),
         ),
         (
-            "GameAccounts (Guild, Member, Account)",
+            "GameAccounts (Guild, Member_id, Account)",
             (guild.id, 30, "Account"),
         ),
         (
@@ -234,7 +234,7 @@ async def test_registration_event_sends_required_registration_data(
         {
             "member_id": 34,
             "member_name": "user",
-            "registration_alias": "Display Name",
+            "registration_alias": "user",
         },
     ]
 

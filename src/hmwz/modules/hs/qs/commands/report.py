@@ -12,8 +12,6 @@ from discord import app_commands
 from hmwz.configuration import MODERATOR_ROLES
 from hmwz.i18n import t
 from hmwz.ui.messages import send_interaction_response
-from hmwz.utils.text import escape_discord_text
-
 from ..models import PHASE_COUNT
 from ..phases.accounts import AccountChoice
 from ..phases.bases.views import BaseReportConfirmation, reporting_choices
@@ -108,7 +106,7 @@ async def report_dialog(
             )
             if phase is None
             else "qs.event.moderator_report_confirmation",
-            member=escape_discord_text(player.name),
+            member=str(player.id),
             phase=phase_index,
         ),
         withdraw_member_id=player.id if phase is None else None,

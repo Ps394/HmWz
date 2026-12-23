@@ -16,8 +16,6 @@ from hmwz.ui.messages import (
     send_interaction_response,
 )
 from hmwz.utils.interactions import log_guild
-from hmwz.utils.text import escape_discord_text
-
 from ..accounts import AccountChoice
 from .views import SignupConfirmation
 
@@ -170,7 +168,7 @@ class SignupService:
             t(
                 interaction,
                 "qs.event.signup_confirmation",
-                member=escape_discord_text(interaction.user.name),
+                member=str(interaction.user.id),
             ),
         )
         view.message = await send_interaction_response(
@@ -242,7 +240,7 @@ class SignupService:
             t(
                 interaction,
                 "qs.event.unregister_confirmation",
-                member=escape_discord_text(interaction.user.name),
+                member=str(interaction.user.id),
             ),
             unregister=True,
         )
