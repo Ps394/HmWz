@@ -208,20 +208,12 @@ def participants_embed(
         f"{index}. {report_name(guild, report)}"
         for index, report in enumerate(support_reports, 1)
     )
-    if support_reports:
-        description = (
-            f"{t(guild, 'qs.event.signup_section')}\n"
-            f"{member_list(guild, active_members, accounts, pool_members=members)}"
-            f"\n\n{t(guild, 'qs.event.support_section')}\n"
-            f"{support_names}"
-        )
-    else:
-        description = member_list(
-            guild,
-            active_members,
-            accounts,
-            pool_members=members,
-        )
+    description = (
+        f"{t(guild, 'qs.event.signup_section')}\n"
+        f"{member_list(guild, active_members, accounts, pool_members=members)}"
+        f"\n\n{t(guild, 'qs.event.support_section')}\n"
+        f"{support_names or t(guild, 'qs.event.no_support')}"
+    )
     return create_embed(
         title=phase_label(guild, phase),
         description=description,
