@@ -1923,7 +1923,9 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
     )
     assert participants.title == "Phase 1"
     assert not participants.fields
+    assert participants.description.startswith("### Anmeldungen\n")
     assert "➖ #9 · Account unbekannt" in participants.description
+    assert participants.description.endswith("\n\n### Support\nNoch kein Support.")
     phase_one_report = participants_embed(
         guild,
         Phase(1, 0, None, None),
@@ -1946,7 +1948,9 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
             ),
         ),
     )
-    assert "Support" not in phase_one_report.description
+    assert phase_one_report.description.startswith("### Anmeldungen\n")
+    assert phase_one_report.description.endswith("\n\n### Support\nNoch kein Support.")
+    assert "Support Without Signup" not in phase_one_report.description
 
 
 @pytest.mark.asyncio
@@ -1984,6 +1988,7 @@ async def test_support_only_contains_signed_up_players_from_previous_phases(
     assert "### Support" in phase_two.description
     assert "Account-100" in phase_two.description
     assert "Account-101" not in phase_two.description
+    assert "Noch keine Anmeldungen." in phase_two.description
 
 
 @pytest.mark.parametrize(
