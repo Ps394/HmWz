@@ -14,6 +14,10 @@ from hmwz.utils.text import escape_discord_text
 from ..models import BaseReport, MemberSignup, Phase
 from ..models.constants import PHASE_GOAL
 
+MAX_VISIBLE_PARTICIPANTS: int | None = 32
+MAX_VISIBLE_NAME_LENGTH: int | None = 30
+PARTICIPANT_LIST_LIMIT = 850
+
 
 def phase_label(context: discord.Guild | discord.Interaction, phase: Phase) -> str:
     """Return the localized phase label."""
@@ -43,11 +47,41 @@ def report_name(guild: discord.Guild, report: BaseReport) -> str:
     return escape_discord_text(name[:32])
 
 
+def display_name(name: str) -> str:
+    """Bound a user-facing name and visibly mark truncation."""
+    if MAX_VISIBLE_NAME_LENGTH is None or len(name) <= MAX_VISIBLE_NAME_LENGTH:
+        return escape_discord_text(name)
+    if MAX_VISIBLE_NAME_LENGTH == 0:
+        return ""
+    if MAX_VISIBLE_NAME_LENGTH == 1:
+        return "…"
+    return escape_discord_text(name[: MAX_VISIBLE_NAME_LENGTH - 1]) + "…"
+
+
+def _remaining_label(context: discord.Guild, count: int) -> str:
+    return t(context, "qs.event.more", count=count) if count else ""
+
+
+def _append_line(
+    lines: list[str],
+    line: str,
+    *,
+    character_limit: int | None,
+) -> bool:
+    candidate = "\n".join((*lines, line))
+    if character_limit is not None and len(candidate) > character_limit:
+        return False
+    lines.append(line)
+    return True
+
+
 def member_list(
     context: discord.Guild,
     members: tuple[int | MemberSignup, ...],
     accounts: Mapping[int, str] | None = None,
     pool_members: tuple[int | MemberSignup, ...] | None = None,
+    *,
+    visible_limit: int | None = MAX_VISIBLE_PARTICIPANTS,
 ) -> str:
     """Show signups in repository ranking order and replace their base marker."""
 
@@ -64,7 +98,10 @@ def member_list(
         for index, signup in enumerate(position_members[:32], 1)
     }
     lines: list[str] = []
-    for index, signup in enumerate(members[:32], 1):
+    candidate_limit = len(members)
+    if visible_limit is not None:
+        candidate_limit = min(candidate_limit, visible_limit)
+    for index, signup in enumerate(members[:candidate_limit], 1):
         if isinstance(signup, MemberSignup):
             member = signup.member_id
             account = signup.game_account
@@ -83,34 +120,65 @@ def member_list(
                 emojis.get("qs-station", context) if pool_index <= PHASE_GOAL else "➖"
             )
         if account:
-            name = escape_discord_text(account[:24])
-            line = t(
-                context,
-                "qs.event.member_signup_account",
-                marker=marker,
-                index=index,
-                account=name,
-            )
+            raw_name = account
+            template = "qs.event.member_signup_account"
         else:
-            account_name = accounts.get(member) if accounts is not None else None
-            name = account_name or t(context, "qs.event.unknown_player")
-            line = t(
-                context,
-                "qs.event.member_signup_main",
-                marker=marker,
-                index=index,
-                account=escape_discord_text(name[:24]),
+            raw_name = (accounts.get(member) if accounts is not None else None) or t(
+                context, "qs.event.unknown_player"
             )
-        if len("\n".join((*lines, line))) > 850:
+            template = "qs.event.member_signup_main"
+        line = t(
+            context,
+            template,
+            marker=marker,
+            index=index,
+            account=display_name(raw_name),
+        )
+        if not _append_line(lines, line, character_limit=PARTICIPANT_LIST_LIMIT):
             break
-        lines.append(line)
     result = "\n".join(lines)
     remaining = len(members) - len(lines)
     if remaining:
-        result += ("\n" if result else "") + t(
-            context, "qs.event.more", count=remaining
-        )
+        more = _remaining_label(context, remaining)
+        if len(result) + len(more) + 1 > PARTICIPANT_LIST_LIMIT and lines:
+            lines.pop()
+            remaining += 1
+            result = "\n".join(lines)
+            more = _remaining_label(context, remaining)
+        result += ("\n" if result else "") + more
     return result or t(context, "qs.event.no_members")
+
+
+def support_list(
+    context: discord.Guild,
+    reports: tuple[BaseReport, ...],
+    *,
+    visible_limit: int | None,
+) -> str:
+    """Show support accounts without planning markers."""
+    candidate_limit = len(reports)
+    if visible_limit is not None:
+        candidate_limit = min(candidate_limit, visible_limit)
+    lines: list[str] = []
+    for report in reports[:candidate_limit]:
+        line = t(
+            context,
+            "qs.event.support_member",
+            account=display_name(report.game_account or report.display_name),
+        )
+        if not _append_line(lines, line, character_limit=PARTICIPANT_LIST_LIMIT):
+            break
+    result = "\n".join(lines)
+    remaining = len(reports) - len(lines)
+    if remaining:
+        more = _remaining_label(context, remaining)
+        if len(result) + len(more) + 1 > PARTICIPANT_LIST_LIMIT and lines:
+            lines.pop()
+            remaining += 1
+            result = "\n".join(lines)
+            more = _remaining_label(context, remaining)
+        result += ("\n" if result else "") + more
+    return result or t(context, "qs.event.none")
 
 
 def phase_embed(
@@ -190,9 +258,7 @@ def participants_embed(
 
     signup_report_keys = {signup_key(signup).casefold() for signup in members}
     support_report_keys = {
-        key
-        for key in previous_report_keys
-        if key in signup_report_keys
+        key for key in previous_report_keys if key in signup_report_keys
     }
     support_reports = tuple(
         report
@@ -204,25 +270,47 @@ def participants_embed(
         unique_support_reports.setdefault(report_key(report).casefold(), report)
     support_reports = tuple(unique_support_reports.values())
 
-    support_names = "\n".join(
-        f"{index}. {report_name(guild, report)}"
-        for index, report in enumerate(support_reports, 1)
+    regular_visible = (
+        None
+        if MAX_VISIBLE_PARTICIPANTS is None
+        else min(len(active_members), MAX_VISIBLE_PARTICIPANTS)
     )
-    if support_reports:
-        description = (
-            f"{t(guild, 'qs.event.signup_section')}\n"
-            f"{member_list(guild, active_members, accounts, pool_members=members)}"
-            f"\n\n{t(guild, 'qs.event.support_section')}\n"
-            f"{support_names}"
+    support_visible = (
+        None
+        if MAX_VISIBLE_PARTICIPANTS is None
+        else max(
+            0,
+            MAX_VISIBLE_PARTICIPANTS - len(active_members[:regular_visible]),
         )
-    else:
-        description = member_list(
+    )
+    description = (
+        t(
+            guild,
+            "qs.event.phase_signups_heading",
+            count=len(active_members),
+        )
+        + "\n"
+        + member_list(
             guild,
             active_members,
             accounts,
             pool_members=members,
+            visible_limit=regular_visible,
         )
+        + "\n\n"
+        + t(
+            guild,
+            "qs.event.phase_support_heading",
+            count=len(support_reports),
+        )
+        + "\n"
+        + support_list(
+            guild,
+            support_reports,
+            visible_limit=support_visible,
+        )
+    )
     return create_embed(
-        title=phase_label(guild, phase),
+        title=t(guild, "qs.event.phase_signup_title", phase=phase_label(guild, phase)),
         description=description,
     )

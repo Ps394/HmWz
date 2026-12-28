@@ -91,8 +91,7 @@ async def environment(tmp_path: Path, notification_worker: object) -> SimpleName
         "INSERT INTO GameAccounts (guild, member_id, account, isMain) "
         "VALUES (?, ?, ?, ?)",
         tuple(
-            (10, member_id, f"Account-{member_id}", True)
-            for member_id in range(1000)
+            (10, member_id, f"Account-{member_id}", True) for member_id in range(1000)
         ),
     )
     ids = count(1000)
@@ -986,7 +985,9 @@ async def test_multi_phase_signup_updates_both_overviews(
     embed = environment.messages[phase.members_message_id].edit.await_args.kwargs[
         "embeds"
     ][0]
-    assert embed.description == "🎯 #1 · Account-100"
+    assert embed.description == (
+        "### Anmeldungen (1)\n🎯 #1 · Account-100\n\n### Support (0)\nKeine"
+    )
     await module.signups.toggle_phase(interaction(environment), 20, 1)
     assert await module.qs.members(10, 20, 1) == ()
     assert await module.qs.members(10, 20, 5) == (100,)
@@ -1649,9 +1650,7 @@ async def test_withdraw_defaults_to_main_when_alt_was_reported_first(
     await view.confirm.callback(confirmed)
     reports = await module.qs.reports(10, 20)
     assert len(reports) == 1
-    assert reports[0].game_account == (
-        f"Alt-{target_id}" if withdraw_main else None
-    )
+    assert reports[0].game_account == (f"Alt-{target_id}" if withdraw_main else None)
 
 
 @pytest.mark.asyncio
@@ -1724,7 +1723,9 @@ async def test_member_can_report_once_for_each_linked_account(
 
     report_context = interaction(environment)
     await module.publisher.views[phase.message_id].children[0].callback(report_context)
-    assert "keinen Account mehr" in report_context.response.send_message.await_args.args[0]
+    assert (
+        "keinen Account mehr" in report_context.response.send_message.await_args.args[0]
+    )
     assert "view" not in report_context.response.send_message.await_args.kwargs
 
     withdrawal_context = interaction(environment)
@@ -1892,11 +1893,7 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
             MemberSignup(101, None),
             MemberSignup(102, "Account-102"),
         ),
-    ) == (
-        "🎯 #1 · Account-100\n"
-        "🎯 #2 · Account unbekannt\n"
-        "🎯 #3 · Account-102"
-    )
+    ) == ("🎯 #1 · Account-100\n🎯 #2 · Account unbekannt\n🎯 #3 · Account-102")
     with patch(
         "hmwz.modules.hs.qs.phases.embeds.emojis.get",
         side_effect=lambda name, _: (
@@ -1923,6 +1920,8 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
     )
     assert participants.title == "Phase 1"
     assert not participants.fields
+    assert "### Anmeldungen (9)" in participants.description
+    assert "### Support (0)" in participants.description
     assert "➖ #9 · Account unbekannt" in participants.description
     phase_one_report = participants_embed(
         guild,
@@ -1946,7 +1945,7 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
             ),
         ),
     )
-    assert "Support" not in phase_one_report.description
+    assert "### Support (0)" in phase_one_report.description
 
 
 @pytest.mark.asyncio
@@ -1954,9 +1953,7 @@ async def test_support_only_contains_signed_up_players_from_previous_phases(
     environment: SimpleNamespace,
 ) -> None:
     guild = environment.guild
-    members = (
-        MemberSignup(100, "Account-100"),
-    )
+    members = (MemberSignup(100, "Account-100"),)
     reports = (
         BaseReport(
             member_id=100,
@@ -1984,6 +1981,99 @@ async def test_support_only_contains_signed_up_players_from_previous_phases(
     assert "### Support" in phase_two.description
     assert "Account-100" in phase_two.description
     assert "Account-101" not in phase_two.description
+
+
+def test_participants_embed_separates_support_and_limits_total_visible_entries() -> (
+    None
+):
+    guild = Mock(spec=discord.Guild, preferred_locale=discord.Locale.german)
+    guild.get_member.side_effect = lambda member_id: SimpleNamespace(
+        display_name=f"Player-{member_id}"
+    )
+    members = tuple(
+        MemberSignup(index, f"Regular-{index}") for index in range(1, 34)
+    ) + tuple(MemberSignup(index, f"Support-{index}") for index in range(100, 110))
+    reports = tuple(
+        BaseReport(
+            member_id=index,
+            phase_index=1,
+            display_name=f"Support-{index}",
+            created_at=index,
+            game_account=f"Support-{index}",
+            report_key=f"account:Support-{index}",
+        )
+        for index in range(100, 110)
+    )
+
+    embed = participants_embed(guild, Phase(2, 0, None, None), members, reports=reports)
+
+    assert embed.title == "Phase 2"
+    assert "### Anmeldungen (33)" in embed.description
+    assert "### Support (10)" in embed.description
+    assert "… und 1 weitere" in embed.description
+    assert "… und 10 weitere" in embed.description
+    assert "🎯 #1 · Regular-1" in embed.description
+    assert "Support-100" not in embed.description
+
+
+def test_participant_names_are_truncated_without_counting_layout() -> None:
+    guild = Mock(spec=discord.Guild, preferred_locale=discord.Locale.german)
+    account = "A" * 40
+
+    assert member_list(guild, (MemberSignup(1, account),)).endswith("A" * 29 + "…")
+
+    embed = participants_embed(
+        guild,
+        Phase(2, 0, None, None),
+        (MemberSignup(1, account),),
+        reports=(
+            BaseReport(
+                member_id=1,
+                phase_index=1,
+                display_name=account,
+                created_at=1,
+                game_account=account,
+                report_key=f"account:{account}",
+            ),
+        ),
+    )
+    assert f"- {'A' * 29}…" in embed.description
+    assert account not in embed.description
+
+
+def test_participant_render_limits_can_be_disabled() -> None:
+    guild = Mock(spec=discord.Guild, preferred_locale=discord.Locale.german)
+    account = "A" * 40
+    members = tuple(MemberSignup(index, f"Regular-{index}") for index in range(1, 34))
+    members += (MemberSignup(100, account),)
+    reports = (
+        BaseReport(
+            member_id=100,
+            phase_index=1,
+            display_name=account,
+            created_at=1,
+            game_account=account,
+            report_key=f"account:{account}",
+        ),
+    )
+
+    with (
+        patch(
+            "hmwz.modules.hs.qs.phases.embeds.MAX_VISIBLE_PARTICIPANTS",
+            None,
+        ),
+        patch(
+            "hmwz.modules.hs.qs.phases.embeds.MAX_VISIBLE_NAME_LENGTH",
+            None,
+        ),
+    ):
+        embed = participants_embed(
+            guild, Phase(2, 0, None, None), members, reports=reports
+        )
+
+    assert "Regular-33" in embed.description
+    assert f"- {account}" in embed.description
+    assert "… und" not in embed.description
 
 
 @pytest.mark.parametrize(
@@ -3164,7 +3254,7 @@ async def test_participant_lists_are_only_posted_in_their_phase_threads(
             if phase.index in (1, 2)
             else None
         )
-        assert (expected_account in embed.description if expected_account else True)
+        assert expected_account in embed.description if expected_account else True
         status = environment.messages[phase.message_id].sent_kwargs["embeds"][0]
         assert "<@100>" not in str(status.to_dict())
         assert "<@101>" not in str(status.to_dict())
@@ -3186,9 +3276,8 @@ async def test_deleted_participant_embed_is_restored_without_duplicate_status(
     assert restored.message_id == phase.message_id
     message = environment.messages[restored.members_message_id]
     assert message.sent_kwargs["view"] is None
-    assert (
-        message.sent_kwargs["embeds"][0].description
-        == "🎯 #1 · Account-100"
+    assert message.sent_kwargs["embeds"][0].description == (
+        "### Anmeldungen (1)\n🎯 #1 · Account-100\n\n### Support (0)\nKeine"
     )
     assert len(environment.messages) == 12
 
@@ -3683,11 +3772,10 @@ async def test_selective_signup_update_recreates_deleted_participant_message(
     restored = (await module.qs.phases(10, 20))[0]
     assert restored.members_message_id != phase.members_message_id
     assert restored.message_id == phase.message_id
-    assert (
-        environment.messages[restored.members_message_id]
-        .sent_kwargs["embeds"][0]
-        .description
-        == "🎯 #1 · Account-100"
+    assert environment.messages[restored.members_message_id].sent_kwargs["embeds"][
+        0
+    ].description == (
+        "### Anmeldungen (1)\n🎯 #1 · Account-100\n\n### Support (0)\nKeine"
     )
     environment.messages[phase.message_id].edit.assert_not_awaited()
 
