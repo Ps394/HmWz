@@ -83,21 +83,27 @@ def bases_embeds(
     guild: discord.Guild, reports: tuple[BaseReport, ...]
 ) -> list[discord.Embed]:
     """List every reported base in bounded embeds without truncating entries."""
-    lines = [
-        f"{index}. "
-        + t(
+    ordered_reports = sorted(
+        reports, key=lambda report: (report.phase_index, report.created_at)
+    )
+    pages: list[str] = [""]
+    current_phase: int | None = None
+    for index, report in enumerate(ordered_reports, 1):
+        phase_heading = f"**{t(guild, 'qs.event.phase', index=report.phase_index)}**"
+        entry = f"{index}. " + t(
             guild,
             "qs.event.base_entry",
             member=report_name(guild, report),
-            phase=report.phase_index,
         )
-        for index, report in enumerate(reports, 1)
-    ]
-    pages: list[str] = [""]
-    for line in lines:
-        if len(pages[-1]) + len(line) + 1 > 3000:
-            pages.append("")
-        pages[-1] += line + "\n"
+        starts_phase = report.phase_index != current_phase
+        block = f"{phase_heading}\n{entry}" if starts_phase else entry
+        if pages[-1] and len(pages[-1]) + len(block) + 1 > 3000:
+            pages.append(f"{phase_heading}\n{entry}")
+        elif pages[-1]:
+            pages[-1] += f"\n{block}"
+        else:
+            pages[-1] = block
+        current_phase = report.phase_index
     return [
         create_embed(
             title=t(

@@ -35,7 +35,7 @@
   "qs.admin.reset_warning": "Start a new Qs cycle? ALL messages (including unrelated and pinned messages) in the main channel and Qs threads will be deleted. Signups and base reports will be cleared. All five phase threads are kept. The displayed new schedule will be applied.",
   "qs.admin.role": "🎭 Qs role (exactly one)",
   "qs.admin.setup_title": "⚙️ Qs · Setup",
-  "qs.event.base_entry": "{member} · Phase {phase}",
+  "qs.event.base_entry": "{member}",
   "qs.event.base_limit": "All 40 bases have already been reported as destroyed.",
   "qs.event.bases_title": "Qs · Destroyed bases ({destroyed} / {total})",
   "qs.event.mission_thread": "Mission",

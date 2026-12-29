@@ -35,7 +35,7 @@
   "qs.admin.reset_warning": "Neuen Qs-Zyklus starten? ALLE Nachrichten (auch fremde und angepinnte) im Hauptkanal und den Qs-Threads werden gelöscht. Anmeldungen und Basenmeldungen werden zurückgesetzt. Alle fünf Phasenthreads bleiben erhalten. Die angezeigten neuen Zeitpunkte werden übernommen.",
   "qs.admin.role": "🎭 Qs-Rolle (genau eine)",
   "qs.admin.setup_title": "⚙️ Qs · Einrichtung",
-  "qs.event.base_entry": "{member} · Phase {phase}",
+  "qs.event.base_entry": "{member}",
   "qs.event.base_limit": "Alle 40 Basen wurden bereits als zerstört zurückgemeldet.",
   "qs.event.bases_title": "Qs · Zerstörte Basen ({destroyed} / {total})",
   "qs.event.mission_thread": "Mission",
