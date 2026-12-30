@@ -88,7 +88,7 @@ async def environment(tmp_path: Path, notification_worker: object) -> SimpleName
     accounts = MemberGameAccountRepository(database)
     assert await database.execute(accounts.table)
     assert await database.execute_many(
-        "INSERT INTO GameAccounts (guild, member_id, account, isMain) "
+        "INSERT INTO game_accounts (guild, member, account_name, is_main) "
         "VALUES (?, ?, ?, ?)",
         tuple(
             (10, member_id, f"Account-{member_id}", True) for member_id in range(1000)
@@ -558,7 +558,7 @@ async def test_setup_pads_missing_legacy_phase_with_defaults(
 ) -> None:
     phases = await environment.module.qs.phases(10, 20)
     assert await environment.module.qs.database.execute(
-        "DELETE FROM HsQsPhases WHERE Guild=? AND Channel=? AND Phase=?",
+        "DELETE FROM hs_qs_phases WHERE guild=? AND channel=? AND phase=?",
         (10, 20, 5),
     )
     panel = await setup_view(environment.module, 20, 100, reset_mode=True)
@@ -1529,7 +1529,8 @@ async def test_main_member_and_main_account_reports_are_alias_duplicates(
 ) -> None:
     module = environment.module
     await module.game_accounts.database.execute(
-        "UPDATE GameAccounts SET isMain=1 WHERE Guild=? AND Member_id=? AND Account=?",
+        "UPDATE game_accounts SET is_main=1 "
+        "WHERE guild=? AND member=? AND account_name=?",
         (10, 100, "Account-100"),
     )
 
@@ -2588,7 +2589,8 @@ async def test_boost_snapshot_is_deduplicated_and_updates_read_only_overview(
     environment: SimpleNamespace,
 ) -> None:
     assert await environment.module.qs.database.execute(
-        "UPDATE GameAccounts SET account_id = ? WHERE guild = ? AND account = ?",
+        "UPDATE game_accounts SET account = ? "
+        "WHERE guild=? AND account_name=?",
         ("ignored", 10, "Account-100"),
     )
     assert await environment.module.configure(

@@ -98,27 +98,27 @@ async def resolve_hs_player(
 
     if exact_id:
         id_candidates = {
-            (record.member, record.account)
+            (record.member, record.account_name)
             for record in records
-            if record.account_id == exact_id
+            if record.account is not None and record.account == exact_id
         }
         if len(id_candidates) == 1:
             member_id, account = id_candidates.pop()
             return ResolvedHsPlayer(member_id, account, account)
 
     account_candidates = {
-        (record.member, record.account)
+        (record.member, record.account_name)
         for record in records
-        if record.account.strip().casefold() == exact_name
+        if record.account_name.strip().casefold() == exact_name
     }
     if len(account_candidates) == 1:
         member_id, account = account_candidates.pop()
         return ResolvedHsPlayer(member_id, account, account)
     if not account_candidates:
         account_candidates = {
-            (record.member, record.account)
+            (record.member, record.account_name)
             for record in records
-            if normalize_hs_player_name(record.account) == normalized_name
+            if normalize_hs_player_name(record.account_name) == normalized_name
         }
         if len(account_candidates) == 1:
             member_id, account = account_candidates.pop()
@@ -127,13 +127,13 @@ async def resolve_hs_player(
     if not account_candidates:
         similar_account = find_similar_name(
             player_name,
-            tuple(record.account for record in records),
+            tuple(record.account_name for record in records),
         )
         if similar_account is not None:
             similar_candidates = [
-                (record.member, record.account)
+                (record.member, record.account_name)
                 for record in records
-                if record.account == similar_account
+                if record.account_name == similar_account
             ]
             if len(similar_candidates) == 1:
                 member_id, account = similar_candidates[0]
