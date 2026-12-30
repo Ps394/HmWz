@@ -21,7 +21,7 @@ _logger = logging.getLogger(__name__)
 class OverviewRepository(SessionRepository):
     """Store overview content and Discord message identifiers."""
 
-    table_name = "Module_Overviews"
+    table_name = "module_overviews"
     model_type = OverviewRecord
 
     @property

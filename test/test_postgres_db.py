@@ -101,7 +101,7 @@ def test_dashboard_migration_applies_pending_revision_and_is_repeatable(
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchone() == ("51d9f4a2c8e1",)
+        ).fetchone() == ("d2c4e7a9f1b3",)
         tables = {
             row[0]
             for row in connection.execute(

@@ -21,7 +21,7 @@ _logger = logging.getLogger(__name__)
 class RegistrationSettingsRepository(SessionRepository):
     """Store registration channel settings for each guild."""
 
-    table_name = "Registration_Settings"
+    table_name = "registration_settings"
     model_type = RegistrationSettings
 
     def __init__(self, database: object):
@@ -32,12 +32,12 @@ class RegistrationSettingsRepository(SessionRepository):
     class TableCols:
         """Column names used by the registration settings table."""
 
-        Guild: str = "Guild"
-        Channel: str = "Channel"
-        Message: str = "Message"
-        Title: str = "Title"
-        Description: str = "Description"
-        ShowLockEmojis: str = "ShowLockEmojis"
+        Guild: str = "guild"
+        Channel: str = "channel"
+        Message: str = "message"
+        Title: str = "title"
+        Description: str = "description"
+        ShowLockEmojis: str = "show_lock_emojis"
 
     @property
     def table(self) -> str:
@@ -51,7 +51,7 @@ class RegistrationSettingsRepository(SessionRepository):
             {self.TableCols.Description} TEXT,
             {self.TableCols.ShowLockEmojis} INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY ({self.TableCols.Guild}, {self.TableCols.Channel}),
-            FOREIGN KEY ({self.TableCols.Guild}) REFERENCES Servers(Guild)
+            FOREIGN KEY ({self.TableCols.Guild}) REFERENCES servers(guild)
         )
         """
 
@@ -73,10 +73,20 @@ class RegistrationSettingsRepository(SessionRepository):
                 )
                 columns = await cursor.fetchall()
                 channel_column = next(
-                    (column for column in columns if column["name"] == "Channel"), None
+                    (
+                        column
+                        for column in columns
+                        if column["name"].casefold() == "channel"
+                    ),
+                    None,
                 )
                 guild_column = next(
-                    (column for column in columns if column["name"] == "Guild"), None
+                    (
+                        column
+                        for column in columns
+                        if column["name"].casefold() == "guild"
+                    ),
+                    None,
                 )
                 if (
                     channel_column is not None
@@ -87,10 +97,26 @@ class RegistrationSettingsRepository(SessionRepository):
                     await connection.commit()
                     return True
 
-                copy_columns = "Guild, Channel, Message, Title, Description"
+                column_names = {
+                    column["name"].casefold(): column["name"]
+                    for column in columns
+                }
+                def source(name: str, fallback: str = "NULL") -> str:
+                    actual = column_names.get(name.casefold())
+                    return f'"{actual}"' if actual is not None else fallback
+
+                copy_columns = (
+                    f"{source('Guild')} AS guild, "
+                    f"{source('Channel', '0')} AS channel, "
+                    f"{source('Message')} AS message, "
+                    f"{source('Title')} AS title, "
+                    f"{source('Description')} AS description"
+                )
                 copy_show_lock_emojis = (
-                    "ShowLockEmojis"
-                    if any(column["name"] == "ShowLockEmojis" for column in columns)
+                    source("show_lock_emojis")
+                    if column_names.get("show_lock_emojis") is not None
+                    else source("ShowLockEmojis")
+                    if column_names.get("showlockemojis") is not None
                     else "1"
                 )
                 await connection.execute(
@@ -100,7 +126,7 @@ class RegistrationSettingsRepository(SessionRepository):
                 await connection.execute(
                     f"""
                     INSERT OR IGNORE INTO "{self.table_name}"
-                        ({copy_columns}, ShowLockEmojis)
+                        (guild, channel, message, title, description, show_lock_emojis)
                     SELECT {copy_columns}, {copy_show_lock_emojis}
                     FROM "{self.table_name}_legacy"
                     """
@@ -123,7 +149,25 @@ class RegistrationSettingsRepository(SessionRepository):
                     f'PRAGMA table_info("{self.table_name}")'
                 )
                 columns = await cursor.fetchall()
-                if any(column["name"] == "ShowLockEmojis" for column in columns):
+                if any(
+                    column["name"].casefold() == "show_lock_emojis"
+                    for column in columns
+                ):
+                    return True
+                legacy_column = next(
+                    (
+                        column["name"]
+                        for column in columns
+                        if column["name"].casefold() == "showlockemojis"
+                    ),
+                    None,
+                )
+                if legacy_column is not None:
+                    await connection.execute(
+                        f'ALTER TABLE "{self.table_name}" '
+                        f'RENAME COLUMN "{legacy_column}" TO "show_lock_emojis"'
+                    )
+                    await connection.commit()
                     return True
                 await connection.execute(
                     f"""

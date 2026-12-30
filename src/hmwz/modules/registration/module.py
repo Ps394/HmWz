@@ -387,7 +387,7 @@ class RegistrationModule(
                 )
                 for name in (
                     self.registration_event_channel.legacy_table_name,
-                    "Registration_Messages",
+                    "registration_messages",
                     self.registrations.legacy_table_name,
                     self.roles.legacy_table_name,
                 ):

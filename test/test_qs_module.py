@@ -1872,7 +1872,10 @@ def test_destroyed_base_listing_obeys_discord_limits_and_lists_all_40() -> None:
     assert all(len(embed.description) <= 4096 for embed in embeds)
     listing = "\n".join(embed.description for embed in embeds)
     assert all(f"Player {index}" in listing for index in range(1, 41))
-    assert [line.split(". ", 1)[0] for line in listing.splitlines()] == [
+    numbered_lines = [
+        line for line in listing.splitlines() if not line.startswith("**Phase ")
+    ]
+    assert [line.split(". ", 1)[0] for line in numbered_lines] == [
         str(index) for index in range(1, 41)
     ]
     assert (
@@ -2121,6 +2124,24 @@ def test_phase_overview_shows_separate_times_and_brief_report_instructions(
     assert len(embed) <= 6000
 
 
+def test_destroyed_base_listing_groups_by_phase_and_keeps_fifo_numbering() -> None:
+    guild = Mock(spec=discord.Guild, preferred_locale=discord.Locale.german)
+    guild.get_member.return_value = None
+    reports = (
+        BaseReport(103, 3, "Third", 15, game_account="Third"),
+        BaseReport(102, 1, "Second", 20, game_account="Second"),
+        BaseReport(101, 1, "First", 10, game_account="First"),
+        BaseReport(104, 3, "Fourth", 12, game_account="Fourth"),
+    )
+
+    embed = bases_embeds(guild, reports)[0]
+
+    assert embed.title == "Qs · Zerstörte Basen (4 / 40)"
+    assert embed.description == (
+        "**Phase 1**\n1. First\n2. Second\n**Phase 3**\n3. Fourth\n4. Third"
+    )
+
+
 def test_numbered_lists_preserve_phase_filtering_and_embed_limits() -> None:
     guild = Mock(spec=discord.Guild, preferred_locale=discord.Locale.german)
     guild.get_member.side_effect = lambda member_id: SimpleNamespace(
@@ -2143,12 +2164,18 @@ def test_numbered_lists_preserve_phase_filtering_and_embed_limits() -> None:
     )
     embed = phase_embed(guild, Phase(1, 0, None, None), reports)
     assert embed.fields[0].value == "1. First\n2. Second"
-    worst_case = tuple(BaseReport(index, 1, "*" * 32, index) for index in range(40))
+    worst_case = tuple(BaseReport(index, 1, "*" * 32, index) for index in range(60))
     pages = bases_embeds(guild, worst_case)
     assert len(pages) > 1
-    lines = [line for page in pages for line in page.description.splitlines()]
+    assert all(page.description.startswith("**Phase 1**") for page in pages)
+    lines = [
+        line
+        for page in pages
+        for line in page.description.splitlines()
+        if not line.startswith("**Phase ")
+    ]
     assert [line.split(". ", 1)[0] for line in lines] == [
-        str(index) for index in range(1, 41)
+        str(index) for index in range(1, 61)
     ]
     assert all(len(page.description) <= 3000 for page in pages)
     assert sum(len(page) for page in pages) <= 6000

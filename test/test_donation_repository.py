@@ -333,9 +333,9 @@ async def test_donation_types_channels_and_entries_are_persisted(
     for index in range(21):
         assert await database.execute(
             """
-            INSERT INTO Donations (
-                Guild, Channel, Member, MemberName, TypeName, Amount,
-                Unit, TimeReduction, Cycle
+            INSERT INTO donations (
+                guild, channel, member, member_name, type_name, amount,
+                unit, time_reduction, cycle
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
@@ -410,37 +410,37 @@ async def test_donation_schema_migrates_legacy_overview_and_entry_tables(
     database = Database(folder=str(tmp_path), filename="legacy-donations.db")
     assert await database.execute(
         """
-        CREATE TABLE Donation_Channels (
-            Guild INTEGER NOT NULL,
-            Channel INTEGER NOT NULL,
-            Message INTEGER,
-            PRIMARY KEY (Guild, Channel)
+        CREATE TABLE donation_channels (
+            guild INTEGER NOT NULL,
+            channel INTEGER NOT NULL,
+            message INTEGER,
+            PRIMARY KEY (guild, channel)
         ) WITHOUT ROWID
         """
     )
     assert await database.execute(
-        "INSERT INTO Donation_Channels (Guild, Channel, Message) VALUES (?, ?, ?)",
+        "INSERT INTO donation_channels (guild, channel, message) VALUES (?, ?, ?)",
         (123, 789, 987),
     )
     assert await database.execute(
         """
-        CREATE TABLE Donations (
-            Id INTEGER PRIMARY KEY AUTOINCREMENT,
-            Guild INTEGER NOT NULL,
-            Channel INTEGER NOT NULL,
-            Member INTEGER NOT NULL,
-            MemberName TEXT NOT NULL,
-            TypeName TEXT NOT NULL,
-            Amount TEXT NOT NULL,
+        CREATE TABLE donations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild INTEGER NOT NULL,
+            channel INTEGER NOT NULL,
+            member INTEGER NOT NULL,
+            member_name TEXT NOT NULL,
+            type_name TEXT NOT NULL,
+            amount TEXT NOT NULL,
             ExtraLabel TEXT,
             ExtraValue TEXT,
-            CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """
     )
     assert await database.execute(
         """
-        INSERT INTO Donations (Guild, Channel, Member, MemberName, TypeName, Amount)
+        INSERT INTO donations (guild, channel, member, member_name, type_name, amount)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         (123, 789, 456, "Donor One", "Crystals", "500"),
@@ -452,23 +452,23 @@ async def test_donation_schema_migrates_legacy_overview_and_entry_tables(
         guild=cast(discord.Guild, SimpleNamespace(id=123, name="test guild")),
         channel_id=789,
     ) == ("Crystals",)
-    columns = await database.fetch_all('PRAGMA table_info("Donation_Channels")')
-    assert "RankingMessage" in {column["name"] for column in columns}
-    assert "SummaryMessage" in {column["name"] for column in columns}
+    columns = await database.fetch_all('PRAGMA table_info("donation_channels")')
+    assert "ranking_message" in {column["name"] for column in columns}
+    assert "summary_message" in {column["name"] for column in columns}
     assert {
-        "Timezone",
-        "ShowDonations",
-        "DonationsEnabled",
+        "timezone",
+        "show_donations",
+        "donations_enabled",
     }.issubset({column["name"] for column in columns})
-    assert "GoalHours" in {column["name"] for column in columns}
+    assert "goal_hours" in {column["name"] for column in columns}
     assert {
-        "RecentLimit",
-        "ShowRanking",
-        "RushStartAt",
-        "CurrentCycle",
+        "recent_limit",
+        "show_ranking",
+        "rush_start_at",
+        "current_cycle",
     }.issubset({column["name"] for column in columns})
-    donation_columns = await database.fetch_all('PRAGMA table_info("Donations")')
-    assert "Cycle" in {column["name"] for column in donation_columns}
+    donation_columns = await database.fetch_all('PRAGMA table_info("donations")')
+    assert "cycle" in {column["name"] for column in donation_columns}
     records = await repository.get_donations(
         guild=cast(discord.Guild, SimpleNamespace(id=123, name="test guild")),
         channel_id=789,

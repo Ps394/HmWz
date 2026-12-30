@@ -30,7 +30,7 @@ class InvalidGameAccount(ValueError):
 class BaseReportRepository(SessionRepository):
     """Enforce one report per account or display-name identity."""
 
-    table_name = "HsQsBases"
+    table_name = "hs_qs_bases"
     model_type = HsQsBase
 
     def __init__(self, source: object) -> None:
@@ -41,63 +41,20 @@ class BaseReportRepository(SessionRepository):
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-            CREATE TABLE IF NOT EXISTS HsQsBases (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Phase INTEGER NOT NULL,
-                Member INTEGER NOT NULL,
-                ReportKey TEXT COLLATE NOCASE NOT NULL,
-                Account TEXT COLLATE NOCASE,
-                DisplayName TEXT NOT NULL,
-                CreatedAt INTEGER NOT NULL,
-                PRIMARY KEY (Guild, Channel, ReportKey),
-                FOREIGN KEY (Guild, Channel, Phase)
-                    REFERENCES HsQsPhases (Guild, Channel, Phase) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS hs_qs_bases (
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                phase INTEGER NOT NULL,
+                member INTEGER NOT NULL,
+                report_key TEXT COLLATE NOCASE NOT NULL,
+                account_name TEXT COLLATE NOCASE,
+                member_display_name TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (guild, channel, report_key),
+                FOREIGN KEY (guild, channel, phase)
+                    REFERENCES hs_qs_phases (guild, channel, phase) ON DELETE CASCADE
             ) WITHOUT ROWID
             """
-
-    async def migrate_schema(self) -> None:
-        """Preserve legacy reports while adopting account-based identities."""
-        async with self.database.connect() as connection:
-            await connection.execute("BEGIN IMMEDIATE")
-            async with connection.execute("PRAGMA table_info(HsQsBases)") as cursor:
-                rows = await cursor.fetchall()
-            columns = {row["name"] for row in rows}
-            primary_key = tuple(
-                row["name"]
-                for row in sorted(rows, key=lambda row: row["pk"])
-                if row["pk"]
-            )
-            if (
-                "ReportKey" not in columns
-                or "ReportKey" not in primary_key
-                or "Base" in columns
-            ):
-                await connection.execute(
-                    "ALTER TABLE HsQsBases RENAME TO HsQsBasesLegacy"
-                )
-                await connection.execute(self.table)
-                if "Account" in columns:
-                    account = (
-                        "CASE WHEN Account LIKE 'legacy:%' THEN NULL ELSE Account END"
-                    )
-                    report_key = (
-                        "CASE WHEN Account LIKE 'legacy:%' "
-                        "THEN 'member:' || Member ELSE 'account:' || Account END"
-                    )
-                else:
-                    account = "NULL"
-                    report_key = "'member:' || Member"
-                display_name = "DisplayName" if "DisplayName" in columns else "''"
-                await connection.execute(
-                    "INSERT INTO HsQsBases "
-                    "(Guild, Channel, Phase, Member, ReportKey, Account, DisplayName, CreatedAt) "
-                    f"SELECT Guild, Channel, Phase, Member, {report_key}, {account}, "
-                    f"{display_name}, CreatedAt "
-                    "FROM HsQsBasesLegacy"
-                )
-                await connection.execute("DROP TABLE HsQsBasesLegacy")
-            await connection.commit()
 
     async def get(self, guild_id: int, channel_id: int) -> tuple[BaseReport, ...]:
         """Return reports in submission order."""
@@ -122,7 +79,7 @@ class BaseReportRepository(SessionRepository):
                 )
             ).all()
         main_accounts = {
-            (row.member, row.account.casefold()) for row in account_rows if row.is_main
+            (row.member, row.account_name.casefold()) for row in account_rows if row.is_main
         }
         reports: list[BaseReport] = []
         canonical_keys: set[str] = set()
@@ -135,7 +92,7 @@ class BaseReportRepository(SessionRepository):
                 item.report_key,
             ),
         ):
-            game_account = row.account
+            game_account = row.account_name
             report_key = row.report_key
             if (
                 row.member != 0
@@ -152,7 +109,7 @@ class BaseReportRepository(SessionRepository):
                 BaseReport(
                     member_id=row.member,
                     phase_index=row.phase,
-                    display_name=row.display_name,
+                    display_name=row.member_display_name,
                     created_at=row.created_at,
                     game_account=game_account,
                     report_key=report_key,
@@ -181,13 +138,13 @@ class BaseReportRepository(SessionRepository):
                     .where(
                         MemberGameAccount.guild == guild_id,
                         MemberGameAccount.member == member_id,
-                        MemberGameAccount.account == game_account,
+                        MemberGameAccount.account_name == game_account,
                     )
                     .limit(1)
                 )
             if account_row is None:
                 raise InvalidGameAccount("The account is not linked to this member.")
-            player_identity = account_row.account
+            player_identity = account_row.account_name
             if account_row.is_main:
                 report_key = f"member:{member_id}"
                 game_account = None
@@ -225,7 +182,7 @@ class BaseReportRepository(SessionRepository):
                         .where(
                             MemberGameAccount.guild == guild_id,
                             MemberGameAccount.member == member_id,
-                            MemberGameAccount.account == game_account,
+                            MemberGameAccount.account_name == game_account,
                         )
                         .limit(1)
                     )
@@ -278,8 +235,8 @@ class BaseReportRepository(SessionRepository):
                         phase=phase_index,
                         member=member_id,
                         report_key=report_key,
-                        account=game_account,
-                        display_name=display_name,
+                        account_name=game_account,
+                        member_display_name=display_name,
                         created_at=created_at,
                     )
                 )
@@ -298,7 +255,7 @@ class BaseReportRepository(SessionRepository):
         del display_name
         if game_account is None:
             main_account = await session.scalar(
-                select(MemberGameAccount.account)
+                select(MemberGameAccount.account_name)
                 .where(
                     MemberGameAccount.guild == guild_id,
                     MemberGameAccount.member == member_id,
@@ -325,7 +282,7 @@ class BaseReportRepository(SessionRepository):
             .where(
                 MemberGameAccount.guild == guild_id,
                 MemberGameAccount.member == member_id,
-                MemberGameAccount.account == game_account,
+                MemberGameAccount.account_name == game_account,
             )
             .limit(1)
         )
@@ -366,7 +323,7 @@ class BaseReportRepository(SessionRepository):
             )
         ).all()
         return any(
-            normalize_hs_player_name(row.display_name) == normalized_display_name
+            normalize_hs_player_name(row.member_display_name) == normalized_display_name
             for row in external_rows
         )
 
@@ -386,7 +343,7 @@ class BaseReportRepository(SessionRepository):
                     .where(
                         MemberGameAccount.guild == guild_id,
                         MemberGameAccount.member == member_id,
-                        MemberGameAccount.account == game_account,
+                        MemberGameAccount.account_name == game_account,
                     )
                     .limit(1)
                 )

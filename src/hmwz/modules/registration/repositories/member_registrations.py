@@ -20,24 +20,24 @@ _logger = logging.getLogger(__name__)
 class MemberRegistrationRepository(SessionRepository):
     """Store member registrations scoped to a guild and channel."""
 
-    table_name = "Registration_Members"
+    table_name = "registration_members"
     model_type = RegistrationMember
     legacy_table_name: str | None = "Registrations_Member"
-    settings_table_name = "Registration_Settings"
+    settings_table_name = "registration_settings"
 
     @dataclass(frozen=True)
     class TableCols:
         """Column names used by the member registration table."""
 
-        Guild: str = "Guild"
-        Channel: str = "Channel"
-        Member: str = "Member"
-        Account: str = "Alias"
-        Role: str = "Role"
-        Timestamp: str = "Timestamp"
-        MemberUsername: str = "MemberUsername"
-        MemberDisplayName: str = "MemberDisplayName"
-        RoleName: str = "RoleName"
+        Guild: str = "guild"
+        Channel: str = "channel"
+        Member: str = "member"
+        Account: str = "account_name"
+        Role: str = "role"
+        Timestamp: str = "timestamp"
+        MemberUsername: str = "member_name"
+        MemberDisplayName: str = "member_display_name"
+        RoleName: str = "role_name"
 
     @property
     def table(self) -> str:
@@ -385,7 +385,9 @@ class MemberRegistrationRepository(SessionRepository):
             if member is not None:
                 statement = statement.where(RegistrationMember.member == member)
                 if account is not None:
-                    statement = statement.where(RegistrationMember.account == account)
+                    statement = statement.where(
+                        RegistrationMember.account_name == account
+                    )
             elif roles:
                 statement = statement.where(RegistrationMember.role.in_(roles))
             elif role is not None:
@@ -400,10 +402,10 @@ class MemberRegistrationRepository(SessionRepository):
                     guild_id=guild.id,
                     channel_id=record.channel,
                     member=record.member,
-                    account=record.account,
+                    account=record.account_name,
                     role=record.role,
                     timestamp=record.timestamp or "",
-                    member_username=record.member_username,
+                    member_username=record.member_name,
                     member_display_name=record.member_display_name,
                     role_name=record.role_name,
                 )
@@ -457,10 +459,10 @@ class MemberRegistrationRepository(SessionRepository):
                             guild=guild.id,
                             channel=channel_id,
                             member=member,
-                            account=account,
+                            account_name=account,
                             role=role,
                             timestamp=timestamp,
-                            member_username=member_username,
+                            member_name=member_username,
                             member_display_name=member_display_name,
                             role_name=role_name,
                         )
@@ -468,7 +470,7 @@ class MemberRegistrationRepository(SessionRepository):
                 else:
                     record.role = role
                     record.timestamp = timestamp
-                    record.member_username = member_username
+                    record.member_name = member_username
                     record.member_display_name = member_display_name
                     record.role_name = role_name
             _logger.info(
@@ -525,7 +527,9 @@ class MemberRegistrationRepository(SessionRepository):
             if member is not None:
                 statement = statement.where(RegistrationMember.member == member)
                 if account is not None:
-                    statement = statement.where(RegistrationMember.account == account)
+                    statement = statement.where(
+                        RegistrationMember.account_name == account
+                    )
                 target = f"member {await self.member_log_name(guild, member)}"
             elif role is not None:
                 statement = statement.where(RegistrationMember.role == role)

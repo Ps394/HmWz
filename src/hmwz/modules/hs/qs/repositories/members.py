@@ -23,7 +23,7 @@ from ..models import MemberSignup
 class MemberRepository(SessionRepository):
     """Store phase participation independently from destroyed-base history."""
 
-    table_name = "HsQsMembers"
+    table_name = "hs_qs_members"
     model_type = HsQsMember
 
     def __init__(self, source: object) -> None:
@@ -34,69 +34,19 @@ class MemberRepository(SessionRepository):
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-            CREATE TABLE IF NOT EXISTS HsQsMembers (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Phase INTEGER NOT NULL,
-                Member INTEGER NOT NULL,
-                GameAccount TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
-                CreatedAt INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (Guild, Channel, Phase, Member, GameAccount),
-                FOREIGN KEY (Guild, Channel, Phase)
-                    REFERENCES HsQsPhases (Guild, Channel, Phase) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS hs_qs_members (
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                phase INTEGER NOT NULL,
+                member INTEGER NOT NULL,
+                account_name TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+                created_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild, channel, phase, member, account_name),
+                FOREIGN KEY (guild, channel, phase)
+                    REFERENCES hs_qs_phases (guild, channel, phase) ON DELETE CASCADE
             ) WITHOUT ROWID
             """
 
-    async def migrate_schema(self) -> bool:
-        """Preserve legacy rows while adopting the account-aware primary key."""
-        columns = await self.database.fetch_all('PRAGMA table_info("HsQsMembers")')
-        column_names = {row["name"] for row in columns}
-        primary_key = tuple(
-            row["name"]
-            for row in sorted(columns, key=lambda row: row["pk"])
-            if row["pk"]
-        )
-        account_column = next(row for row in columns if row["name"] == "GameAccount")
-        if (
-            primary_key == ("Guild", "Channel", "Phase", "Member", "GameAccount")
-            and account_column["notnull"]
-            and "CreatedAt" in column_names
-        ):
-            return True
-        created_at = "CreatedAt" if "CreatedAt" in column_names else "0"
-        async with self.database.connect() as connection:
-            await connection.execute("BEGIN IMMEDIATE")
-            await connection.execute(
-                """
-                CREATE TABLE HsQsMembers_new (
-                    Guild INTEGER NOT NULL,
-                    Channel INTEGER NOT NULL,
-                    Phase INTEGER NOT NULL,
-                    Member INTEGER NOT NULL,
-                    GameAccount TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
-                    CreatedAt INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (Guild, Channel, Phase, Member, GameAccount),
-                    FOREIGN KEY (Guild, Channel, Phase)
-                        REFERENCES HsQsPhases (Guild, Channel, Phase)
-                        ON DELETE CASCADE
-                ) WITHOUT ROWID
-                """
-            )
-            await connection.execute(
-                f"""
-                INSERT INTO HsQsMembers_new
-                    (Guild, Channel, Phase, Member, GameAccount, CreatedAt)
-                SELECT Guild, Channel, Phase, Member, COALESCE(GameAccount, ''),
-                    {created_at}
-                FROM HsQsMembers
-                """
-            )
-            await connection.execute("DROP TABLE HsQsMembers")
-            await connection.execute(
-                "ALTER TABLE HsQsMembers_new RENAME TO HsQsMembers"
-            )
-            await connection.commit()
-        return True
 
     async def get(
         self, guild_id: int, channel_id: int, phase_index: int
@@ -111,7 +61,7 @@ class MemberRepository(SessionRepository):
                         HsQsMember.channel == channel_id,
                         HsQsMember.phase == phase_index,
                     )
-                    .order_by(HsQsMember.member, HsQsMember.game_account)
+                    .order_by(HsQsMember.member, HsQsMember.account_name)
                 )
             ).all()
         return tuple(rows)
@@ -178,7 +128,7 @@ class MemberRepository(SessionRepository):
                 )
             ).all()
             main_accounts = {
-                (row.member, row.account.casefold())
+                (row.member, row.account_name.casefold())
                 for row in game_accounts
                 if row.is_main
             }
@@ -191,18 +141,18 @@ class MemberRepository(SessionRepository):
                 return f"member:{member_id}".casefold()
 
             def canonical_report_key(report: HsQsBase) -> str:
-                if report.member != 0 and report.account:
-                    if (report.member, report.account.casefold()) in main_accounts:
+                if report.member != 0 and report.account_name:
+                    if (report.member, report.account_name.casefold()) in main_accounts:
                         return f"member:{report.member}".casefold()
                 if report.report_key:
                     return report.report_key.casefold()
-                if report.account:
-                    return f"account:{report.account}".casefold()
+                if report.account_name:
+                    return f"account:{report.account_name}".casefold()
                 return f"member:{report.member}".casefold()
 
         sorted_rows: list[tuple[int, int, str, int, str]] = []
         for signup in current:
-            key = canonical_signup_key(signup.member, signup.game_account)
+            key = canonical_signup_key(signup.member, signup.account_name)
             matching_reports = [
                 report for report in reports if canonical_report_key(report) == key
             ]
@@ -213,8 +163,8 @@ class MemberRepository(SessionRepository):
                     1
                     for other in all_signups
                     if (
-                        canonical_signup_key(signup.member, signup.game_account)
-                        == canonical_signup_key(other.member, other.game_account)
+                        canonical_signup_key(signup.member, signup.account_name)
+                        == canonical_signup_key(other.member, other.account_name)
                     )
                     and (
                         other.phase == signup.phase
@@ -228,7 +178,7 @@ class MemberRepository(SessionRepository):
                 (
                     priority,
                     signup.created_at,
-                    signup.game_account,
+                    signup.account_name,
                     signup.member,
                     str(any(report.phase <= signup.phase for report in matching_reports)),
                 )
@@ -256,10 +206,10 @@ class MemberRepository(SessionRepository):
                 HsQsMember.channel == channel_id,
             )
             statement = (
-                statement.where(HsQsMember.game_account == account_key)
+                statement.where(HsQsMember.account_name == account_key)
                 if account_key
                 else statement.where(
-                    HsQsMember.game_account == "",
+                    HsQsMember.account_name == "",
                     HsQsMember.member == member_id,
                 )
             )
@@ -291,7 +241,7 @@ class MemberRepository(SessionRepository):
                         channel=channel_id,
                         phase=phase_index,
                         member=member_id,
-                        game_account=account_key,
+                        account_name=account_key,
                         created_at=(
                             time.time_ns() if created_at is None else created_at
                         ),
@@ -321,7 +271,7 @@ class MemberRepository(SessionRepository):
                             channel=channel_id,
                             phase=phase_index,
                             member=member_id,
-                            game_account=account_key,
+                            account_name=account_key,
                             created_at=(
                                 time.time_ns() if created_at is None else created_at
                             ),
@@ -348,7 +298,7 @@ class MemberRepository(SessionRepository):
                         HsQsMember.channel == channel_id,
                         HsQsMember.phase == phase_index,
                         HsQsMember.member == member_id,
-                        HsQsMember.game_account == (game_account or ""),
+                        HsQsMember.account_name == (game_account or ""),
                     )
                 )
             return True

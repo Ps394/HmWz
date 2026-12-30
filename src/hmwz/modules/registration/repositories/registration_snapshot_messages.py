@@ -20,7 +20,7 @@ _logger = logging.getLogger(__name__)
 class RegistrationSnapshotMessageRepository(SessionRepository):
     """Store snapshot message IDs by source and destination channel."""
 
-    table_name = "Registration_Snapshot_Messages"
+    table_name = "registration_snapshot_messages"
     model_type = RegistrationSnapshotMessage
 
     @dataclass(frozen=True)
@@ -31,12 +31,12 @@ class RegistrationSnapshotMessageRepository(SessionRepository):
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-        CREATE TABLE IF NOT EXISTS Registration_Snapshot_Messages (
-            Guild INTEGER NOT NULL,
-            SourceChannel INTEGER NOT NULL,
-            DestinationChannel INTEGER NOT NULL,
-            Message INTEGER NOT NULL,
-            PRIMARY KEY (Guild, SourceChannel, DestinationChannel)
+        CREATE TABLE IF NOT EXISTS registration_snapshot_messages (
+            guild INTEGER NOT NULL,
+            source_channel INTEGER NOT NULL,
+            destination_channel INTEGER NOT NULL,
+            message INTEGER NOT NULL,
+            PRIMARY KEY (guild, source_channel, destination_channel)
         ) WITHOUT ROWID
         """
 

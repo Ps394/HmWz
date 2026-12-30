@@ -48,9 +48,9 @@ _logger = logging.getLogger(__name__)
 class DonationRepository(SessionRepository):
     """Stores channel setup and donation entries."""
 
-    channel_table_name = "Donation_Channels"
-    type_table_name = "Donation_Channel_Types"
-    entry_table_name = "Donations"
+    channel_table_name = "donation_channels"
+    type_table_name = "donation_channel_types"
+    entry_table_name = "donations"
     model_type = DonationChannelRecord
 
     def __init__(self, database: object) -> None:
@@ -63,58 +63,59 @@ class DonationRepository(SessionRepository):
         return (
             f"""
             CREATE TABLE IF NOT EXISTS {self.channel_table_name} (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Message INTEGER,
-                RankingMessage INTEGER,
-                SummaryMessage INTEGER,
-                Title TEXT NOT NULL DEFAULT 'Donations',
-                Description TEXT NOT NULL DEFAULT '',
-                GoalHours INTEGER,
-                RecentLimit INTEGER NOT NULL DEFAULT 20,
-                ShowRanking INTEGER NOT NULL DEFAULT 0,
-                RushStartAt TEXT,
-                CurrentCycle INTEGER NOT NULL DEFAULT 1,
-                Timezone TEXT NOT NULL DEFAULT 'UTC',
-                ShowDonations INTEGER NOT NULL DEFAULT 1,
-                DonationsEnabled INTEGER NOT NULL DEFAULT 1,
-                ExportChannel INTEGER,
-                TargetAt TEXT,
-                RankingChannel INTEGER,
-                PRIMARY KEY (Guild, Channel)
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                message INTEGER,
+                ranking_message INTEGER,
+                summary_message INTEGER,
+                title TEXT NOT NULL DEFAULT 'Donations',
+                description TEXT NOT NULL DEFAULT '',
+                goal_hours INTEGER,
+                recent_limit INTEGER NOT NULL DEFAULT 20,
+                show_ranking INTEGER NOT NULL DEFAULT 0,
+                rush_start_at TEXT,
+                current_cycle INTEGER NOT NULL DEFAULT 1,
+                timezone TEXT NOT NULL DEFAULT 'UTC',
+                show_donations INTEGER NOT NULL DEFAULT 1,
+                donations_enabled INTEGER NOT NULL DEFAULT 1,
+                export_channel INTEGER,
+                target_at TEXT,
+                ranking_channel INTEGER,
+                PRIMARY KEY (guild, channel)
             ) WITHOUT ROWID
             """,
             f"""
             CREATE TABLE IF NOT EXISTS {self.type_table_name} (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Name TEXT NOT NULL,
-                Kind TEXT NOT NULL,
-                Unit TEXT NOT NULL,
-                InputMode TEXT NOT NULL,
-                Choices TEXT NOT NULL DEFAULT '[]',
-                TimeReductions TEXT NOT NULL DEFAULT '[]',
-                PRIMARY KEY (Guild, Channel)
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                unit TEXT NOT NULL,
+                input_mode TEXT NOT NULL,
+                choices TEXT NOT NULL DEFAULT '[]',
+                time_reductions TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (guild, channel)
             ) WITHOUT ROWID
             """,
             f"""
             CREATE TABLE IF NOT EXISTS {self.entry_table_name} (
-                Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Member INTEGER NOT NULL,
-                MemberName TEXT NOT NULL,
-                TypeName TEXT NOT NULL,
-                Amount TEXT NOT NULL,
-                Unit TEXT NOT NULL,
-                TimeReduction TEXT,
-                Cycle INTEGER NOT NULL DEFAULT 1,
-                CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                member INTEGER NOT NULL,
+                member_name TEXT NOT NULL DEFAULT '',
+                member_display_name TEXT NOT NULL DEFAULT '',
+                type_name TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                unit TEXT NOT NULL,
+                time_reduction TEXT,
+                cycle INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """,
             f"""
             CREATE INDEX IF NOT EXISTS IX_Donations_Guild_Channel
-            ON {self.entry_table_name} (Guild, Channel, Id DESC)
+            ON {self.entry_table_name} (guild, channel, id DESC)
             """,
         )
 
@@ -136,33 +137,35 @@ class DonationRepository(SessionRepository):
             await self.ensure_columns_for(
                 self.channel_table_name,
                 (
-                    ("RankingMessage", "INTEGER"),
-                    ("SummaryMessage", "INTEGER"),
-                    ("Title", "TEXT NOT NULL DEFAULT 'Donations'"),
-                    ("Description", "TEXT NOT NULL DEFAULT ''"),
-                    ("GoalHours", "INTEGER"),
-                    ("RecentLimit", "INTEGER NOT NULL DEFAULT 20"),
-                    ("ShowRanking", "INTEGER NOT NULL DEFAULT 0"),
-                    ("RushStartAt", "TEXT"),
-                    ("CurrentCycle", "INTEGER NOT NULL DEFAULT 1"),
-                    ("Timezone", "TEXT NOT NULL DEFAULT 'UTC'"),
-                    ("ShowDonations", "INTEGER NOT NULL DEFAULT 1"),
-                    ("DonationsEnabled", "INTEGER NOT NULL DEFAULT 1"),
-                    ("ExportChannel", "INTEGER"),
-                    ("TargetAt", "TEXT"),
-                    ("RankingChannel", "INTEGER"),
+                    ("ranking_message", "INTEGER"),
+                    ("summary_message", "INTEGER"),
+                    ("title", "TEXT NOT NULL DEFAULT 'Donations'"),
+                    ("description", "TEXT NOT NULL DEFAULT ''"),
+                    ("goal_hours", "INTEGER"),
+                    ("recent_limit", "INTEGER NOT NULL DEFAULT 20"),
+                    ("show_ranking", "INTEGER NOT NULL DEFAULT 0"),
+                    ("rush_start_at", "TEXT"),
+                    ("current_cycle", "INTEGER NOT NULL DEFAULT 1"),
+                    ("timezone", "TEXT NOT NULL DEFAULT 'UTC'"),
+                    ("show_donations", "INTEGER NOT NULL DEFAULT 1"),
+                    ("donations_enabled", "INTEGER NOT NULL DEFAULT 1"),
+                    ("export_channel", "INTEGER"),
+                    ("target_at", "TEXT"),
+                    ("ranking_channel", "INTEGER"),
                 ),
             )
             and await self.ensure_columns_for(
                 self.entry_table_name,
                 (
-                    ("Unit", "TEXT"),
-                    ("TimeReduction", "TEXT"),
-                    ("Cycle", "INTEGER NOT NULL DEFAULT 1"),
+                    ("unit", "TEXT"),
+                    ("time_reduction", "TEXT"),
+                    ("cycle", "INTEGER NOT NULL DEFAULT 1"),
+                    ("member_display_name", "TEXT NOT NULL DEFAULT ''"),
                 ),
             )
             and await self.database.execute(
-                f"UPDATE {self.entry_table_name} SET Unit = TypeName WHERE Unit IS NULL"
+                f"UPDATE {self.entry_table_name} "
+                f"SET unit = type_name WHERE unit IS NULL"
             )
         )
         if not schema_ready:
@@ -170,7 +173,7 @@ class DonationRepository(SessionRepository):
         return await self.database.execute(
             f"""
             CREATE INDEX IF NOT EXISTS IX_Donations_Guild_Channel_Cycle
-            ON {self.entry_table_name} (Guild, Channel, Cycle, Id DESC)
+            ON {self.entry_table_name} (guild, channel, cycle, id DESC)
             """
         )
 
@@ -352,10 +355,10 @@ class DonationRepository(SessionRepository):
             return ()
 
     _CHANNEL_COLUMNS = """
-                    Channel, Message, RankingMessage, SummaryMessage, Title,
-                    Description, GoalHours, RecentLimit, ShowRanking, RushStartAt,
-                    CurrentCycle, Timezone, ShowDonations, DonationsEnabled,
-                    ExportChannel, TargetAt, RankingChannel
+                    channel, message, ranking_message, summary_message, title,
+                    description, goal_hours, recent_limit, show_ranking, rush_start_at,
+                    current_cycle, timezone, show_donations, donations_enabled,
+                    export_channel, target_at, ranking_channel
     """
 
     def _row_to_channel(self, row: DonationChannelRecord) -> DonationChannel:

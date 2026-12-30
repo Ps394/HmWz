@@ -25,13 +25,13 @@ _logger = logging.getLogger(__name__)
 class ChannelRepository(SessionRepository):
     """Store cleanup channels independently of registration configuration."""
 
-    table_name = "HsWzChannels"
+    table_name = "hs_wz_channels"
     model_type = HsWzChannel
 
     @dataclass(frozen=True)
     class TableCols:
-        Guild: str = "Guild"
-        Channel: str = "Channel"
+        Guild: str = "guild"
+        Channel: str = "channel"
 
     def __init__(self, source: object) -> None:
         super().__init__(source)
@@ -47,7 +47,7 @@ class ChannelRepository(SessionRepository):
             PRIMARY KEY (
                 {self.TableCols.Guild}, {self.TableCols.Channel}
             ),
-            FOREIGN KEY ({self.TableCols.Guild}) REFERENCES Servers(Guild)
+            FOREIGN KEY ({self.TableCols.Guild}) REFERENCES servers(guild)
         ) WITHOUT ROWID
         """
 
@@ -56,6 +56,22 @@ class ChannelRepository(SessionRepository):
         legacy_table_name = "WzPurgeChannels"
         try:
             async with self.engine.begin() as connection:
+                table_names = await connection.run_sync(
+                    lambda sync: {
+                        name.casefold(): name
+                        for name in inspect(sync).get_table_names()
+                    }
+                )
+                legacy_current = table_names.get("hswzchannels")
+                if (
+                    legacy_current is not None
+                    and legacy_current != HsWzChannel.__table__.name
+                ):
+                    preparer = connection.dialect.identifier_preparer
+                    await connection.exec_driver_sql(
+                        f"ALTER TABLE {preparer.quote(legacy_current)} "
+                        f"RENAME TO {preparer.quote(HsWzChannel.__table__.name)}"
+                    )
                 await connection.run_sync(
                     lambda sync: cast(Table, HsWzChannel.__table__).create(
                         sync, checkfirst=True

@@ -21,23 +21,24 @@ _logger = logging.getLogger(__name__)
 class MemberGameAccountRepository(SessionRepository):
     """Store game accounts linked to Discord members in each guild."""
 
-    table_name = "gameaccounts"
+    table_name = "game_accounts"
     model_type = MemberGameAccount
 
     @property
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-        CREATE TABLE IF NOT EXISTS GameAccounts (
+        CREATE TABLE IF NOT EXISTS game_accounts (
             guild INTEGER NOT NULL,
-            member_id INTEGER NOT NULL,
+            member INTEGER NOT NULL,
             member_name TEXT NOT NULL DEFAULT '',
-            account_id TEXT,
-            account TEXT COLLATE NOCASE NOT NULL,
-            isMain BOOLEAN NOT NULL DEFAULT FALSE,
-            PRIMARY KEY (guild, member_id, account),
-            UNIQUE (guild, account),
-            UNIQUE (guild, account_id)
+            member_display_name TEXT NOT NULL DEFAULT '',
+            account TEXT,
+            account_name TEXT COLLATE NOCASE NOT NULL,
+            is_main BOOLEAN NOT NULL DEFAULT FALSE,
+            PRIMARY KEY (guild, member, account_name),
+            UNIQUE (guild, account_name),
+            UNIQUE (guild, account)
         ) WITHOUT ROWID
         """
 
@@ -46,14 +47,20 @@ class MemberGameAccountRepository(SessionRepository):
         guild_id: int
         member_id: int
         member_name: str
+        member_display_name: str
         account_id: str | None
-        account: str
+        account_name: str
         is_main: bool
 
         @property
         def member(self) -> int:
-            """Return the legacy member identifier alias."""
+            """Return the Discord member identifier."""
             return self.member_id
+
+        @property
+        def account(self) -> str:
+            """Return the ingame account name."""
+            return self.account_name
 
     type Records = tuple[_Data, ...] | None
 
@@ -61,46 +68,77 @@ class MemberGameAccountRepository(SessionRepository):
         """Migrate legacy account rows to the expanded schema."""
         try:
             async with self.engine.begin() as connection:
+                table_names = await connection.run_sync(
+                    lambda sync: {
+                        name.casefold(): name
+                        for name in inspect(sync).get_table_names()
+                    }
+                )
+                quote = connection.dialect.identifier_preparer.quote
+                legacy_name = table_names.get("gameaccounts")
+                if legacy_name is not None and legacy_name != self.table_name:
+                    await connection.exec_driver_sql(
+                        f"ALTER TABLE {quote(legacy_name)} "
+                        f"RENAME TO {quote(self.table_name)}"
+                    )
+                await connection.run_sync(
+                    lambda sync: MemberGameAccount.__table__.create(
+                        sync, checkfirst=True
+                    )
+                )
                 columns = await connection.run_sync(
                     lambda sync: {
                         column["name"].casefold(): column["name"]
                         for column in inspect(sync).get_columns(self.table_name)
                     }
                 )
-                quote = connection.dialect.identifier_preparer.quote
-                if "member_id" not in columns and "member" in columns:
+                renames = (
+                    ("member_id", "member"),
+                    ("account", "account_name"),
+                    ("account_id", "account"),
+                    ("ismain", "is_main"),
+                )
+                for old_name, new_name in renames:
+                    actual = columns.get(old_name)
+                    if (
+                        actual is not None
+                        and actual.casefold() != new_name
+                        and new_name not in columns
+                    ):
+                        await connection.exec_driver_sql(
+                            f"ALTER TABLE {quote(self.table_name)} "
+                            f"RENAME COLUMN {quote(actual)} "
+                            f"TO {quote(new_name)}"
+                        )
+                        columns.pop(old_name, None)
+                        columns[new_name] = new_name
+                if "account_name" not in columns:
                     await connection.exec_driver_sql(
                         f"ALTER TABLE {quote(self.table_name)} "
-                        f"RENAME COLUMN {quote(columns['member'])} "
-                        f"TO {quote('member_id')}"
+                        f"ADD COLUMN {quote('account_name')} TEXT NOT NULL DEFAULT ''"
                     )
-                    columns["member_id"] = "member_id"
 
                 boolean_default = (
                     "false" if connection.dialect.name == "postgresql" else "0"
                 )
                 additions = (
                     ("member_name", "TEXT NOT NULL DEFAULT ''"),
-                    ("account_id", "TEXT"),
-                    ("ismain", f"BOOLEAN NOT NULL DEFAULT {boolean_default}"),
+                    ("member_display_name", "TEXT NOT NULL DEFAULT ''"),
+                    ("account", "TEXT"),
+                    ("is_main", f"BOOLEAN NOT NULL DEFAULT {boolean_default}"),
                 )
-                physical_names = {
-                    "member_name": "member_name",
-                    "account_id": "account_id",
-                    "ismain": "isMain",
-                }
                 for key, definition in additions:
                     if key not in columns:
                         await connection.exec_driver_sql(
                             f"ALTER TABLE {quote(self.table_name)} "
-                            f"ADD COLUMN {quote(physical_names[key])} {definition}"
+                            f"ADD COLUMN {quote(key)} {definition}"
                         )
 
                 await connection.exec_driver_sql(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS "
-                    f"{quote('uq_gameaccounts_guild_account_id')} "
+                    f"{quote('uq_game_accounts_guild_account')} "
                     f"ON {quote(self.table_name)} "
-                    f"({quote('guild')}, {quote('account_id')})"
+                    f"({quote('guild')}, {quote('account')})"
                 )
             async with transaction(self.session_factory) as session:
                 rows = (
@@ -108,7 +146,7 @@ class MemberGameAccountRepository(SessionRepository):
                         select(MemberGameAccount).order_by(
                             MemberGameAccount.guild,
                             MemberGameAccount.member,
-                            MemberGameAccount.account,
+                            MemberGameAccount.account_name,
                         )
                     )
                 ).all()
@@ -129,14 +167,19 @@ class MemberGameAccountRepository(SessionRepository):
         is_main: bool = False,
     ) -> bool:
         """Link one unique account to a member."""
-        account = account.strip()
-        if not account:
+        account_name = account.strip()
+        if not account_name:
             return False
         if member_name is None:
             get_member = getattr(guild, "get_member", None)
             known_member = get_member(member) if get_member is not None else None
             member_name = known_member.name if known_member is not None else ""
         member_name = member_name.strip()
+        get_member = getattr(guild, "get_member", None)
+        known_member = get_member(member) if get_member is not None else None
+        member_display_name = (
+            known_member.display_name if known_member is not None else member_name
+        )
         account_id = account_id.strip() if account_id else None
         if account_id is not None and len(account_id) > 64:
             return False
@@ -149,7 +192,7 @@ class MemberGameAccountRepository(SessionRepository):
                             MemberGameAccount.guild == guild.id,
                             MemberGameAccount.member == member,
                         )
-                        .order_by(MemberGameAccount.account)
+                        .order_by(MemberGameAccount.account_name)
                     )
                 ).all()
                 current_main = next((row for row in existing if row.is_main), None)
@@ -165,8 +208,9 @@ class MemberGameAccountRepository(SessionRepository):
                         guild=guild.id,
                         member=member,
                         member_name=member_name,
-                        account_id=account_id,
-                        account=account,
+                        member_display_name=member_display_name,
+                        account=account_id,
+                        account_name=account_name,
                         is_main=effective_main,
                     )
                 )
@@ -177,7 +221,7 @@ class MemberGameAccountRepository(SessionRepository):
             _logger.exception(
                 "%s Failed to add game account %r for member %s.",
                 self.log_prefix(guild),
-                account,
+                account_name,
                 member,
             )
             return False
@@ -198,11 +242,11 @@ class MemberGameAccountRepository(SessionRepository):
             if member is not None:
                 statement = statement.where(MemberGameAccount.member == member)
             if account is not None:
-                statement = statement.where(MemberGameAccount.account == account)
+                statement = statement.where(MemberGameAccount.account_name == account)
             if account_id is not None:
-                statement = statement.where(MemberGameAccount.account_id == account_id)
+                statement = statement.where(MemberGameAccount.account == account_id)
             statement = statement.order_by(
-                MemberGameAccount.is_main.desc(), MemberGameAccount.account
+                MemberGameAccount.is_main.desc(), MemberGameAccount.account_name
             )
             async with self.session_factory() as session:
                 rows = (await session.scalars(statement)).all()
@@ -212,8 +256,9 @@ class MemberGameAccountRepository(SessionRepository):
                         guild_id=row.guild,
                         member_id=row.member,
                         member_name=row.member_name,
-                        account_id=row.account_id,
-                        account=row.account,
+                        member_display_name=row.member_display_name,
+                        account_id=row.account,
+                        account_name=row.account_name,
                         is_main=row.is_main,
                     )
                     for row in rows
@@ -236,14 +281,14 @@ class MemberGameAccountRepository(SessionRepository):
             return tuple(
                 (
                     await session.scalars(
-                        select(MemberGameAccount.account)
+                        select(MemberGameAccount.account_name)
                         .where(
                             MemberGameAccount.guild == guild_id,
                             MemberGameAccount.member == member_id,
                         )
                         .order_by(
                             MemberGameAccount.is_main.desc(),
-                            MemberGameAccount.account,
+                            MemberGameAccount.account_name,
                         )
                     )
                 ).all()
@@ -255,7 +300,7 @@ class MemberGameAccountRepository(SessionRepository):
         """Return the member's main account, propagating database errors."""
         async with self.session_factory() as session:
             return await session.scalar(
-                select(MemberGameAccount.account)
+                select(MemberGameAccount.account_name)
                 .where(
                     MemberGameAccount.guild == guild_id,
                     MemberGameAccount.member == member_id,
@@ -272,7 +317,7 @@ class MemberGameAccountRepository(SessionRepository):
                     select(MemberGameAccount).where(
                         MemberGameAccount.guild == guild.id,
                         MemberGameAccount.member == member,
-                        MemberGameAccount.account == account,
+                        MemberGameAccount.account_name == account,
                     )
                 )
                 was_main = removed is not None and removed.is_main
@@ -280,7 +325,7 @@ class MemberGameAccountRepository(SessionRepository):
                     delete(MemberGameAccount).where(
                         MemberGameAccount.guild == guild.id,
                         MemberGameAccount.member == member,
-                        MemberGameAccount.account == account,
+                        MemberGameAccount.account_name == account,
                     )
                 )
                 if was_main:
@@ -290,7 +335,7 @@ class MemberGameAccountRepository(SessionRepository):
                             MemberGameAccount.guild == guild.id,
                             MemberGameAccount.member == member,
                         )
-                        .order_by(MemberGameAccount.account)
+                        .order_by(MemberGameAccount.account_name)
                         .limit(1)
                     )
                     if replacement is not None:
@@ -323,7 +368,7 @@ class MemberGameAccountRepository(SessionRepository):
                     (
                         record
                         for record in records
-                        if record.account.casefold() == account.casefold()
+                        if record.account_name.casefold() == account.casefold()
                     ),
                     None,
                 )

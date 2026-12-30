@@ -19,20 +19,20 @@ _logger = logging.getLogger(__name__)
 class RegistrationRoleRepository(SessionRepository):
     """Store registration role settings for guild channels."""
 
-    table_name = "Registration_Roles"
+    table_name = "registration_roles"
     model_type = RegistrationRole
     legacy_table_name = "Roles"
-    settings_table_name = "Registration_Settings"
+    settings_table_name = "registration_settings"
 
     @dataclass(frozen=True)
     class TableCols:
         """Column names used by the registration role table."""
 
-        Guild: str = "Guild"
-        Channel: str = "Channel"
-        Role: str = "Role"
-        Permanent: str = "Permanent"
-        Score: str = "Score"
+        Guild: str = "guild"
+        Channel: str = "channel"
+        Role: str = "role"
+        Permanent: str = "permanent"
+        Score: str = "score"
 
     @property
     def table(self) -> str:

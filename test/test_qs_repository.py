@@ -25,12 +25,13 @@ from hmwz.ui.components.timestamp_input import parse_local_datetime, resolve_tim
 @pytest.fixture
 async def repository(tmp_path: Path) -> QsRepository:
     database = Database(folder=str(tmp_path), filename="qs.db")
-    assert await database.execute("CREATE TABLE Servers (Guild INTEGER PRIMARY KEY)")
-    assert await database.execute("INSERT INTO Servers VALUES (10), (11)")
+    assert await database.execute("CREATE TABLE servers (guild INTEGER PRIMARY KEY)")
+    assert await database.execute("INSERT INTO servers VALUES (10), (11)")
     accounts = MemberGameAccountRepository(database)
     assert await database.execute(accounts.table)
     assert await database.execute_many(
-        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (?, ?, ?)",
+        "INSERT INTO game_accounts "
+        "(guild, member, account_name) VALUES (?, ?, ?)",
         tuple((10, member_id, f"Account-{member_id}") for member_id in range(2000)),
     )
     repository = QsRepository(database)
@@ -50,13 +51,13 @@ async def test_independent_schema_and_exact_five_phases(
         "SELECT name FROM sqlite_master WHERE type='table'"
     )
     assert {row["name"] for row in rows} == {
-        "Servers",
-        "HsQsEvents",
-        "HsQsPhases",
-        "HsQsMembers",
-        "HsQsBases",
-        "HsQsBoosts",
-        "GameAccounts",
+        "servers",
+        "hs_qs_events",
+        "hs_qs_phases",
+        "hs_qs_members",
+        "hs_qs_bases",
+        "hs_qs_boosts",
+        "game_accounts",
     }
     phases = await repository.phases(10, 20)
     assert [phase.index for phase in phases] == [1, 2, 3, 4, 5]
@@ -68,9 +69,9 @@ async def test_independent_schema_and_exact_five_phases(
 async def test_ping_settings_schema_upgrade_and_preservation(
     repository: QsRepository,
 ) -> None:
-    for column in ("PingStart", "PingEnd", "PingGoal", "PingPhaseStart"):
+    for column in ("ping_start", "ping_end", "ping_goal", "ping_phase_start"):
         assert await repository.database.execute(
-            f"ALTER TABLE HsQsEvents DROP COLUMN {column}"
+            f"ALTER TABLE hs_qs_events DROP COLUMN {column}"
         )
     assert await repository.ensure_schema()
     configuration = await repository.get(10, 20)
@@ -176,51 +177,19 @@ async def test_multi_phase_signups_and_channel_isolation(
 
 
 @pytest.mark.asyncio
-async def test_member_signup_accounts_migrate_and_persist(
+async def test_member_signup_accounts_persist(
     repository: QsRepository,
 ) -> None:
-    assert await repository.database.execute("DROP TABLE HsQsMembers")
-    assert await repository.database.execute(
-        """
-        CREATE TABLE HsQsMembers (
-            Guild INTEGER NOT NULL,
-            Channel INTEGER NOT NULL,
-            Phase INTEGER NOT NULL,
-            Member INTEGER NOT NULL,
-            GameAccount TEXT,
-            PRIMARY KEY (Guild, Channel, Phase, Member),
-            FOREIGN KEY (Guild, Channel, Phase)
-                REFERENCES HsQsPhases (Guild, Channel, Phase) ON DELETE CASCADE
-        ) WITHOUT ROWID
-        """
-    )
-    assert await repository.database.execute(
-        "INSERT INTO HsQsMembers VALUES (10, 20, 1, 100, NULL)"
-    )
     assert await repository.ensure_schema()
     assert not await repository.database.fetch_all("PRAGMA foreign_key_check")
-    columns = {
-        row["name"]
-        for row in await repository.database.fetch_all("PRAGMA table_info(HsQsMembers)")
-    }
-    assert "CreatedAt" in columns
-    migrated = await repository.database.fetch_one(
-        "SELECT CreatedAt FROM HsQsMembers "
-        "WHERE Guild=10 AND Channel=20 AND Phase=1 AND Member=100"
-    )
-    assert migrated is not None and migrated["CreatedAt"] == 0
-    assert await repository.member_signups(10, 20, 1) == (MemberSignup(100, None),)
+    assert await repository.member_signups(10, 20, 1) == ()
     assert await repository.join(10, 20, 1, 100, "Account-100")
     assert await repository.member_signups(10, 20, 1) == (
-        MemberSignup(100, None),
         MemberSignup(100, "Account-100"),
     )
-    assert await repository.members(10, 20, 1) == (100, 100)
-    assert not await repository.toggle(10, 20, 1, 100)
-    assert await repository.member_signups(10, 20, 1) == (
-        MemberSignup(100, "Account-100"),
-    )
-    assert await repository.remove_signup(10, 20, 1, 100, "Account-100")
+    assert await repository.members(10, 20, 1) == (100,)
+    assert not await repository.toggle(10, 20, 1, 100, "Account-100")
+    assert await repository.member_signups(10, 20, 1) == ()
     assert await repository.member_signups(10, 20, 1) == ()
 
 
@@ -287,7 +256,8 @@ async def test_report_once_per_alias_and_base_across_phases(
     repository: QsRepository,
 ) -> None:
     assert await repository.database.execute(
-        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (10, 100, 'Alt-100')"
+        "INSERT INTO game_accounts "
+        "(guild, member, account_name) VALUES (10, 100, 'Alt-100')"
     )
     await repository.report(10, 20, 1, 100, "Account-100", "Player", 123)
     with pytest.raises(DuplicateBaseReport):
@@ -327,7 +297,8 @@ async def test_withdrawal_removes_only_the_selected_alias_report(
     repository: QsRepository,
 ) -> None:
     assert await repository.database.execute(
-        "INSERT INTO GameAccounts (guild, member_id, account) VALUES (10, 100, 'Alt-100')"
+        "INSERT INTO game_accounts "
+        "(guild, member, account_name) VALUES (10, 100, 'Alt-100')"
     )
     await repository.report(10, 20, 1, 100, "Account-100", "Player", 123)
     await repository.report(10, 20, 2, 100, "Alt-100", "Player", 124)

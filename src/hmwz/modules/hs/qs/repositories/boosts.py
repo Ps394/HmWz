@@ -17,22 +17,22 @@ from ..models import BoostParticipant
 class BoostRepository(SessionRepository):
     """Store one row per inbound boost snapshot event."""
 
-    table_name = "HsQsBoosts"
+    table_name = "hs_qs_boosts"
     model_type = HsQsBoost
 
     @property
     def table(self) -> str:
         """Return the legacy-compatible boost event schema."""
         return """
-            CREATE TABLE IF NOT EXISTS HsQsBoosts (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                EventKey TEXT NOT NULL,
-                PlayerName TEXT NOT NULL,
-                CreatedAt INTEGER NOT NULL,
-                PRIMARY KEY (Guild, Channel, EventKey),
-                FOREIGN KEY (Guild, Channel)
-                    REFERENCES HsQsEvents (Guild, Channel) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS hs_qs_boosts (
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                event_key TEXT NOT NULL,
+                account_name TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (guild, channel, event_key),
+                FOREIGN KEY (guild, channel)
+                    REFERENCES hs_qs_events (guild, channel) ON DELETE CASCADE
             ) WITHOUT ROWID
             """
 
@@ -55,7 +55,7 @@ class BoostRepository(SessionRepository):
                         guild=guild_id,
                         channel=channel_id,
                         event_key=event_key,
-                        player_name=player_name,
+                        account_name=player_name,
                         created_at=created_at,
                     )
                 )
@@ -80,10 +80,10 @@ class BoostRepository(SessionRepository):
             ).all()
         grouped: dict[str, list[HsQsBoost]] = {}
         for row in rows:
-            key = normalize_hs_player_name(row.player_name)
+            key = normalize_hs_player_name(row.account_name)
             grouped.setdefault(key, []).append(row)
         participants = [
-            BoostParticipant(events[0].player_name, len(events))
+            BoostParticipant(events[0].account_name, len(events))
             for events in grouped.values()
         ]
         participants.sort(key=lambda item: (-item.boosts, item.player_name.casefold()))

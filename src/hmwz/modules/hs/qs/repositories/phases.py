@@ -15,27 +15,27 @@ from ..models import Phase
 class PhaseRepository(SessionRepository):
     """Store the configured phases belonging to a channel event."""
 
-    table_name = "HsQsPhases"
+    table_name = "hs_qs_phases"
     model_type = HsQsPhase
 
     @property
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-            CREATE TABLE IF NOT EXISTS HsQsPhases (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Phase INTEGER NOT NULL CHECK (Phase BETWEEN 1 AND 5),
-                StartsAt INTEGER NOT NULL,
-                Thread INTEGER,
-                Message INTEGER,
-                MembersMessage INTEGER,
-                DurationHours INTEGER NOT NULL DEFAULT 2
-                    CHECK (DurationHours BETWEEN 1 AND 3),
-                GoalNotified INTEGER NOT NULL DEFAULT 0,
-                StartNotified INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (Guild, Channel, Phase),
-                FOREIGN KEY (Guild, Channel) REFERENCES HsQsEvents (Guild, Channel)
+            CREATE TABLE IF NOT EXISTS hs_qs_phases (
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                phase INTEGER NOT NULL CHECK (phase BETWEEN 1 AND 5),
+                starts_at INTEGER NOT NULL,
+                thread INTEGER,
+                message INTEGER,
+                members_message INTEGER,
+                duration_hours INTEGER NOT NULL DEFAULT 2
+                    CHECK (duration_hours BETWEEN 1 AND 3),
+                goal_notified INTEGER NOT NULL DEFAULT 0,
+                start_notified INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild, channel, phase),
+                FOREIGN KEY (guild, channel) REFERENCES hs_qs_events (guild, channel)
                     ON DELETE CASCADE
             ) WITHOUT ROWID
             """

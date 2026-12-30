@@ -28,7 +28,7 @@ from .phases import PhaseRepository
 class QsRepository(SessionRepository):
     """Persist channel events, phases, signups, and destroyed-base reports."""
 
-    table_name = "HsQsEvents"
+    table_name = "hs_qs_events"
     model_type = HsQsEvent
 
     def __init__(self, database: DatabaseBackend) -> None:
@@ -42,24 +42,24 @@ class QsRepository(SessionRepository):
     def table(self) -> str:
         """Return the legacy event schema for compatibility."""
         return """
-            CREATE TABLE IF NOT EXISTS HsQsEvents (
-                Guild INTEGER NOT NULL,
-                Channel INTEGER NOT NULL,
-                Role INTEGER NOT NULL,
-                Date TEXT NOT NULL,
-                Timezone TEXT NOT NULL,
-                Message INTEGER,
-                BasesMessage INTEGER,
-                EruptionStart INTEGER NOT NULL DEFAULT 0,
-                StartNotified INTEGER NOT NULL DEFAULT 0,
-                EndNotified INTEGER NOT NULL DEFAULT 0,
-                State TEXT NOT NULL DEFAULT 'active',
-                PingStart INTEGER NOT NULL DEFAULT 1,
-                PingEnd INTEGER NOT NULL DEFAULT 1,
-                PingGoal INTEGER NOT NULL DEFAULT 1,
-                PingPhaseStart INTEGER NOT NULL DEFAULT 1,
-                PRIMARY KEY (Guild, Channel),
-                FOREIGN KEY (Guild) REFERENCES Servers (Guild) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS hs_qs_events (
+                guild INTEGER NOT NULL,
+                channel INTEGER NOT NULL,
+                role INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                timezone TEXT NOT NULL,
+                message INTEGER,
+                bases_message INTEGER,
+                eruption_start INTEGER NOT NULL DEFAULT 0,
+                start_notified INTEGER NOT NULL DEFAULT 0,
+                end_notified INTEGER NOT NULL DEFAULT 0,
+                state TEXT NOT NULL DEFAULT 'active',
+                ping_start INTEGER NOT NULL DEFAULT 1,
+                ping_end INTEGER NOT NULL DEFAULT 1,
+                ping_goal INTEGER NOT NULL DEFAULT 1,
+                ping_phase_start INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (guild, channel),
+                FOREIGN KEY (guild) REFERENCES servers (guild) ON DELETE CASCADE
             ) WITHOUT ROWID
             """
 
@@ -68,53 +68,48 @@ class QsRepository(SessionRepository):
         for repository in (self, self._phases, self._members, self._bases, self._boosts):
             if not await self.database.execute(repository.table):
                 return False
-        await self._bases.migrate_schema()
         if not await self.ensure_columns(
             (
-                ("EruptionStart", "INTEGER NOT NULL DEFAULT 0"),
-                ("StartNotified", "INTEGER NOT NULL DEFAULT 0"),
-                ("EndNotified", "INTEGER NOT NULL DEFAULT 0"),
-                ("State", "TEXT NOT NULL DEFAULT 'active'"),
-                ("PingStart", "INTEGER NOT NULL DEFAULT 1"),
-                ("PingEnd", "INTEGER NOT NULL DEFAULT 1"),
-                ("PingGoal", "INTEGER NOT NULL DEFAULT 1"),
-                ("PingPhaseStart", "INTEGER NOT NULL DEFAULT 1"),
-                ("HsWebhookActive", "INTEGER NOT NULL DEFAULT 0"),
-                ("HsCorporationName", "TEXT"),
-                ("MissionEnabled", "INTEGER NOT NULL DEFAULT 0"),
-                ("MissionThread", "INTEGER"),
-                ("IcePlanetBoostEnabled", "INTEGER NOT NULL DEFAULT 0"),
-                ("IcePlanetBoostThread", "INTEGER"),
-                ("IcePlanetBoostMessage", "INTEGER"),
+                ("eruption_start", "INTEGER NOT NULL DEFAULT 0"),
+                ("start_notified", "INTEGER NOT NULL DEFAULT 0"),
+                ("end_notified", "INTEGER NOT NULL DEFAULT 0"),
+                ("state", "TEXT NOT NULL DEFAULT 'active'"),
+                ("ping_start", "INTEGER NOT NULL DEFAULT 1"),
+                ("ping_end", "INTEGER NOT NULL DEFAULT 1"),
+                ("ping_goal", "INTEGER NOT NULL DEFAULT 1"),
+                ("ping_phase_start", "INTEGER NOT NULL DEFAULT 1"),
+                ("hs_webhook_active", "INTEGER NOT NULL DEFAULT 0"),
+                ("hs_corporation_name", "TEXT"),
+                ("mission_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("mission_thread", "INTEGER"),
+                ("ice_planet_boost_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("ice_planet_boost_thread", "INTEGER"),
+                ("ice_planet_boost_message", "INTEGER"),
             )
         ):
             return False
         if not await self._phases.ensure_columns(
             (
-                ("DurationHours", "INTEGER NOT NULL DEFAULT 2"),
-                ("GoalNotified", "INTEGER NOT NULL DEFAULT 0"),
-                ("MembersMessage", "INTEGER"),
-                ("StartNotified", "INTEGER NOT NULL DEFAULT 0"),
+                ("duration_hours", "INTEGER NOT NULL DEFAULT 2"),
+                ("goal_notified", "INTEGER NOT NULL DEFAULT 0"),
+                ("members_message", "INTEGER"),
+                ("start_notified", "INTEGER NOT NULL DEFAULT 0"),
             )
         ):
             return False
-        if not await self._members.ensure_columns((("GameAccount", "TEXT"),)):
-            return False
-        if not await self._members.migrate_schema():
-            return False
         return await self.database.execute(
             """
-            UPDATE HsQsEvents
-            SET EruptionStart=(
-                SELECT MIN(StartsAt) FROM HsQsPhases
-                WHERE HsQsPhases.Guild=HsQsEvents.Guild
-                  AND HsQsPhases.Channel=HsQsEvents.Channel
+            UPDATE hs_qs_events
+            SET eruption_start=(
+                SELECT MIN(starts_at) FROM hs_qs_phases
+                WHERE hs_qs_phases.guild=hs_qs_events.guild
+                  AND hs_qs_phases.channel=hs_qs_events.channel
             )
-            WHERE EruptionStart=0
+            WHERE eruption_start=0
               AND EXISTS (
-                  SELECT 1 FROM HsQsPhases
-                  WHERE HsQsPhases.Guild=HsQsEvents.Guild
-                    AND HsQsPhases.Channel=HsQsEvents.Channel
+                  SELECT 1 FROM hs_qs_phases
+                  WHERE hs_qs_phases.guild=hs_qs_events.guild
+                    AND hs_qs_phases.channel=hs_qs_events.channel
               )
             """
         )

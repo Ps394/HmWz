@@ -22,7 +22,7 @@ _logger = logging.getLogger(__name__)
 class RoleRepository(SessionRepository):
     """Store WZ roles per guild independently of registration data."""
 
-    table_name = "HsWzRoles"
+    table_name = "hs_wz_roles"
     model_type = HsWzRole
 
     def __init__(self, source: object) -> None:
@@ -34,10 +34,10 @@ class RoleRepository(SessionRepository):
         """Return the legacy schema definition for compatibility with old tests."""
         return f"""
         CREATE TABLE IF NOT EXISTS {self.table_name} (
-            Guild INTEGER NOT NULL,
-            Role INTEGER NOT NULL,
-            PRIMARY KEY (Guild, Role),
-            FOREIGN KEY (Guild) REFERENCES Servers(Guild)
+            guild INTEGER NOT NULL,
+            role INTEGER NOT NULL,
+            PRIMARY KEY (guild, role),
+            FOREIGN KEY (guild) REFERENCES servers(guild)
         ) WITHOUT ROWID
         """
 

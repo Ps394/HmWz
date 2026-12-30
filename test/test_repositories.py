@@ -70,8 +70,8 @@ async def test_repositories_create_read_update_and_remove_records(
     assert role_records[0].role == 789
     assert role_records[0].score == 3
     saved_role = await database.fetch_one(
-        "SELECT Guild, Role, Permanent, Score FROM Registration_Roles "
-        "WHERE Guild = ? AND Role = ?",
+        "SELECT guild, role, permanent, score FROM registration_roles "
+        "WHERE guild = ? AND role = ?",
         (123, 789),
     )
     assert saved_role is not None
@@ -92,7 +92,7 @@ async def test_repositories_create_read_update_and_remove_records(
     assert settings_record.channel == 456
     assert settings_record.message == 101112
     saved_settings = await database.fetch_one(
-        "SELECT Guild, Channel FROM Registration_Settings WHERE Guild = ?",
+        "SELECT guild, channel FROM registration_settings WHERE guild = ?",
         (123,),
     )
     assert saved_settings is not None
@@ -108,8 +108,8 @@ async def test_repositories_create_read_update_and_remove_records(
     assert member_records[0].member == 234
     saved_registration = await database.fetch_one(
         """
-        SELECT Guild, Channel, Member, Alias, Role
-        FROM Registration_Members WHERE Guild = ? AND Member = ?
+        SELECT guild, channel, member, account_name, role
+        FROM registration_members WHERE guild = ? AND member = ?
         """,
         (123, 234),
     )
@@ -185,7 +185,7 @@ async def test_repositories_create_read_update_and_remove_records(
     assert channel_records is not None
     assert channel_records[0].channel_id == 456
     saved_channel = await database.fetch_one(
-        "SELECT Guild, Channel FROM HsWzChannels WHERE Guild = ? AND Channel = ?",
+        "SELECT guild, channel FROM hs_wz_channels WHERE guild = ? AND channel = ?",
         (123, 456),
     )
     assert saved_channel is not None

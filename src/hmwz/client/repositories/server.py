@@ -21,14 +21,14 @@ _logger = logging.getLogger(__name__)
 class ServerRepository(SessionRepository):
     """Store Discord guild names and configured IANA timezones."""
 
-    table_name = "Servers"
+    table_name = "servers"
     model_type = Server
 
     @dataclass(frozen=True)
     class TableCols:
-        Guild: str = "Guild"
-        Name: str = "Name"
-        TimeZone: str = "TimeZone"
+        Guild: str = "guild"
+        Name: str = "name"
+        TimeZone: str = "timezone"
 
     @property
     def table(self) -> str:
