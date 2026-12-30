@@ -1,0 +1,22 @@
+{
+  "command.description.qs.admin.remove": "Qs-Tool mit zugehörigen Threads und Daten nach Bestätigung entfernen",
+  "command.description.qs.admin.report": "Basenzerstörung für einen Spieler melden",
+  "command.description.qs.admin.reset": "Qs-Kanäle bereinigen und neue Eruptions- und Phasenzeitpunkte festlegen",
+  "command.description.qs.admin.withdraw": "Basenmeldung eines Spielers zurücknehmen",
+  "command.description.qs.event.setup": "Qs-Rolle, Eruptionsstart und vier bis fünf Phasen konfigurieren",
+  "command.description.qs.reset_channels": "Bereinigt nach Bestätigung alle konfigurierten QS-Kanäle",
+  "command.description.qs.reset_roles": "Entfernt nach Bestätigung die QS-Rollen des aktuellen Kanals von Servermitgliedern",
+  "command.description.qs.setup": "Öffnet das QS-Menü zum Definieren von Kanälen und Rollen",
+  "command.description.qs.setup.configure": "Richtet die QS-Anmeldung in diesem Kanal mit einer Registrierungsrolle ein.",
+  "command.description.qs.setup.message": "Legt Titel oder Beschreibung der QS-Übersicht fest.",
+  "command.description.qs.setup.role_add": "Fügt diesem Kanal eine QS-Anmeldungsrolle hinzu (maximal 4).",
+  "command.description.qs.setup.role_remove": "Entfernt eine QS-Anmeldungsrolle aus diesem Kanal.",
+  "group.description.qs.event.group": "Qs-Termine und Phasen verwalten",
+  "group.description.qs.group": "QS-Modulbefehle",
+  "group.description.qs.setup.group": "Setup-Befehle für die QS-Anmeldung",
+  "parameter.description.qs.setup.configure.role": "Nicht permanente QS-Anmeldungsrolle",
+  "parameter.description.qs.setup.message.description": "Beschreibung der QS-Übersicht",
+  "parameter.description.qs.setup.message.title": "Titel der QS-Übersicht",
+  "parameter.description.qs.setup.role_add.role": "QS-Anmeldungsrolle",
+  "parameter.description.qs.setup.role_remove.role": "Zu entfernende QS-Anmeldungsrolle"
+}

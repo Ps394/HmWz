@@ -1,0 +1,22 @@
+{
+  "command.description.qs.admin.remove": "Remove the Qs tool, its threads and data after confirmation",
+  "command.description.qs.admin.report": "Add a base report for a player",
+  "command.description.qs.admin.reset": "Clean Qs channels and select new eruption and phase timestamps",
+  "command.description.qs.admin.withdraw": "Retract a player's base report",
+  "command.description.qs.event.setup": "Configure a Qs role, eruption start and five phases",
+  "command.description.qs.reset_channels": "Clean all configured QS channels after confirmation",
+  "command.description.qs.reset_roles": "Remove this channel's QS roles from server members after confirmation",
+  "command.description.qs.setup": "Open the QS menu to define channels and roles",
+  "command.description.qs.setup.configure": "Configure QS registration in this channel with a registration role.",
+  "command.description.qs.setup.message": "Set the QS overview title or description.",
+  "command.description.qs.setup.role_add": "Add a registration role to this channel (maximum 4).",
+  "command.description.qs.setup.role_remove": "Remove a QS registration role from this channel.",
+  "group.description.qs.event.group": "Manage Qs events and phases",
+  "group.description.qs.group": "QS module commands",
+  "group.description.qs.setup.group": "Configure QS registration",
+  "parameter.description.qs.setup.configure.role": "Non-permanent QS registration role",
+  "parameter.description.qs.setup.message.description": "QS overview description",
+  "parameter.description.qs.setup.message.title": "QS overview title",
+  "parameter.description.qs.setup.role_add.role": "QS registration role",
+  "parameter.description.qs.setup.role_remove.role": "QS registration role to remove"
+}

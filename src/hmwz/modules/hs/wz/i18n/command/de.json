@@ -1,0 +1,21 @@
+{
+  "command.description.wz.channel.add": "Fügt Kanäle zur WZ-Bereinigungsliste hinzu",
+  "command.description.wz.channel.remove": "Entfernt Kanäle aus der WZ-Bereinigungsliste",
+  "command.description.wz.registration.account_add": "Einen Ingame-Account mit deinem Discord-Mitglied verknüpfen",
+  "command.description.wz.registration.account_import": "Ingame-Accounts aus einer JSON-Datei importieren",
+  "command.description.wz.registration.account_list": "Deine verknüpften Ingame-Accounts anzeigen",
+  "command.description.wz.registration.account_remove": "Einen verknüpften Ingame-Account entfernen",
+  "command.description.wz.reset_channels": "Bereinigt alle konfigurierten WZ-Kanäle",
+  "command.description.wz.reset_roles": "Entfernt alle konfigurierten WZ-Rollen von allen Servermitgliedern",
+  "command.description.wz.role.add": "Fügt WZ-Anmeldungsrollen hinzu",
+  "command.description.wz.role.remove": "Entfernt WZ-Anmeldungsrollen",
+  "command.description.wz.setup": "Öffnet das WZ-Menü zum Definieren von Kanälen und Rollen",
+  "group.description.wz.channel.group": "Verwaltet WZ-Bereinigungskanäle, die von anderen WZ-Befehlen verwendet werden",
+  "group.description.wz.group": "WZ-Modulbefehle",
+  "group.description.wz.role.group": "Verwaltet WZ-Anmeldungsrollen, die von anderen WZ-Befehlen verwendet werden",
+  "parameter.description.wz.registration.account": "Name des Ingame-Accounts",
+  "parameter.description.wz.registration.account_import.file": "JSON-Datei mit Discord-Benutzern und Spielern",
+  "parameter.description.wz.registration.register.role": "Anmeldungsrolle",
+  "parameter.description.wz.registration.reset.ephemeral": "Festlegen, ob die Antwort privat sein soll (Standard: false)",
+  "parameter.description.wz.registration.reset.purge": "Festlegen, ob konfigurierte Kanäle beim Reset bereinigt werden (Standard: false)"
+}

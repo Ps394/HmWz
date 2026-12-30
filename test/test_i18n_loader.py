@@ -67,13 +67,13 @@ def test_registration_runtime_catalog_uses_independent_namespace(language: str) 
     modules = Path(__file__).resolve().parents[1] / "src" / "hmwz" / "modules"
     catalogs = load_translations(modules / "registration" / "i18n" / "runtime")
     catalog = catalogs[language]
-    hs_catalog = load_translation(
-        modules / "hs" / "i18n" / "runtime" / f"{language}.json"
-    )
 
     assert catalog.keys() == catalogs["de"].keys() == catalogs["en"].keys()
     assert all(key.startswith("registration.") for key in catalog)
-    assert not catalog.keys() & hs_catalog.keys()
+    assert not any(
+        key.startswith(("qs.", "wz.", "account."))
+        for key in catalog
+    )
     assert {
         "registration.csv.error",
         "registration.reset.success",
@@ -84,3 +84,48 @@ def test_registration_runtime_catalog_uses_independent_namespace(language: str) 
         "registration.setup.remove.partial_failure",
         "registration.setup.remove.success",
     } <= catalog.keys()
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_hs_submodule_runtime_catalogs_use_independent_namespaces(
+    language: str,
+) -> None:
+    modules = Path(__file__).resolve().parents[1] / "src" / "hmwz" / "modules"
+    hs = modules / "hs"
+
+    qs_catalog = load_translation(
+        hs / "qs" / "i18n" / "runtime" / f"{language}.json"
+    )
+    wz_catalog = load_translation(
+        hs / "wz" / "i18n" / "runtime" / f"{language}.json"
+    )
+    account_catalog = load_translation(
+        hs / "account" / "i18n" / "runtime" / f"{language}.json"
+    )
+
+    assert all(key.startswith("qs.") for key in qs_catalog)
+    assert all(key.startswith("wz.") for key in wz_catalog)
+    assert all(key.startswith("account.") for key in account_catalog)
+    assert not qs_catalog.keys() & wz_catalog.keys()
+    assert not qs_catalog.keys() & account_catalog.keys()
+    assert not wz_catalog.keys() & account_catalog.keys()
+
+
+@pytest.mark.parametrize(
+    ("submodule", "prefix"),
+    [("qs", "qs"), ("wz", "wz"), ("account", "account")],
+)
+def test_hs_submodule_command_catalogs_match_languages(
+    submodule: str,
+    prefix: str,
+) -> None:
+    modules = Path(__file__).resolve().parents[1] / "src" / "hmwz" / "modules"
+    catalogs = load_translations(modules / "hs" / submodule / "i18n" / "command")
+
+    de_keys = catalogs["de"].keys()
+    en_keys = catalogs["en"].keys()
+    assert de_keys == en_keys
+    assert all(
+        f".{prefix}." in key
+        for key in catalogs["de"]
+    )
