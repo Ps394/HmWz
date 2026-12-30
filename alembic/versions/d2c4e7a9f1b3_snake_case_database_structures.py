@@ -172,16 +172,18 @@ def upgrade() -> None:
         inspector = sa.inspect(bind)
         index_names = {index["name"] for index in inspector.get_indexes(game_accounts)}
         if "uq_gameaccounts_guild_account_id" in index_names:
-            op.rename_index(
-                "uq_gameaccounts_guild_account_id",
-                "uq_game_accounts_guild_account",
-                table_name=game_accounts,
+            op.execute(
+                sa.text(
+                    'ALTER INDEX "uq_gameaccounts_guild_account_id" '
+                    'RENAME TO "uq_game_accounts_guild_account"'
+                )
             )
         if "gameaccounts_guild_account_key" in index_names:
-            op.rename_index(
-                "gameaccounts_guild_account_key",
-                "uq_game_accounts_guild_account_name",
-                table_name=game_accounts,
+            op.execute(
+                sa.text(
+                    'ALTER INDEX "gameaccounts_guild_account_key" '
+                    'RENAME TO "uq_game_accounts_guild_account_name"'
+                )
             )
 
     donations = table_names.get("donations")
@@ -228,6 +230,24 @@ def downgrade() -> None:
 
     game_accounts = table_names.get("game_accounts")
     if game_accounts is not None:
+        index_names = {
+            index["name"]
+            for index in sa.inspect(op.get_bind()).get_indexes(game_accounts)
+        }
+        if "uq_game_accounts_guild_account" in index_names:
+            op.execute(
+                sa.text(
+                    'ALTER INDEX "uq_game_accounts_guild_account" '
+                    'RENAME TO "uq_gameaccounts_guild_account_id"'
+                )
+            )
+        if "uq_game_accounts_guild_account_name" in index_names:
+            op.execute(
+                sa.text(
+                    'ALTER INDEX "uq_game_accounts_guild_account_name" '
+                    'RENAME TO "gameaccounts_guild_account_key"'
+                )
+            )
         if "member_display_name" in _columns(game_accounts):
             op.drop_column(game_accounts, "member_display_name")
         columns = _columns(game_accounts)
