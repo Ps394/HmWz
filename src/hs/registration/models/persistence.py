@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, ForeignKey, Integer, Text, text
 from sqlalchemy.ext.asyncio import AsyncAttrs
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from hmwz.db.models import Server
 from hmwz.db.types import CaseInsensitiveText, DiscordId
 
 
@@ -20,7 +21,7 @@ class RegistrationSettings(RegistrationBase):
     __tablename__ = "hs_registration_settings"
 
     guild: Mapped[int] = mapped_column(
-        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
+        "guild", DiscordId, ForeignKey(Server.__table__.c.guild), primary_key=True
     )
     channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
     message: Mapped[int | None] = mapped_column("message", DiscordId)
@@ -81,7 +82,7 @@ class RegistrationMessage(RegistrationBase):
     __tablename__ = "hs_registration_messages"
 
     guild: Mapped[int] = mapped_column(
-        "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
+        "guild", DiscordId, ForeignKey(Server.__table__.c.guild), primary_key=True
     )
     message: Mapped[int] = mapped_column("message", DiscordId, primary_key=True)
     channel: Mapped[int | None] = mapped_column("channel", DiscordId)

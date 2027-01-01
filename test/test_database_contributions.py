@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
+import discord
 import pytest
 from sqlalchemy import MetaData
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
 from hmwz.database_contracts import (
     DatabaseContribution,
@@ -124,3 +129,76 @@ def test_core_model_package_does_not_export_feature_models() -> None:
         "MemberGameAccount",
         "RegistrationSettings",
     } & set(models.__all__)
+
+
+@pytest.mark.asyncio
+async def test_registration_settings_save_with_composed_metadata() -> None:
+    from hmwz.db.models import Server
+    from hmwz.db.runtime import DatabaseRuntime
+    from hs.registration.repositories.registration_settings import (
+        RegistrationSettingsRepository,
+    )
+
+    database = DatabaseRuntime(make_url("sqlite+aiosqlite:///:memory:"))
+    try:
+        manifest = prepare_database_manifest(BUNDLED_MODULE_DESCRIPTORS)
+        async with database.async_engine.begin() as connection:
+            await connection.run_sync(manifest.metadata.create_all)
+        async with database.session_factory.begin() as session:
+            session.add(Server(guild=1))
+        guild = cast(discord.Guild, SimpleNamespace(id=1, name="Test"))
+        repository = RegistrationSettingsRepository(database)
+
+        assert await repository.upsert(guild=guild, channel_id=2, title="Test")
+        settings = await repository.get(guild=guild, channel_id=2)
+        assert settings is not None
+        assert settings.title == "Test"
+    finally:
+        await database.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model_name", "key"),
+    [
+        ("RegistrationSettings", "channel"),
+        ("RegistrationMessage", "message"),
+        ("HsWzRole", "role"),
+        ("HsWzChannel", "channel"),
+    ],
+)
+async def test_extension_models_resolve_and_enforce_core_foreign_keys(
+    model_name: str, key: str
+) -> None:
+    from hmwz.db.models import Server
+    from hmwz.db.runtime import DatabaseRuntime
+    from hs.registration.models.persistence import (
+        RegistrationMessage,
+        RegistrationSettings,
+    )
+    from hs.wz.models.persistence import HsWzChannel, HsWzRole
+
+    models = {
+        "RegistrationSettings": RegistrationSettings,
+        "RegistrationMessage": RegistrationMessage,
+        "HsWzRole": HsWzRole,
+        "HsWzChannel": HsWzChannel,
+    }
+    database = DatabaseRuntime(make_url("sqlite+aiosqlite:///:memory:"))
+    try:
+        manifest = prepare_database_manifest(BUNDLED_MODULE_DESCRIPTORS)
+        model = models[model_name]
+        copied_table = manifest.metadata.tables[model.__tablename__]
+        referenced_table = next(iter(copied_table.foreign_keys)).column.table
+        assert referenced_table is manifest.metadata.tables["servers"]
+        async with database.async_engine.begin() as connection:
+            await connection.run_sync(manifest.metadata.create_all)
+        async with database.session_factory.begin() as session:
+            session.add(Server(guild=1))
+        async with database.session_factory.begin() as session:
+            session.add(model(guild=1, **{key: 2}))
+        with pytest.raises(IntegrityError):
+            async with database.session_factory.begin() as session:
+                session.add(model(guild=999, **{key: 3}))
+    finally:
+        await database.close()

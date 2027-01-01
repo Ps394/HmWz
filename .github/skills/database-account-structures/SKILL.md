@@ -53,6 +53,9 @@ Alembic-Migrationen die bestehende Namenskonvention konsistent halten.
   Alembic-Version sie tatsächlich bereitstellt.
 - Indizes werden nicht über eine nicht vorhandene Hilfsoperation umbenannt.
   PostgreSQL verwendet dafür `ALTER INDEX`.
+- Fremdschlüssel auf Tabellen anderer Metadaten müssen die tatsächliche
+  SQLAlchemy-Spalte referenzieren, etwa `ForeignKey(Server.__table__.c.guild)`.
+  Die für Alembic zusammengeführte Metadata ersetzt nicht die ORM-Metadata.
 
 ## Bekannte Fehlerquellen
 
@@ -86,6 +89,8 @@ Vor Abschluss prüfen:
 - `hmwz.db.models` exportiert keine Fachmodelle.
 - Repositories importieren ORM-Klassen direkt aus ihrem Modul.
 - Deaktivierte Fachbeiträge erscheinen nicht in der aggregierten Metadata.
+- ORM-Schreibzugriffe auf modulübergreifende Fremdschlüssel funktionieren und
+  die Datenbank weist ungültige Referenzen weiterhin ab.
 
 Fokussierter Lauf:
 
