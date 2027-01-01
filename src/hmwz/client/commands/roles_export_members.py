@@ -12,6 +12,7 @@ import discord
 from discord import Interaction, app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
+from hmwz.i18n import CommandLocalizations, t
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import (
     delete_temporary_message,
@@ -39,7 +40,7 @@ class RolesExportMembersView(EphemeralView):
         self.selected_roles: list[discord.Role] = []
 
         self.role_select: discord.ui.RoleSelect = discord.ui.RoleSelect(
-            placeholder="Rollen auswählen",
+            placeholder=t(context, "hmwz.roles_export.role_placeholder"),
             min_values=0,
             max_values=25,
             row=0,
@@ -48,7 +49,7 @@ class RolesExportMembersView(EphemeralView):
         self.add_item(self.role_select)
 
         export_button: discord.ui.Button = discord.ui.Button(
-            label="Exportieren",
+            label=t(context, "hmwz.roles_export.button.export"),
             style=discord.ButtonStyle.primary,
             row=1,
         )
@@ -56,7 +57,7 @@ class RolesExportMembersView(EphemeralView):
         self.add_item(export_button)
 
         cancel_button: discord.ui.Button = discord.ui.Button(
-            label="Abbrechen",
+            label=t(context, "hmwz.roles_export.button.cancel"),
             style=discord.ButtonStyle.secondary,
             row=1,
         )
@@ -68,7 +69,7 @@ class RolesExportMembersView(EphemeralView):
             return True
         await self.send_temporary_response(
             interaction,
-            "Nur die Person, die diesen Befehl gestartet hat, kann ihn verwenden.",
+            t(interaction, "hmwz.roles_export.error.owner_only"),
         )
         return False
 
@@ -91,7 +92,7 @@ class RolesExportMembersView(EphemeralView):
         if not self.selected_roles:
             await self.send_temporary_response(
                 interaction,
-                "Bitte wähle mindestens eine Rolle aus.",
+                t(interaction, "hmwz.roles_export.error.no_roles"),
             )
             return
 
@@ -103,6 +104,11 @@ class RolesExportMembersView(EphemeralView):
             csv_content = build_roles_export_csv(
                 getattr(self.guild, "members", []),
                 self.selected_roles,
+                headers=(
+                    t(interaction, "hmwz.roles_export.csv.username"),
+                    t(interaction, "hmwz.roles_export.csv.display_name"),
+                    t(interaction, "hmwz.roles_export.csv.count"),
+                ),
             )
             payload = csv_content.encode("utf-8-sig")
             csv_file = discord.File(
@@ -111,7 +117,7 @@ class RolesExportMembersView(EphemeralView):
             )
             await send_temporary_followup(
                 interaction,
-                "Der Rollen-Mitglieder-Export wurde erstellt.",
+                t(interaction, "hmwz.roles_export.success"),
                 file=csv_file,
                 ephemeral=True,
                 delay=None,
@@ -123,7 +129,7 @@ class RolesExportMembersView(EphemeralView):
             )
             await send_temporary_followup(
                 interaction,
-                "Beim Erstellen des Exports ist ein Fehler aufgetreten.",
+                t(interaction, "hmwz.roles_export.error.export_failed"),
                 ephemeral=True,
             )
 
@@ -143,6 +149,12 @@ async def _ensure_members_loaded(guild: discord.Guild) -> None:
 def build_roles_export_csv(
     members: Iterable[discord.Member],
     roles: Iterable[discord.Role],
+    *,
+    headers: tuple[str, str, str] = (
+        "Discord_User",
+        "Member_Anzeigename",
+        "Anzahl",
+    ),
 ) -> str:
     """Build a semicolon-separated member-role matrix."""
     selected_roles = sorted(
@@ -151,10 +163,7 @@ def build_roles_export_csv(
     )
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\n")
-    writer.writerow(
-        ["Discord_User", "Member_Anzeigename", "Anzahl"]
-        + [role.name for role in selected_roles]
-    )
+    writer.writerow([*headers, *(role.name for role in selected_roles)])
 
     selected_role_ids = {role.id for role in selected_roles}
     for member in sorted(
@@ -191,7 +200,11 @@ def build_roles_export_csv(
 @app_commands.command(
     name="roles-export-members",
     description=discord.app_commands.locale_str(
-        "Exportiert Mitglieder anhand ausgewählter Rollen",
+        CommandLocalizations.get("en", {}).get(
+            "command.description.hmwz.roles_export_members",
+            "Export members based on selected roles",
+        ),
+        key="hmwz.roles_export_members.description",
     ),
 )
 async def RolesExportMembers(interaction: Interaction) -> None:
@@ -200,7 +213,7 @@ async def RolesExportMembers(interaction: Interaction) -> None:
     if guild is None:
         await send_temporary_response(
             interaction,
-            "Dieser Befehl kann nur auf einem Server verwendet werden.",
+            t(interaction, "hmwz.roles_export.error.guild_only"),
         )
         return
 
@@ -211,7 +224,7 @@ async def RolesExportMembers(interaction: Interaction) -> None:
     )
     await send_initial_response(
         interaction,
-        "Wähle die Rollen für den Export aus:",
+        t(interaction, "hmwz.roles_export.prompt"),
         view=view,
         ephemeral=True,
     )

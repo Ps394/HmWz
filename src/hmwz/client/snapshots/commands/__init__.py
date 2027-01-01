@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from discord.app_commands import Group, checks, locale_str
 
+from hmwz.i18n import CommandLocalizations
+
 from .config import config
 
 __all__ = ["SnapshotGroup"]
@@ -17,7 +19,11 @@ class SnapshotGroup(Group):
         super().__init__(
             name="snapshot",
             description=locale_str(
-                "Snapshot configuration", key="snapshot.description"
+                CommandLocalizations.get("en", {}).get(
+                    "group.description.hmwz.snapshot",
+                    "Manage snapshot configuration",
+                ),
+                key="hmwz.snapshot.description",
             ),
         )
         self.add_command(config)

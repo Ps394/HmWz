@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ast
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from string import Formatter
 
 import pytest
 
@@ -108,6 +110,82 @@ def test_core_catalogs_use_only_hmwz_namespace() -> None:
 
     assert command["de"].keys() == command["en"].keys()
     assert all("hmwz" in key.split(".") for key in command["de"])
+
+
+def test_core_catalogs_preserve_format_placeholders() -> None:
+    source_directory = Path(__file__).parents[1] / "src" / "hmwz" / "i18n"
+
+    for category in ("runtime", "command"):
+        catalogs = load_translations(source_directory / category)
+        for key in catalogs["de"]:
+            de_fields = {
+                field_name
+                for _, field_name, _, _ in Formatter().parse(catalogs["de"][key])
+                if field_name
+            }
+            en_fields = {
+                field_name
+                for _, field_name, _, _ in Formatter().parse(catalogs["en"][key])
+                if field_name
+            }
+            assert de_fields == en_fields, key
+
+
+def test_core_runtime_translation_references_are_catalogued() -> None:
+    source_directory = Path(__file__).parents[1] / "src" / "hmwz"
+    catalogs = load_translations(source_directory / "i18n" / "runtime")
+    keys = set(catalogs["de"])
+    missing: set[str] = set()
+
+    for path in source_directory.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+            if not isinstance(call.func, ast.Name) or call.func.id != "t":
+                continue
+            if len(call.args) < 2 or not isinstance(call.args[1], ast.Constant):
+                continue
+            key = call.args[1].value
+            if isinstance(key, str) and key not in keys:
+                missing.add(key)
+
+    assert not missing
+
+
+def test_core_locale_str_references_are_catalogued() -> None:
+    source_directory = Path(__file__).parents[1] / "src" / "hmwz"
+    catalogs = load_translations(source_directory / "i18n" / "command")
+    keys = set(catalogs["de"])
+    missing: set[str] = set()
+
+    for path in source_directory.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+            is_locale_str = (
+                isinstance(call.func, ast.Name) and call.func.id == "locale_str"
+            ) or (
+                isinstance(call.func, ast.Attribute) and call.func.attr == "locale_str"
+            )
+            if not is_locale_str:
+                continue
+            key_keyword = next(
+                (keyword.value for keyword in call.keywords if keyword.arg == "key"),
+                None,
+            )
+            assert isinstance(key_keyword, ast.Constant), path
+            key = key_keyword.value
+            assert isinstance(key, str), path
+            suffix = ".description" if key.endswith(".description") else ".name"
+            normalized = key.removesuffix(suffix)
+            candidates = {
+                f"command{suffix}.{normalized}",
+                f"group{suffix}.{normalized}",
+                f"parameter{suffix}.{normalized}",
+                f"choice{suffix}.{normalized}",
+            }
+            if not keys.intersection(candidates):
+                missing.add(key)
+
+    assert not missing
 
 
 def test_bundled_catalog_contributions_are_complete() -> None:

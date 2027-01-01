@@ -6,11 +6,12 @@ from collections.abc import Sequence
 from typing import Literal
 
 import discord
-from discord.app_commands import checks, command
+from discord.app_commands import checks, command, locale_str
 
 
 from hmwz.configuration import MODERATOR_ROLES
 from hmwz.client.snapshots.service import SnapshotService
+from hmwz.i18n import CommandLocalizations, t
 from hmwz.ui.components.entity_selection import EntitySelectionView
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import (
@@ -37,21 +38,23 @@ class SnapshotChannelSettingsView(EntitySelectionView):
         allowed_ids: Sequence[int],
         options: Sequence[discord.SelectOption] | None,
     ) -> None:
-        action_label = "hinzufügen" if action == "add" else "entfernen"
+        context = panel.context
         super().__init__(
             owner_id=panel.owner_id,
             kind="channel",
             allowed_ids=allowed_ids,
             max_selected=min(25, len(allowed_ids)),
-            placeholder=f"Kanäle zum {action_label} auswählen",
-            owner_message="Dieses Setup-Panel gehört einem anderen Moderator.",
-            invalid_message="Die Kanalauswahl ist nicht mehr gültig.",
+            placeholder=t(context, f"hmwz.snapshot.selection.placeholder.{action}"),
+            owner_message=t(context, "hmwz.snapshot.error.owner_only"),
+            invalid_message=t(context, "hmwz.snapshot.error.invalid_selection"),
             options=options,
             timeout=300,
         )
         self.panel = panel
         self.direction = direction
         self.action = action
+        self.save_button.label = t(context, "hmwz.snapshot.button.save")
+        self.cancel_button.label = t(context, "hmwz.snapshot.button.cancel")
         self.save_button.disabled = True
 
     async def on_selection_changed(self, interaction: discord.Interaction) -> None:
@@ -66,25 +69,31 @@ class SnapshotChannelSettingsView(EntitySelectionView):
 
     def selection_embed(self) -> discord.Embed:
         """Render the pending channel selection."""
-        direction_label = "Lesekanäle" if self.direction == "read" else "Schreibkanäle"
-        action_label = "hinzufügen" if self.action == "add" else "entfernen"
+        context = self.panel.context
+        direction_label = t(context, f"hmwz.snapshot.direction.{self.direction}")
+        action_label = t(context, f"hmwz.snapshot.selection.action.{self.action}")
         embed = discord.Embed(
-            title=f"{direction_label} {action_label}",
-            description="Auswahl speichern oder abbrechen, um zum Setup-Panel zurückzukehren.",
+            title=t(
+                context,
+                "hmwz.snapshot.selection.title",
+                direction=direction_label,
+                action=action_label,
+            ),
+            description=t(context, "hmwz.snapshot.selection.description"),
             color=discord.Color.blurple(),
         )
         preview = "\n".join(
             f"<#{channel_id}>" for channel_id in sorted(self.selected_ids)
         )
         embed.add_field(
-            name="Ausgewählte Kanäle",
-            value=preview or "Keine",
+            name=t(context, "hmwz.snapshot.selection.channels"),
+            value=preview or t(context, "hmwz.snapshot.selection.none"),
             inline=False,
         )
         return embed
 
     @discord.ui.button(
-        label="Speichern",
+        label="Save",
         style=discord.ButtonStyle.success,
         custom_id="snapshot_channel_settings_save",
         row=1,
@@ -116,12 +125,12 @@ class SnapshotChannelSettingsView(EntitySelectionView):
             )
         if not success:
             await send_temporary_followup(
-                interaction, "Die Snapshot-Kanäle konnten nicht gespeichert werden."
+                interaction, t(interaction, "hmwz.snapshot.error.save_failed")
             )
         await self.panel.return_from_settings(interaction)
 
     @discord.ui.button(
-        label="Abbrechen",
+        label="Cancel",
         style=discord.ButtonStyle.secondary,
         custom_id="snapshot_channel_settings_cancel",
         row=1,
@@ -142,26 +151,38 @@ class SnapshotChannelSettingsView(EntitySelectionView):
 class SnapshotConfigView(EphemeralView):
     """Owner-locked main panel containing navigation actions only."""
 
-    def __init__(self, service: SnapshotService, owner_id: int) -> None:
+    def __init__(
+        self,
+        service: SnapshotService,
+        owner_id: int,
+        context: discord.Interaction,
+    ) -> None:
         super().__init__(timeout=300)
         self.service = service
         self.owner_id = owner_id
+        self.context = context
         self.notice: str | None = None
+        self.add_read.label = t(context, "hmwz.snapshot.button.add_read")
+        self.remove_read.label = t(context, "hmwz.snapshot.button.remove_read")
+        self.add_write.label = t(context, "hmwz.snapshot.button.add_write")
+        self.remove_write.label = t(context, "hmwz.snapshot.button.remove_write")
+        self.close.label = t(context, "hmwz.snapshot.button.close")
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         """Only allow the moderator who opened the panel."""
         if interaction.user.id == self.owner_id:
             return True
         await self.send_temporary_response(
-            interaction, "Dieses Setup-Panel gehört einem anderen Moderator."
+            interaction, t(interaction, "hmwz.snapshot.error.owner_only")
         )
         return False
 
     async def build_embed(self) -> discord.Embed:
         """Render channel availability and bot permission status."""
         embed = discord.Embed(
-            title="Snapshot-Konfiguration",
-            description=self.notice or "Lese- und Schreibkanäle zentral verwalten.",
+            title=t(self.context, "hmwz.snapshot.config.title"),
+            description=self.notice
+            or t(self.context, "hmwz.snapshot.config.description"),
             color=discord.Color.blurple(),
         )
         for direction in ("read", "write"):
@@ -172,8 +193,10 @@ class SnapshotConfigView(EphemeralView):
                 self._channel_status(channel.channel, direction) for channel in channels
             ]
             embed.add_field(
-                name="Lesekanäle" if direction == "read" else "Schreibkanäle",
-                value="\n".join(lines) if lines else "Keine",
+                name=t(self.context, f"hmwz.snapshot.direction.{direction}"),
+                value="\n".join(lines)
+                if lines
+                else t(self.context, "hmwz.snapshot.selection.none"),
                 inline=False,
             )
         return embed
@@ -208,9 +231,9 @@ class SnapshotConfigView(EphemeralView):
             options = None
         if not allowed_ids:
             message = (
-                "Es sind keine weiteren Textkanäle verfügbar."
+                t(self.context, "hmwz.snapshot.error.no_channels_add")
                 if action == "add"
-                else "Für diese Richtung sind keine Kanäle konfiguriert."
+                else t(self.context, "hmwz.snapshot.error.no_channels_remove")
             )
             await self.send_temporary_response(interaction, message)
             return
@@ -242,7 +265,7 @@ class SnapshotConfigView(EphemeralView):
             )
 
     @discord.ui.button(
-        label="Lesekanäle hinzufügen",
+        label="Add read channels",
         style=discord.ButtonStyle.primary,
         custom_id="snapshot_add_read_channels",
         row=0,
@@ -253,7 +276,7 @@ class SnapshotConfigView(EphemeralView):
         await self.open_settings(interaction, "read", "add")
 
     @discord.ui.button(
-        label="Lesekanäle entfernen",
+        label="Remove read channels",
         style=discord.ButtonStyle.secondary,
         custom_id="snapshot_remove_read_channels",
         row=0,
@@ -264,7 +287,7 @@ class SnapshotConfigView(EphemeralView):
         await self.open_settings(interaction, "read", "remove")
 
     @discord.ui.button(
-        label="Schreibkanäle hinzufügen",
+        label="Add write channels",
         style=discord.ButtonStyle.primary,
         custom_id="snapshot_add_write_channels",
         row=1,
@@ -275,7 +298,7 @@ class SnapshotConfigView(EphemeralView):
         await self.open_settings(interaction, "write", "add")
 
     @discord.ui.button(
-        label="Schreibkanäle entfernen",
+        label="Remove write channels",
         style=discord.ButtonStyle.secondary,
         custom_id="snapshot_remove_write_channels",
         row=1,
@@ -286,7 +309,7 @@ class SnapshotConfigView(EphemeralView):
         await self.open_settings(interaction, "write", "remove")
 
     @discord.ui.button(
-        label="Schließen",
+        label="Close",
         style=discord.ButtonStyle.danger,
         custom_id="snapshot_config_close",
         row=2,
@@ -301,16 +324,20 @@ class SnapshotConfigView(EphemeralView):
     def _channel_label(self, channel_id: int) -> str:
         channel = self.service.guild.get_channel_or_thread(channel_id)
         return (
-            channel.name if channel is not None else f"Nicht verfügbar ({channel_id})"
+            channel.name
+            if channel is not None
+            else f"{t(self.context, 'hmwz.snapshot.channel_status.unavailable')} ({channel_id})"
         )
 
     def _channel_status(self, channel_id: int, direction: Direction) -> str:
         channel = self.service.guild.get_channel_or_thread(channel_id)
         if channel is None:
-            return f"- <#{channel_id}> — nicht verfügbar"
+            status = t(self.context, "hmwz.snapshot.channel_status.unavailable")
+            return f"- <#{channel_id}> — {status}"
         bot_member = self.service.guild.me
         if bot_member is None:
-            return f"- {channel.mention} — Bot nicht verfügbar"
+            status = t(self.context, "hmwz.snapshot.channel_status.bot_unavailable")
+            return f"- {channel.mention} — {status}"
         permissions = channel.permissions_for(bot_member)
         required = (
             permissions.view_channel and permissions.read_message_history
@@ -319,24 +346,38 @@ class SnapshotConfigView(EphemeralView):
             and permissions.send_messages
             and permissions.attach_files
         )
-        status = "bereit" if required else "fehlende Berechtigungen"
+        status = t(
+            self.context,
+            "hmwz.snapshot.channel_status.ready"
+            if required
+            else "hmwz.snapshot.channel_status.missing_permissions",
+        )
         return f"- {channel.mention} — {status}"
 
 
 @checks.has_any_role(*MODERATOR_ROLES)
-@command(name="config", description="Snapshot-Lese- und Schreibkanäle konfigurieren")
+@command(
+    name="config",
+    description=locale_str(
+        CommandLocalizations.get("en", {}).get(
+            "command.description.hmwz.snapshot.config",
+            "Configure snapshot read and write channels",
+        ),
+        key="hmwz.snapshot.config.description",
+    ),
+)
 async def config(interaction: discord.Interaction) -> None:
     """Open the central snapshot channel panel."""
     guild = interaction.guild
     get_snapshot_service = getattr(interaction.client, "get_snapshot_service", None)
     if guild is None or get_snapshot_service is None:
         await interaction.response.send_message(
-            "Die Snapshot-Konfiguration ist nur auf Servern verfügbar.",
+            t(interaction, "hmwz.snapshot.error.guild_only"),
             ephemeral=True,
         )
         return
     service: SnapshotService = get_snapshot_service(guild)
-    view = SnapshotConfigView(service, interaction.user.id)
+    view = SnapshotConfigView(service, interaction.user.id, interaction)
     await send_initial_response(
         interaction,
         embed=await view.build_embed(),

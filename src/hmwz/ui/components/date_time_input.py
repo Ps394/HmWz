@@ -38,14 +38,14 @@ class DateTimeInput:
         self._initial_date = local.strftime("%Y-%m-%d") if local is not None else None
         self._initial_time = local.strftime("%H:%M") if local is not None else None
         self.date_input: discord.ui.TextInput = discord.ui.TextInput(
-            label=f"{label} – {t(context, 'ui.datetime.date')}"[:45],
+            label=f"{label} – {t(context, 'hmwz.ui.datetime.date')}"[:45],
             placeholder=t(context, "hmwz.ui.datetime.date_placeholder")[:100],
             default=self._initial_date,
             required=required,
             max_length=10,
         )
         self.time_input: discord.ui.TextInput = discord.ui.TextInput(
-            label=f"{label} – {t(context, 'ui.datetime.time')}"[:45],
+            label=f"{label} – {t(context, 'hmwz.ui.datetime.time')}"[:45],
             placeholder=t(
                 context, "hmwz.ui.datetime.time_placeholder", timezone=timezone_name
             )[:100],

@@ -1,7 +1,10 @@
 {
   "command.description.hmwz.about": "Über den Bot",
   "command.description.hmwz.purge": "Löscht bis zu 500 Nachrichten im aktuellen Kanal",
+  "command.description.hmwz.roles_export_members": "Exportiert Mitglieder anhand ausgewählter Rollen",
   "command.description.hmwz.set_timezone": "Legt die für diesen Server verwendete Zeitzone fest",
+  "command.description.hmwz.snapshot.config": "Lese- und Schreibkanäle für Snapshots konfigurieren",
+  "group.description.hmwz.snapshot": "Snapshot-Konfiguration verwalten",
   "parameter.description.hmwz.ephemeral": "Festlegen, ob die Antwort privat sein soll (Standard: true)",
   "parameter.description.hmwz.purge.ignore_bots": "Nachrichten von Bots überspringen (Standard: true)",
   "parameter.description.hmwz.purge.ignore_pinned": "Angepinnte Nachrichten überspringen (Standard: true)",
