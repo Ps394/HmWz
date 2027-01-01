@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import discord
 import pytest
@@ -67,11 +69,82 @@ def test_hmwz_core_commands_are_a_descriptor_contribution() -> None:
 
     assert {item.key for item in HMWZ_CORE_DESCRIPTOR.commands} == {
         "about-bot",
+        "help",
         "purge",
         "roles-export-members",
         "set-timezone",
         "snapshot",
     }
+
+
+@pytest.mark.asyncio
+async def test_core_help_is_registered_on_the_command_tree() -> None:
+    from hmwz.modules.bundled import HMWZ_CORE_DESCRIPTOR
+
+    registry = ModuleRegistry()
+    registry.bootstrap((HMWZ_CORE_DESCRIPTOR,))
+    client = Client(module_registry=registry)
+
+    await client.register_commands()
+
+    assert client.CommandTree.get_command("help") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "title", "description_fragment"),
+    [
+        ("de", "HmWz-Hilfe", "modularer Discord-Bot"),
+        ("en-US", "HmWz help", "modular Discord bot"),
+    ],
+)
+async def test_help_shows_localized_core_commands_privately(
+    monkeypatch: pytest.MonkeyPatch,
+    locale: str,
+    title: str,
+    description_fragment: str,
+) -> None:
+    from hmwz.client.commands import Help
+    from hmwz.i18n import RuntimeLocalizations
+    from hmwz.i18n.loader import load_translations
+    from hmwz.modules.bundled import HMWZ_CORE_DESCRIPTOR
+
+    directory = Path(__file__).parents[1] / "src" / "hmwz" / "i18n" / "runtime"
+    for language, catalog in load_translations(directory).items():
+        monkeypatch.setitem(RuntimeLocalizations, language, catalog)
+
+    send_message = AsyncMock()
+    interaction = cast(
+        discord.Interaction,
+        SimpleNamespace(
+            locale=locale,
+            response=SimpleNamespace(send_message=send_message),
+        ),
+    )
+
+    await Help.callback(interaction)
+
+    send_message.assert_awaited_once()
+    kwargs = send_message.await_args.kwargs
+    assert kwargs["ephemeral"] is True
+    embed = kwargs["embed"]
+    assert isinstance(embed, discord.Embed)
+    assert embed.title == title
+    assert embed.description is not None
+    assert description_fragment in embed.description
+    fields = {field.name: field.value for field in embed.fields}
+    assert set(fields) == {
+        "/purge",
+        "/roles-export-members",
+        "/set-timezone",
+        "/snapshot config",
+    }
+    assert {name[1:].split()[0] for name in fields} == {
+        item.key
+        for item in HMWZ_CORE_DESCRIPTOR.commands
+        if item.key not in {"help", "about-bot"}
+    }
+    assert all(value and not value.startswith("hmwz.") for value in fields.values())
 
 
 @pytest.mark.asyncio

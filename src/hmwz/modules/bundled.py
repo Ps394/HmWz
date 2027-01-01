@@ -8,6 +8,7 @@ HMWZ_CORE_DESCRIPTOR = ModuleDescriptor(
     version="0.1.0",
     commands=(
         Contribution(key="about-bot", value="hmwz.client.commands:AboutBot"),
+        Contribution(key="help", value="hmwz.client.commands:Help"),
         Contribution(key="purge", value="hmwz.client.commands:Purge"),
         Contribution(
             key="roles-export-members",

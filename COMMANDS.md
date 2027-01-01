@@ -35,7 +35,7 @@ Befehl verhindern.
 Die Gruppen `/registration` und `/wz` prüfen das jeweilige gemeinsame Rechtebündel
 für ihre Commands. Daher benötigen diese Gruppen auch Rechte, die nur einzelne
 Funktionen wie Rollenänderungen, Kanalverwaltung oder Dateianhänge verwenden.
-Für `/about-bot`, `/account` und `/set-timezone` ist kein eigenes
+Für `/about-bot`, `/help`, `/account` und `/set-timezone` ist kein eigenes
 Bot-Berechtigungsbündel hinterlegt. Der Bot muss im jeweiligen Kontext
 Interaktionsantworten senden können.
 
@@ -54,6 +54,11 @@ der Rollen stehen, die der Bot zuweisen oder entfernen soll. Eine Rolle kann
 keine gleichrangigen oder höher stehenden Rollen verwalten.
 
 ## Allgemeine Commands
+
+### `/help`
+
+Zeigt privat eine kurze Beschreibung von HmWz und den Core-Commands an.
+Commands aktivierter Erweiterungen sind nicht enthalten.
 
 ### `/about-bot`
 

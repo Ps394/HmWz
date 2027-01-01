@@ -1,0 +1,89 @@
+---
+name: database-account-structures
+description: Regeln für snake_case-Datenbankstrukturen, Alembic-Migrationen und die kanonischen Member- und Account-Felder im HmDcBot.
+---
+
+# Datenbankstrukturen und Accounts
+
+## Zweck
+
+Bei Änderungen an Datenbanktabellen, Spalten, SQLAlchemy-Modellen oder
+Alembic-Migrationen die bestehende Namenskonvention konsistent halten.
+
+## Kontext
+
+- SQLAlchemy-Modelle liegen in `src/hmwz/db/models/core.py`.
+- Alembic-Migrationen liegen in `alembic/versions/`.
+- PostgreSQL ist der bevorzugte Produktionsstand.
+- SQLite wird für Entwicklung und schnelle Tests verwendet.
+- Alte SQL-Legacy-Migrationsmuster sind obsolet und werden nicht erweitert.
+
+## Vorgehensweise
+
+1. SQLAlchemy-Tabellen und Spalten als snake_case definieren.
+2. Bestehende Datenbanken ausschließlich über eine Alembic-Revision ändern.
+3. Tabellen mit `op.rename_table` umbenennen.
+4. Spalten mit `op.alter_column` umbenennen.
+5. Indizes mit datenbankspezifischem SQL umbenennen.
+6. ORM-Repositories auf die neuen Python-Attribute und physischen Namen prüfen.
+7. Änderungen mit PostgreSQL- und SQLite-Tests verifizieren.
+8. Fachmodelle über einen `DatabaseContribution` des Moduldeskriptors
+   beitragen; `hmwz.db.models` enthält ausschließlich HmWz-eigene Modelle.
+9. Aktive Modulmetadata in Alembic zu einer Arbeitsmetadata zusammenführen,
+   ohne `Base.metadata` des HmWz-Cores zu verändern.
+
+## Technische Regeln
+
+- Tabellen- und Spaltennamen verwenden snake_case.
+- Discord-Benutzer werden kanonisch geführt:
+  - `member`: Discord-Benutzer-ID
+  - `member_name`: Discord-Benutzername
+  - `member_display_name`: Discord-Anzeigename
+- Ingame-Accounts werden kanonisch geführt:
+  - `account`: Account-ID
+  - `account_name`: Accountname
+- Die Account-ID darf derzeit nicht als fachliche Verifikation verwendet werden.
+- `account_name` und nicht `account` enthält den primären Accountnamen.
+- Neue Migrationen müssen wiederholbar und reversibel sein.
+- Alembic-Funktionen dürfen nur verwendet werden, wenn die installierte
+  Alembic-Version sie tatsächlich bereitstellt.
+- Indizes werden nicht über eine nicht vorhandene Hilfsoperation umbenannt.
+  PostgreSQL verwendet dafür `ALTER INDEX`.
+
+## Bekannte Fehlerquellen
+
+- Eine Umbenennung von `account` in `account_name` kann versehentlich die
+  neue Account-ID mit dem Accountnamen verwechseln.
+- Bestehende ORM-Referenzen können weiter auf entfernte Attribute wie
+  `game_account`, `display_name`, `member_id` oder `account_id` zeigen.
+- Alte Repository-Migrationen dürfen nicht mit neuen Alembic-Migrationen
+  vermischt werden.
+- PostgreSQL-Indexnamen müssen nach einer Umbenennung geprüft werden.
+- SQLite-Tests dürfen Legacy-Namen nicht als neue Sollstruktur voraussetzen.
+- Fachpakete dürfen beim Import ihrer Deskriptoren keine Lifecycle-Klassen oder
+  ORM-Modelle laden; Beiträge verwenden dafür lazy `module:attribute`-Referenzen.
+- Legacy-Tabellennamen werden vom fachlichen Modulbeitrag geliefert. Die
+  generische Datenbanklaufzeit enthält keine Hades-Star-Tabellennamen.
+
+## Validierung
+
+Vor Abschluss prüfen:
+
+- `hatch run alembic heads` zeigt genau einen Head.
+- Die Datenbanktests bestehen für snake_case-Schemas.
+- Die Alembic-Revision ist auf SQLite wiederholbar.
+- PostgreSQL-Indexumbenennungen verwenden gültige SQL-Anweisungen.
+- Keine Produktivquelle enthält noch erforderliche PascalCase-Bezüge.
+- `hmwz.db.models` exportiert keine Fachmodelle.
+- Repositories importieren ORM-Klassen direkt aus ihrem Modul.
+- Deaktivierte Fachbeiträge erscheinen nicht in der aggregierten Metadata.
+
+Fokussierter Lauf:
+
+```powershell
+hatch run pytest -o addopts='' -q test/test_database_schema.py test/test_repositories.py test/test_postgres_db.py::test_dashboard_migration_applies_pending_revision_and_is_repeatable
+```
+
+## Offene Punkte
+
+- Die aktuelle Account-ID wird in einem späteren Verifikationstask verwendet.

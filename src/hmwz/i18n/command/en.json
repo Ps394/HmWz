@@ -1,5 +1,6 @@
 {
   "command.description.hmwz.about": "Information about the bot and its features",
+  "command.description.hmwz.help": "Show help for the bot and its core commands",
   "command.description.hmwz.purge": "Delete up to 500 messages in the current channel",
   "command.description.hmwz.roles_export_members": "Export members based on selected roles",
   "command.description.hmwz.set_timezone": "Set the timezone used by this server",

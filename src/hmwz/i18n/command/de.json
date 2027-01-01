@@ -1,5 +1,6 @@
 {
   "command.description.hmwz.about": "Über den Bot",
+  "command.description.hmwz.help": "Zeigt Hilfe zum Bot und seinen Core-Commands",
   "command.description.hmwz.purge": "Löscht bis zu 500 Nachrichten im aktuellen Kanal",
   "command.description.hmwz.roles_export_members": "Exportiert Mitglieder anhand ausgewählter Rollen",
   "command.description.hmwz.set_timezone": "Legt die für diesen Server verwendete Zeitzone fest",

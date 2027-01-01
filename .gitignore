@@ -11,7 +11,6 @@
 
 dashboard/dashboard-dev.sqlite3
 
-.github/
 
 env/
 *.egg-info/
