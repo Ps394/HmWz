@@ -128,33 +128,37 @@ async def test_help_shows_localized_core_commands_privately(
     send_message.assert_awaited_once()
     kwargs = send_message.await_args.kwargs
     assert kwargs["ephemeral"] is True
-    embed = kwargs["embed"]
-    assert isinstance(embed, discord.Embed)
-    assert embed.title == title
-    assert embed.description is not None
-    assert description_fragment in embed.description
-    fields = {field.name: field.value for field in embed.fields}
-    assert set(fields) == {
+    embeds = kwargs["embeds"]
+    assert len(embeds) == 5
+    assert all(isinstance(embed, discord.Embed) for embed in embeds)
+    overview = embeds[0]
+    assert overview.title == title
+    assert overview.description is not None
+    assert description_fragment in overview.description
+    descriptions = {embed.title: embed.description for embed in embeds[1:]}
+    assert set(descriptions) == {
         "/purge",
         "/roles-export-members",
         "/set-timezone",
         "/snapshot config",
     }
-    assert {name[1:].split()[0] for name in fields} == {
+    assert {name[1:].split()[0] for name in descriptions} == {
         item.key
         for item in HMWZ_CORE_DESCRIPTOR.commands
         if item.key not in {"help", "about-bot"}
     }
-    assert all(value and not value.startswith("hmwz.") for value in fields.values())
+    assert all(
+        value and not value.startswith("hmwz.") for value in descriptions.values()
+    )
     assert all(
         value
         and value.count("\n\n") >= 2
         and f"\n\n{permissions_heading}\n" in value
-        and len(value) <= 1024
-        for value in fields.values()
+        and len(value) <= 4096
+        for value in descriptions.values()
     )
     assert all(
-        option in fields["/purge"]
+        option in descriptions["/purge"]
         for option in (
             "`limit`",
             "500",
@@ -163,9 +167,9 @@ async def test_help_shows_localized_core_commands_privately(
             "`ephemeral`",
         )
     )
-    assert "CSV" in fields["/roles-export-members"]
-    assert "`Europe/Berlin`" in fields["/set-timezone"]
-    assert len(embed) <= 6000
+    assert "CSV" in descriptions["/roles-export-members"]
+    assert "`Europe/Berlin`" in descriptions["/set-timezone"]
+    assert sum(map(len, embeds)) <= 6000
 
 
 @pytest.mark.asyncio
