@@ -147,7 +147,10 @@ async def test_help_shows_localized_core_commands_privately(
     }
     assert all(value and not value.startswith("hmwz.") for value in fields.values())
     assert all(
-        value and "\n" in value and permissions_heading in value and len(value) <= 1024
+        value
+        and value.count("\n\n") >= 2
+        and f"\n\n{permissions_heading}\n" in value
+        and len(value) <= 1024
         for value in fields.values()
     )
     assert all(

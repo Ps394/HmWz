@@ -12,7 +12,9 @@ Alembic-Migrationen die bestehende Namenskonvention konsistent halten.
 
 ## Kontext
 
-- SQLAlchemy-Modelle liegen in `src/hmwz/db/models/core.py`.
+- HmWz-eigene SQLAlchemy-Modelle liegen in `src/hmwz/db/models/core.py`.
+- Fachmodelle liegen bei ihren Modulen unter `src/hs` und werden über
+  `DatabaseContribution` des Erweiterungsdeskriptors eingebunden.
 - Alembic-Migrationen liegen in `alembic/versions/`.
 - PostgreSQL ist der bevorzugte Produktionsstand.
 - SQLite wird für Entwicklung und schnelle Tests verwendet.
@@ -81,9 +83,13 @@ Vor Abschluss prüfen:
 Fokussierter Lauf:
 
 ```powershell
-hatch run pytest -o addopts='' -q test/test_database_schema.py test/test_repositories.py test/test_postgres_db.py::test_dashboard_migration_applies_pending_revision_and_is_repeatable
+hatch run pytest -o addopts='' -q test/test_database_contributions.py test/test_account_schema_startup.py
 ```
 
 ## Offene Punkte
 
 - Die aktuelle Account-ID wird in einem späteren Verifikationstask verwendet.
+- Im aktuellen Checkout gibt es keine dedizierte Suite für frische und
+  wiederholte Alembic-Upgrades oder PostgreSQL-Migrationen. Diese Prüfungen
+  müssen separat erfolgen, bevor die Migrationsakzeptanz als vollständig
+  verifiziert gilt.

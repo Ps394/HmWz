@@ -68,6 +68,36 @@ Das Paket `hm_models` wird entfernt. Fachmodelle gehören in ihr Modul.
 | 6 | [08-remove-hm-models.md](08-remove-hm-models.md) | Task 05 | Ja, nach Task 05 |
 | 7 | [09-hmwz-architecture-validation.md](09-hmwz-architecture-validation.md) | Alle vorherigen Tasks | Nein |
 
+## Kontrollierter Projektstatus
+
+Stand: 2027-01-01. Der Status unterscheidet vorhandene Implementierung von
+vollständig geprüften Akzeptanzkriterien.
+
+| Task | Status | Kontrollbefund und offene Prüfung |
+| --- | --- | --- |
+| 00 | Umsetzung geprüft | Descriptor, Registry und Bootstrap sind vorhanden. Vertrags- und Architekturtests bestehen. |
+| 01 | Umsetzung geprüft | Konfigurationsbeiträge sind vorhanden. Konfigurationstests bestehen. |
+| 02 | Umsetzung geprüft | I18n-Beiträge sind vorhanden. I18n-Tests bestehen. |
+| 03 | Umsetzung geprüft | API-Routerbeiträge sind vorhanden. API-Tests bestehen. |
+| 04 | Umsetzung geprüft | Emoji-Beiträge sind vorhanden. Emoji-Tests bestehen. |
+| 05 | Umsetzung vorhanden, Migrationstests offen | Datenbankbeiträge und ein Alembic-Head sind vorhanden. Frische und wiederholte SQLite-Upgrades sowie PostgreSQL-Migrationen wurden in dieser Kontrolle nicht geprüft. |
+| 06 | Umsetzung geprüft | Die Clientkomposition ist descriptorbasiert. Die aktuelle Testsuite und Typprüfung bestehen. |
+| 07 | Zielarchitektur umgesetzt, Paketprüfung offen | `hs` liegt als Top-Level-Paket unter `src/hs`. Tests decken die Legacy-Aktivierung und abgewiesene Teilkombinationen ab. Wheel-Build und Installation wurden nicht geprüft. Die ursprüngliche Pfadannahme in Task 07 ist durch [HadesStar-Erweiterung.md](../HadesStar-Erweiterung.md) weiterentwickelt worden. |
+| 08 | Abgeschlossen | Das Kontrollergebnis und der fokussierte Architekturtest sind in [08-remove-hm-models.md](08-remove-hm-models.md) dokumentiert. |
+| 09 | In Bearbeitung | Die Formatprüfung meldet 26 unformatierte Dateien. Frische und wiederholte SQLite-Upgrades, PostgreSQL-Migrationen und der installierte Wheel-Startweg sind noch offen. |
+
+Letzte lokale Prüfungen:
+
+- `hatch run pytest -o addopts='' -q`: 92 bestanden, 3 Warnungen.
+- `hatch run lint`: bestanden.
+- `hatch run typecheck`: bestanden.
+- `hatch run format-check`: fehlgeschlagen, 26 Dateien würden formatiert.
+- `hatch run alembic heads`: genau ein Head, `d2c4e7a9f1b3`.
+
+Damit sind die Beitragsmechanismen und die Architekturtests im aktuellen
+Checkout funktionsfähig. Der Gesamtauftrag bleibt bis zur Formatkorrektur und
+den ausstehenden Datenbank- und Wheel-Prüfungen offen.
+
 `08-remove-hm-models.md` ist bewusst klein. `hm_models` ist leer und darf
 ersatzlos entfallen.
 
