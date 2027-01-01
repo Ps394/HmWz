@@ -92,10 +92,10 @@ async def test_core_help_is_registered_on_the_command_tree() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("locale", "title", "description_fragment"),
+    ("locale", "title", "description_fragment", "permissions_heading"),
     [
-        ("de", "HmWz-Hilfe", "modularer Discord-Bot"),
-        ("en-US", "HmWz help", "modular Discord bot"),
+        ("de", "HmWz-Hilfe", "modularer Discord-Bot", "**Berechtigungen**"),
+        ("en-US", "HmWz help", "modular Discord bot", "**Permissions**"),
     ],
 )
 async def test_help_shows_localized_core_commands_privately(
@@ -103,6 +103,7 @@ async def test_help_shows_localized_core_commands_privately(
     locale: str,
     title: str,
     description_fragment: str,
+    permissions_heading: str,
 ) -> None:
     from hmwz.client.commands import Help
     from hmwz.i18n import RuntimeLocalizations
@@ -145,6 +146,23 @@ async def test_help_shows_localized_core_commands_privately(
         if item.key not in {"help", "about-bot"}
     }
     assert all(value and not value.startswith("hmwz.") for value in fields.values())
+    assert all(
+        value and "\n" in value and permissions_heading in value and len(value) <= 1024
+        for value in fields.values()
+    )
+    assert all(
+        option in fields["/purge"]
+        for option in (
+            "`limit`",
+            "500",
+            "`ignore_bots`",
+            "`ignore_pinned`",
+            "`ephemeral`",
+        )
+    )
+    assert "CSV" in fields["/roles-export-members"]
+    assert "`Europe/Berlin`" in fields["/set-timezone"]
+    assert len(embed) <= 6000
 
 
 @pytest.mark.asyncio
