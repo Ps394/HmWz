@@ -19,10 +19,10 @@ _logger = logging.getLogger(__name__)
 class RegistrationRoleRepository(SessionRepository):
     """Store registration role settings for guild channels."""
 
-    table_name = "registration_roles"
+    table_name = "hs_registration_roles"
     model_type = RegistrationRole
     legacy_table_name = "Roles"
-    settings_table_name = "registration_settings"
+    settings_table_name = "hs_registration_settings"
 
     @dataclass(frozen=True)
     class TableCols:

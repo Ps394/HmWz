@@ -21,7 +21,7 @@ _logger = logging.getLogger(__name__)
 class RegistrationSettingsRepository(SessionRepository):
     """Store registration channel settings for each guild."""
 
-    table_name = "registration_settings"
+    table_name = "hs_registration_settings"
     model_type = RegistrationSettings
 
     def __init__(self, database: object):

@@ -21,10 +21,10 @@ _logger = logging.getLogger(__name__)
 class MemberRegistrationRepository(SessionRepository):
     """Store member registrations scoped to a guild and channel."""
 
-    table_name = "registration_members"
+    table_name = "hs_registration_members"
     model_type = RegistrationMember
     legacy_table_name: str | None = "Registrations_Member"
-    settings_table_name = "registration_settings"
+    settings_table_name = "hs_registration_settings"
 
     @dataclass(frozen=True)
     class TableCols:

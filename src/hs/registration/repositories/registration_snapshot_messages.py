@@ -20,7 +20,7 @@ _logger = logging.getLogger(__name__)
 class RegistrationSnapshotMessageRepository(SessionRepository):
     """Store snapshot message IDs by source and destination channel."""
 
-    table_name = "registration_snapshot_messages"
+    table_name = "hs_registration_snapshot_messages"
     model_type = RegistrationSnapshotMessage
 
     @dataclass(frozen=True)
@@ -30,8 +30,8 @@ class RegistrationSnapshotMessageRepository(SessionRepository):
     @property
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
-        return """
-        CREATE TABLE IF NOT EXISTS registration_snapshot_messages (
+        return f"""
+        CREATE TABLE IF NOT EXISTS {self.table_name} (
             guild INTEGER NOT NULL,
             source_channel INTEGER NOT NULL,
             destination_channel INTEGER NOT NULL,

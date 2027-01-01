@@ -17,7 +17,7 @@ metadata = RegistrationBase.metadata
 class RegistrationSettings(RegistrationBase):
     """Configuration for one registration channel."""
 
-    __tablename__ = "registration_settings"
+    __tablename__ = "hs_registration_settings"
 
     guild: Mapped[int] = mapped_column(
         "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
@@ -34,7 +34,7 @@ class RegistrationSettings(RegistrationBase):
 class RegistrationRole(RegistrationBase):
     """Role selectable in a registration channel."""
 
-    __tablename__ = "registration_roles"
+    __tablename__ = "hs_registration_roles"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     role: Mapped[int] = mapped_column("role", DiscordId, primary_key=True)
@@ -50,7 +50,7 @@ class RegistrationRole(RegistrationBase):
 class RegistrationMember(RegistrationBase):
     """Member registration for one game account and role."""
 
-    __tablename__ = "registration_members"
+    __tablename__ = "hs_registration_members"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column(
@@ -78,7 +78,7 @@ class RegistrationMember(RegistrationBase):
 class RegistrationMessage(RegistrationBase):
     """Registration message metadata."""
 
-    __tablename__ = "registration_messages"
+    __tablename__ = "hs_registration_messages"
 
     guild: Mapped[int] = mapped_column(
         "guild", DiscordId, ForeignKey("servers.guild"), primary_key=True
@@ -92,7 +92,7 @@ class RegistrationMessage(RegistrationBase):
 class RegistrationEventChannel(RegistrationBase):
     """Destination channel for registration event snapshots."""
 
-    __tablename__ = "registration_snapshot_channel"
+    __tablename__ = "hs_registration_snapshot_channel"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column("channel", DiscordId, nullable=False)
@@ -101,7 +101,7 @@ class RegistrationEventChannel(RegistrationBase):
 class RegistrationSnapshotMessage(RegistrationBase):
     """Posted snapshot message for a source and destination channel."""
 
-    __tablename__ = "registration_snapshot_messages"
+    __tablename__ = "hs_registration_snapshot_messages"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     source_channel: Mapped[int] = mapped_column(

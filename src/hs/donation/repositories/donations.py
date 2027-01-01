@@ -44,9 +44,9 @@ _logger = logging.getLogger(__name__)
 class DonationRepository(SessionRepository):
     """Stores channel setup and donation entries."""
 
-    channel_table_name = "donation_channels"
-    type_table_name = "donation_channel_types"
-    entry_table_name = "donations"
+    channel_table_name = "hs_donation_channels"
+    type_table_name = "hs_donation_channel_types"
+    entry_table_name = "hs_donations"
     model_type = DonationChannelRecord
 
     def __init__(self, database: object) -> None:

@@ -17,7 +17,7 @@ metadata = DonationBase.metadata
 class DonationChannel(DonationBase):
     """Configuration and message IDs for one donation channel."""
 
-    __tablename__ = "donation_channels"
+    __tablename__ = "hs_donation_channels"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
@@ -58,7 +58,7 @@ class DonationChannel(DonationBase):
 class DonationType(DonationBase):
     """Donation input configuration for a channel."""
 
-    __tablename__ = "donation_channel_types"
+    __tablename__ = "hs_donation_channel_types"
 
     guild: Mapped[int] = mapped_column("guild", DiscordId, primary_key=True)
     channel: Mapped[int] = mapped_column("channel", DiscordId, primary_key=True)
@@ -77,7 +77,7 @@ class DonationType(DonationBase):
 class Donation(DonationBase):
     """One member donation entry."""
 
-    __tablename__ = "donations"
+    __tablename__ = "hs_donations"
     __table_args__ = (Index("ix_donations_guild_channel", "guild", "channel", "id"),)
 
     id: Mapped[int] = mapped_column("id", Integer, primary_key=True, autoincrement=True)

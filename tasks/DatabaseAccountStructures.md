@@ -14,6 +14,14 @@ Die projektspezifische Umsetzung und Validierung ist im Skill
 ## Datenbankstrukturen anpassen
 Die Datenbankstruktur muss angepasst werden um eine konsitente Namensgebung einzuhalten.
 
+- Tabellen der Hades-Star-Erweiterung tragen das Präfix `hs_`. Die Bestandsnamen
+  `game_accounts`, `donation_channels`, `donation_channel_types`, `donations`
+  und `registration_*` werden per neuer Alembic-Revision in `hs_accounts`,
+  `hs_donation_*` und `hs_registration_*` umbenannt. HmWz-Core-Tabellen bleiben
+  neutral.
+- Historische Alembic-Revisionen und der nachfolgende Datenbankdump bleiben
+  unverändert. Die Tabellen werden datenbewahrend umbenannt.
+
 - Einzuhaltende Namenskonvention: snake-case
   - Tabellennamen und Strukturen sind dahin gehend anzupassen
   - die Anpassungen müssen vollumfänglich geprüft werden, weil kritisch

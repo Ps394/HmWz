@@ -17,7 +17,7 @@ metadata = AccountBase.metadata
 class MemberGameAccount(AccountBase):
     """Game account owned by a Discord guild member."""
 
-    __tablename__ = "game_accounts"
+    __tablename__ = "hs_accounts"
     __table_args__ = (
         UniqueConstraint(
             "guild",

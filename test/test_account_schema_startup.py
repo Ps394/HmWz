@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import event, inspect, select, text
 from sqlalchemy.engine import make_url
 
 from hmwz.db.runtime import DatabaseRuntime
@@ -96,6 +96,72 @@ async def test_unmanaged_legacy_accounts_are_migrated() -> None:
                 "game-id",
                 True,
             )
+    finally:
+        await database.close()
+
+
+@pytest.mark.asyncio
+async def test_unmanaged_game_accounts_table_is_renamed_without_data_loss() -> None:
+    database = DatabaseRuntime(make_url("sqlite+aiosqlite:///:memory:"))
+    try:
+        async with database.async_engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "CREATE TABLE game_accounts ("
+                    "guild INTEGER NOT NULL, member INTEGER NOT NULL, "
+                    "member_name TEXT NOT NULL DEFAULT '', "
+                    "member_display_name TEXT NOT NULL DEFAULT '', "
+                    "account TEXT, account_name TEXT COLLATE NOCASE NOT NULL, "
+                    "is_main BOOLEAN NOT NULL DEFAULT FALSE, "
+                    "PRIMARY KEY (guild, member, account_name))"
+                )
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO game_accounts "
+                    "(guild, member, account_name, is_main) "
+                    "VALUES (1, 2, 'Alpha', TRUE)"
+                )
+            )
+
+        repository = MemberGameAccountRepository(database)
+        assert await repository.migrate_schema()
+        async with database.async_engine.connect() as connection:
+            table_names = await connection.run_sync(
+                lambda sync: set(inspect(sync).get_table_names())
+            )
+        assert "hs_accounts" in table_names
+        assert "game_accounts" not in table_names
+        async with database.session_factory() as session:
+            rows = (await session.scalars(select(MemberGameAccount))).all()
+            assert [(row.account_name, row.is_main) for row in rows] == [
+                ("Alpha", True)
+            ]
+    finally:
+        await database.close()
+
+
+@pytest.mark.asyncio
+async def test_unmanaged_account_migration_rejects_ambiguous_tables(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    database = DatabaseRuntime(make_url("sqlite+aiosqlite:///:memory:"))
+    try:
+        async with database.async_engine.begin() as connection:
+            await connection.execute(
+                text("CREATE TABLE game_accounts (id INTEGER PRIMARY KEY)")
+            )
+            await connection.execute(
+                text("CREATE TABLE hs_accounts (id INTEGER PRIMARY KEY)")
+            )
+
+        assert not await MemberGameAccountRepository(database).migrate_schema()
+        assert "legacy and current tables coexist" in caplog.text
+        async with database.async_engine.connect() as connection:
+            table_names = await connection.run_sync(
+                lambda sync: set(inspect(sync).get_table_names())
+            )
+        assert {"game_accounts", "hs_accounts"} <= table_names
     finally:
         await database.close()
 

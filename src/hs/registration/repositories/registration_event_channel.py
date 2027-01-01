@@ -20,7 +20,7 @@ _logger = logging.getLogger(__name__)
 class RegistrationSnapshotChannelRepository(SessionRepository):
     """Store each guild's registration snapshot destination channel."""
 
-    table_name = "registration_snapshot_channel"
+    table_name = "hs_registration_snapshot_channel"
     legacy_table_name = "Registration_Event_Channel"
     model_type = RegistrationEventChannel
 

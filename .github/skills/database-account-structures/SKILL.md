@@ -37,6 +37,8 @@ Alembic-Migrationen die bestehende Namenskonvention konsistent halten.
 ## Technische Regeln
 
 - Tabellen- und Spaltennamen verwenden snake_case.
+- Alle Hades-Star-eigenen Tabellen tragen das Präfix `hs_`, einschließlich
+  Accounts, Donation und Registration. HmWz-Core-Tabellen bleiben neutral.
 - Discord-Benutzer werden kanonisch geführt:
   - `member`: Discord-Benutzer-ID
   - `member_name`: Discord-Benutzername
@@ -66,6 +68,9 @@ Alembic-Migrationen die bestehende Namenskonvention konsistent halten.
   ORM-Modelle laden; Beiträge verwenden dafür lazy `module:attribute`-Referenzen.
 - Legacy-Tabellennamen werden vom fachlichen Modulbeitrag geliefert. Die
   generische Datenbanklaufzeit enthält keine Hades-Star-Tabellennamen.
+- Umbenennungen von `game_accounts`, Donation- und Registration-Tabellen müssen
+  über eine neue Alembic-Revision erfolgen. Bestehende Revisionen werden nicht
+  rückwirkend geändert.
 
 ## Validierung
 
@@ -73,6 +78,8 @@ Vor Abschluss prüfen:
 
 - `hatch run alembic heads` zeigt genau einen Head.
 - Die Datenbanktests bestehen für snake_case-Schemas.
+- Die Hs-Metadata enthält `hs_accounts`, `hs_donation_*` und
+  `hs_registration_*`, nicht mehr die alten unpräfigierten Namen.
 - Die Alembic-Revision ist auf SQLite wiederholbar.
 - PostgreSQL-Indexumbenennungen verwenden gültige SQL-Anweisungen.
 - Keine Produktivquelle enthält noch erforderliche PascalCase-Bezüge.
@@ -83,7 +90,7 @@ Vor Abschluss prüfen:
 Fokussierter Lauf:
 
 ```powershell
-hatch run pytest -o addopts='' -q test/test_database_contributions.py test/test_account_schema_startup.py
+hatch run pytest -o addopts='' -q test/test_database_contributions.py test/test_account_schema_startup.py test/test_hs_table_renames.py
 ```
 
 ## Offene Punkte

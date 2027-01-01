@@ -19,14 +19,14 @@ _logger = logging.getLogger(__name__)
 class RegistrationMessageRepository(SessionRepository):
     """Store legacy list-message references still used during migration."""
 
-    table_name = "registration_messages"
+    table_name = "hs_registration_messages"
     model_type = RegistrationMessage
 
     @property
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
-        return """
-        CREATE TABLE IF NOT EXISTS registration_messages (
+        return f"""
+        CREATE TABLE IF NOT EXISTS {self.table_name} (
             guild INTEGER,
             channel INTEGER,
             message INTEGER,

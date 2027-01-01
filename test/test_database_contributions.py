@@ -47,23 +47,42 @@ def test_bundled_database_manifest_contains_all_active_tables() -> None:
     manifest = prepare_database_manifest(BUNDLED_MODULE_DESCRIPTORS)
 
     assert {
-        "registration_settings",
-        "donations",
-        "game_accounts",
+        "hs_accounts",
+        "hs_donation_channel_types",
+        "hs_donation_channels",
+        "hs_donations",
+        "hs_registration_members",
+        "hs_registration_messages",
+        "hs_registration_roles",
+        "hs_registration_settings",
+        "hs_registration_snapshot_channel",
+        "hs_registration_snapshot_messages",
         "hs_qs_events",
         "hs_wz_roles",
     } <= set(manifest.metadata.tables)
     assert len(manifest.models) == 17
     assert manifest.migration_sources == (Path("alembic/versions"),)
     assert "QsList" in manifest.legacy_tables
+    assert not {
+        "game_accounts",
+        "donation_channels",
+        "donation_channel_types",
+        "donations",
+        "registration_settings",
+        "registration_roles",
+        "registration_members",
+        "registration_messages",
+        "registration_snapshot_channel",
+        "registration_snapshot_messages",
+    } & set(manifest.metadata.tables)
 
 
 def test_manifest_excludes_inactive_feature_models() -> None:
     manifest = prepare_database_manifest(())
 
-    assert "registration_settings" not in manifest.metadata.tables
+    assert "hs_registration_settings" not in manifest.metadata.tables
     assert "hs_qs_events" not in manifest.metadata.tables
-    assert "donations" not in manifest.metadata.tables
+    assert "hs_donations" not in manifest.metadata.tables
 
 
 def test_manifest_rejects_missing_required_module() -> None:

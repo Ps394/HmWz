@@ -23,14 +23,14 @@ _logger = logging.getLogger(__name__)
 class MemberGameAccountRepository(SessionRepository):
     """Store game accounts linked to Discord members in each guild."""
 
-    table_name = "game_accounts"
+    table_name = "hs_accounts"
     model_type = MemberGameAccount
 
     @property
     def table(self) -> str:
         """Return the legacy schema definition for compatibility."""
         return """
-        CREATE TABLE IF NOT EXISTS game_accounts (
+        CREATE TABLE IF NOT EXISTS hs_accounts (
             guild INTEGER NOT NULL,
             member INTEGER NOT NULL,
             member_name TEXT NOT NULL DEFAULT '',
@@ -82,10 +82,21 @@ class MemberGameAccountRepository(SessionRepository):
                     }
                 )
                 quote = connection.dialect.identifier_preparer.quote
-                legacy_name = table_names.get("gameaccounts")
-                if legacy_name is not None and legacy_name != self.table_name:
+                legacy_names = [
+                    table_names[name]
+                    for name in ("gameaccounts", "game_accounts")
+                    if name in table_names
+                ]
+                current_name = table_names.get(self.table_name)
+                if legacy_names and (current_name is not None or len(legacy_names) > 1):
+                    _logger.error(
+                        "Cannot migrate game accounts because legacy and current "
+                        "tables coexist."
+                    )
+                    return False
+                if legacy_names:
                     await connection.exec_driver_sql(
-                        f"ALTER TABLE {quote(legacy_name)} "
+                        f"ALTER TABLE {quote(legacy_names[0])} "
                         f"RENAME TO {quote(self.table_name)}"
                     )
                 await connection.run_sync(
@@ -143,7 +154,7 @@ class MemberGameAccountRepository(SessionRepository):
 
                 await connection.exec_driver_sql(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS "
-                    f"{quote('uq_game_accounts_guild_account')} "
+                    f"{quote('uq_hs_accounts_guild_account')} "
                     f"ON {quote(self.table_name)} "
                     f"({quote('guild')}, {quote('account')})"
                 )
