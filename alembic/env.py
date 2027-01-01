@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from hmwz.configuration import configure_runtime
 from hmwz.database_contracts import prepare_database_manifest
 from hmwz.db.engine import database_url
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from bot import AVAILABLE_MODULE_DESCRIPTORS
+from hs.configuration import migrate_hadesstar_activation
 
 dashboard_update = (
     context.get_x_argument(as_dictionary=True).get("dashboard_update") == "1"
@@ -40,7 +41,10 @@ configured_url = alembic_config.attributes.get("database_url")
 if alembic_config.config_file_name is not None and configured_url is None:
     fileConfig(alembic_config.config_file_name, disable_existing_loggers=False)
 
-active_descriptors = configure_runtime(BUNDLED_MODULE_DESCRIPTORS)
+active_descriptors = configure_runtime(
+    AVAILABLE_MODULE_DESCRIPTORS,
+    normalizer=migrate_hadesstar_activation,
+)
 target_metadata = prepare_database_manifest(active_descriptors).metadata
 if configured_url is not None:
     alembic_config.set_main_option(

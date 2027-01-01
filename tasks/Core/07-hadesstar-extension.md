@@ -1,5 +1,10 @@
 # Arbeitsauftrag: Hades-Star-Funktionen als `hs`-Erweiterung abschließen
 
+> Weiterentwicklung: [HadesStar-Erweiterung.md](../HadesStar-Erweiterung.md)
+> ordnet Registration und Donation vollständig `hs` zu und beschreibt eine
+> eigenständige Paketgrenze. Diese Ziele ersetzen die abweichenden Festlegungen
+> dieses ursprünglichen Auftrags.
+
 ## Zweck
 
 Alle spielspezifischen Funktionen werden als Hades-Star-Erweiterung unter

@@ -264,12 +264,21 @@ Deployment mit `alembic upgrade head` vor dem Bot-Start.
   Datenträger und Temperatur.
 - `hmwz.api`: Aktivierung, lokale Bind-Adresse, Port und Name der Umgebungsvariable
   für das Bearer-Token der Bot-API.
-- `hmwz.extensions`: Aktivierte Modulschlüssel. Ohne diesen Schlüssel werden
-  unterstützte Legacy-Werte auf ihre frühere Erweiterung abgebildet; eine neu
-  erzeugte Konfiguration startet ohne aktivierte Erweiterungen.
+- `hmwz.extensions`: Aktivierte Modulschlüssel. Hades Star wird als eine
+  Erweiterung mit dem Schlüssel `hs` aktiviert; Registration, Donation,
+  Account, QS und WZ werden dadurch gemeinsam geladen. Eine neu erzeugte
+  Konfiguration startet ohne aktivierte Erweiterungen.
 - `extensions.<modul>`: Fachkonfiguration des jeweiligen Erweiterungsmoduls.
   Das mitgelieferte Beispiel verwendet `extensions.hs.qs` und
   `extensions.hs.wz`. Deaktivierte Erweiterungen werden nicht geladen.
+
+Die frühere Standardaktivierung `["registration", "donation", "hs"]` wird beim
+Start in `["hs"]` überführt. Teilkombinationen oder andere Mischformen werden
+nicht automatisch ergänzt oder reduziert, da dadurch Fachfunktionen still
+aktiviert oder deaktiviert würden. Der Start meldet diese Konfiguration
+verständlich als nicht unterstützten Legacy-Zustand; ersetze sie ausdrücklich
+durch `["hs"]` oder entferne den Eintrag vollständig, um die Erweiterung zu
+deaktivieren.
 
 Konfiguration, Datenbank und Logdatei werden relativ zum aktuellen
 Arbeitsverzeichnis gespeichert. Starte den Bot daher im Projektverzeichnis und

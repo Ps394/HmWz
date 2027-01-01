@@ -14,7 +14,8 @@ from hmwz.configuration_contracts import (
     ConfigurationContribution,
     ConfigurationSchema,
 )
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
+from hs.configuration import migrate_hadesstar_activation
 from hmwz.modules.protocols import Contribution, ModuleDescriptor
 from hmwz.token_storage import Token
 
@@ -87,10 +88,7 @@ def test_legacy_extension_configuration_is_migrated_and_dependencies_are_active(
     )
 
     assert resolved["extensions"]["hs.wz"]["max_registration_roles"] == 8
-    assert set(resolved["hmwz"]["extensions"]) == {
-        "registration",
-        "hs",
-    }
+    assert set(resolved["hmwz"]["extensions"]) == {"hs"}
 
 
 @pytest.mark.parametrize(
@@ -144,6 +142,45 @@ def test_configure_runtime_with_empty_extension_list(tmp_path: Path) -> None:
     active = configure_runtime(BUNDLED_MODULE_DESCRIPTORS, path)
 
     assert active == ()
+
+
+def test_legacy_full_activation_is_migrated_to_hs(tmp_path: Path) -> None:
+    path = tmp_path / "configuration.json"
+    path.write_text(
+        json.dumps(
+            {
+                "hmwz": {"extensions": ["registration", "donation", "hs"]},
+                "extensions": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    active = configure_runtime(
+        BUNDLED_MODULE_DESCRIPTORS,
+        path,
+        normalizer=migrate_hadesstar_activation,
+    )
+
+    assert [descriptor.key for descriptor in active] == ["hs"]
+
+
+@pytest.mark.parametrize(
+    "active",
+    [
+        ["registration"],
+        ["donation"],
+        ["registration", "donation"],
+        ["registration", "hs"],
+        ["donation", "hs"],
+    ],
+)
+def test_ambiguous_legacy_activation_is_rejected(active: list[str]) -> None:
+    with pytest.raises(
+        ConfigurationError,
+        match="Unsupported legacy Hades Star activation combination",
+    ):
+        migrate_hadesstar_activation({"hmwz": {"extensions": active}, "extensions": {}})
 
 
 def test_bot_token_supports_legacy_environment_name(

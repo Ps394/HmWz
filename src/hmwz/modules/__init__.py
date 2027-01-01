@@ -3,7 +3,9 @@
 from .manager import Manager
 from .protocols import (
     AccountProvider,
+    AccountRecord,
     ApplicationContext,
+    CompositeModuleProtocol,
     Contribution,
     ModuleDescriptor,
     ModuleProtocol,
@@ -19,7 +21,9 @@ from .registry import (
 
 __all__ = [
     "AccountProvider",
+    "AccountRecord",
     "ApplicationContext",
+    "CompositeModuleProtocol",
     "Contribution",
     "Manager",
     "ModuleConfigurationError",

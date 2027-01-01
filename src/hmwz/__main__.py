@@ -3,28 +3,38 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 
 import discord
 from HmLogger import get_logger, logging, setup_logging
 
 from .client import Client
 from .configuration import configure_runtime, hmwz_configuration
+from .configuration_contracts import ConfigurationValues
 from .modules import bootstrap_modules
-from .modules.bundled import BUNDLED_MODULE_DESCRIPTORS, HMWZ_CORE_DESCRIPTOR
+from .modules.bundled import HMWZ_CORE_DESCRIPTOR
+from .modules.protocols import ModuleDescriptor
 from .token_storage import Token
 
 
-def main() -> None:
-    """Configure logging and start the bot."""
+def run(
+    descriptors: tuple[ModuleDescriptor, ...],
+    *,
+    normalizer: Callable[[ConfigurationValues], ConfigurationValues] | None = None,
+) -> None:
+    """Configure and run HmWz with explicitly supplied extension descriptors."""
     setup_logging(
-        log_file="bot.log", level=logging.DEBUG, file_logging=True, async_logging=True
+        log_file="bot.log", level=logging.INFO, file_logging=True, async_logging=True
     )
     logging.getLogger("discord").setLevel(logging.DEBUG)
     logging.getLogger("asyncio").setLevel(logging.INFO)
     logging.getLogger("aiosqlite").setLevel(logging.INFO)
 
     logger = get_logger("HmWz")
-    active_descriptors = configure_runtime(BUNDLED_MODULE_DESCRIPTORS)
+    active_descriptors = configure_runtime(
+        descriptors,
+        normalizer=normalizer,
+    )
     bot_configuration = hmwz_configuration()["bot"]
     token_environment = str(bot_configuration["token_env"])
     token = Token(
@@ -59,4 +69,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(
+        "Run the application entry point 'bot' so extensions can be composed."
+    )

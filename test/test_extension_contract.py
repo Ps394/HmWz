@@ -17,7 +17,7 @@ from hmwz.modules import (
     bootstrap_modules,
 )
 from hmwz.modules.registry import resolve_module_factory
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
 
 
 class RecordingModule:
@@ -33,6 +33,20 @@ class RecordingModule:
 
     async def sync(self, startup: bool = False) -> bool:
         return True
+
+
+class ChildRecordingModule(RecordingModule):
+    pass
+
+
+class CompositeRecordingModule(RecordingModule):
+    def __init__(self, guild: discord.Guild) -> None:
+        super().__init__(guild)
+        self.child = ChildRecordingModule(guild)
+
+    @property
+    def submodules(self) -> tuple[ChildRecordingModule, ...]:
+        return (self.child,)
 
 
 def descriptor(
@@ -139,6 +153,21 @@ async def test_manager_creates_only_contributed_module_factories() -> None:
     assert RecordingModule.created_guild_ids == [123]
 
 
+@pytest.mark.asyncio
+async def test_manager_resolves_nested_composite_modules() -> None:
+    registry = ModuleRegistry()
+    registry.bootstrap(
+        (descriptor("composite", module_factory=CompositeRecordingModule),)
+    )
+    manager = Manager(client=object(), registry=registry)
+    guild = cast(discord.Guild, SimpleNamespace(id=123, name="test guild"))
+
+    composite = (await manager.get_modules(guild))[0]
+
+    assert isinstance(composite, CompositeRecordingModule)
+    assert await manager.get_module(guild, ChildRecordingModule) is composite.child
+
+
 def test_lazy_module_factory_can_be_resolved() -> None:
     resolved = resolve_module_factory("hmwz.modules.module:Module")
 
@@ -187,21 +216,117 @@ def test_hades_star_is_exposed_by_one_extension_descriptor() -> None:
         "credit",
         "crystal",
     }
-    assert not {
-        "hs.account",
-        "hs.qs",
-        "hs.wz",
-    } & {descriptor.key for descriptor in BUNDLED_MODULE_DESCRIPTORS}
+    assert {contribution.key for contribution in hs.commands} == {
+        "registration",
+        "account",
+        "donation",
+        "qs",
+        "wz",
+    }
+    assert not {"registration", "donation", "hs.account", "hs.qs", "hs.wz"} & {
+        descriptor.key for descriptor in BUNDLED_MODULE_DESCRIPTORS
+    }
 
 
 def test_bundled_descriptors_do_not_import_feature_packages() -> None:
     feature_packages = (
-        "hmwz.modules.registration.module",
-        "hmwz.modules.donation.module",
-        "hmwz.modules.hs.module",
-        "hmwz.modules.hs.qs.module",
-        "hmwz.modules.hs.wz.module",
+        "hs.registration.module",
+        "hs.donation.module",
+        "hs.module",
+        "hs.registration.module",
+        "hs.donation.module",
+        "hs.qs.module",
+        "hs.wz.module",
     )
 
     assert BUNDLED_MODULE_DESCRIPTORS
     assert all(package not in sys.modules for package in feature_packages)
+
+
+@pytest.mark.asyncio
+async def test_hades_star_composes_all_guild_submodules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hs.module as hs_module
+    from hmwz.modules.module import Module
+
+    calls: list[str] = []
+
+    class FakeAccountProvider:
+        async def migrate_schema(self) -> bool:
+            calls.append("account.sync")
+            return True
+
+    class FakeChild:
+        def __init__(self, key: str) -> None:
+            self.key = key
+            self.qs = object()
+            self.bases = object()
+            self.publisher = object()
+
+        async def sync(self, startup: bool = False) -> bool:
+            calls.append(f"{self.key}.sync")
+            return True
+
+        async def ensure(self) -> bool:
+            calls.append(f"{self.key}.ensure")
+            return True
+
+        async def on_guild_join(self, guild: discord.Guild) -> bool:
+            calls.append(f"{self.key}.join")
+            return True
+
+        async def close(self) -> None:
+            calls.append(f"{self.key}.close")
+
+    def initialize(module: object, guild: discord.Guild, client: object) -> None:
+        module.guild = guild  # type: ignore[attr-defined]
+        module.client = client  # type: ignore[attr-defined]
+        module.database = client.database  # type: ignore[attr-defined, union-attr]
+
+    monkeypatch.setattr(Module, "__init__", initialize)
+    monkeypatch.setattr(
+        hs_module,
+        "MemberGameAccountRepository",
+        lambda database: FakeAccountProvider(),
+    )
+    for attribute, key in (
+        ("RegistrationModule", "registration"),
+        ("QsModule", "qs"),
+        ("WzModule", "wz"),
+        ("DonationModule", "donation"),
+    ):
+        monkeypatch.setattr(
+            hs_module,
+            attribute,
+            lambda guild, client, key=key: FakeChild(key),
+        )
+
+    guild = cast(discord.Guild, SimpleNamespace(id=123, name="test guild"))
+    client = SimpleNamespace(database=object(), resources=object())
+    module = hs_module.HadesStarModule(guild, client)
+
+    assert await module.sync(startup=True)
+    assert await module.ensure()
+    assert await module.on_guild_join(guild)
+    await module.close()
+    assert len(module.submodules) == 4
+    assert calls == [
+        "account.sync",
+        "registration.sync",
+        "qs.sync",
+        "wz.sync",
+        "donation.sync",
+        "registration.ensure",
+        "qs.ensure",
+        "wz.ensure",
+        "donation.ensure",
+        "registration.join",
+        "qs.join",
+        "wz.join",
+        "donation.join",
+        "registration.close",
+        "qs.close",
+        "wz.close",
+        "donation.close",
+    ]

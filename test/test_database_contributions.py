@@ -12,7 +12,7 @@ from hmwz.database_contracts import (
 )
 from hmwz.db.base import Base
 from hmwz.modules import Contribution, ModuleDescriptor
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
 
 
 def descriptor(
@@ -59,13 +59,9 @@ def test_bundled_database_manifest_contains_all_active_tables() -> None:
 
 
 def test_manifest_excludes_inactive_feature_models() -> None:
-    registration = next(
-        item for item in BUNDLED_MODULE_DESCRIPTORS if item.key == "registration"
-    )
+    manifest = prepare_database_manifest(())
 
-    manifest = prepare_database_manifest([registration])
-
-    assert "registration_settings" in manifest.metadata.tables
+    assert "registration_settings" not in manifest.metadata.tables
     assert "hs_qs_events" not in manifest.metadata.tables
     assert "donations" not in manifest.metadata.tables
 

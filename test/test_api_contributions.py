@@ -8,8 +8,13 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from hmwz.api import ApiRouterConfigurationError, ApiRouterContribution, create_app
-from hmwz.modules import Contribution, ModuleDescriptor, ModuleRegistry, bootstrap_modules
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from hmwz.modules import (
+    Contribution,
+    ModuleDescriptor,
+    ModuleRegistry,
+    bootstrap_modules,
+)
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
 
 
 def _client() -> SimpleNamespace:
@@ -27,6 +32,7 @@ def _registry(
 ) -> ModuleRegistry:
     test_router = router or APIRouter()
     if not test_router.routes:
+
         @test_router.get("/ping")
         async def ping() -> dict[str, str]:
             return {"status": "ok"}
@@ -146,9 +152,6 @@ def test_qs_router_is_present_only_when_qs_extension_is_active() -> None:
 
         paths = app.openapi()["paths"]
         assert "/v1/qs/guilds/{guild_id}/events" in paths
-        assert (
-            "/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports"
-            in paths
-        )
+        assert "/v1/qs/guilds/{guild_id}/channels/{channel_id}/base-reports" in paths
     finally:
-        sys.modules.pop("hmwz.modules.hs.qs.module", None)
+        sys.modules.pop("hs.qs.module", None)

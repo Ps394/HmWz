@@ -26,7 +26,8 @@ from hmwz.modules import (
     ModuleRegistry,
     bootstrap_modules,
 )
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS, HMWZ_CORE_DESCRIPTOR
+from hmwz.modules.bundled import HMWZ_CORE_DESCRIPTOR
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
 
 
 def _write_image(path: Path) -> Path:

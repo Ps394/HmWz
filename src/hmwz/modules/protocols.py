@@ -9,7 +9,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, ClassVar, Generic, Protocol, TypeVar, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    ClassVar,
+    Generic,
+    Protocol,
+    TypeVar,
+    runtime_checkable,
+)
 
 import discord
 
@@ -85,6 +92,16 @@ class ModuleProtocol(Protocol):
 
     async def sync(self, startup: bool = False) -> bool:
         """Synchronize the module's persisted state."""
+        ...
+
+
+@runtime_checkable
+class CompositeModuleProtocol(Protocol):
+    """Expose nested guild modules for neutral module type resolution."""
+
+    @property
+    def submodules(self) -> Sequence[ModuleProtocol]:
+        """Return child modules owned by the composite module."""
         ...
 
 
@@ -167,6 +184,32 @@ class MemberModuleProtocol(Protocol):
 
 
 @runtime_checkable
+class AccountRecord(Protocol):
+    """One linked account exposed by an account provider."""
+
+    @property
+    def member(self) -> int: ...
+
+    @property
+    def member_name(self) -> str: ...
+
+    @property
+    def member_display_name(self) -> str: ...
+
+    @property
+    def account(self) -> str: ...
+
+    @property
+    def account_id(self) -> str | None: ...
+
+    @property
+    def account_name(self) -> str: ...
+
+    @property
+    def is_main(self) -> bool: ...
+
+
+@runtime_checkable
 class AccountProvider(Protocol):
     """Provide linked in-game accounts without coupling HmWz to an account module."""
 
@@ -177,8 +220,31 @@ class AccountProvider(Protocol):
         member: int | None = None,
         account: str | None = None,
         account_id: str | None = None,
-    ) -> object:
+    ) -> tuple[AccountRecord, ...] | None:
         """Return linked account records matching the supplied filters."""
+        ...
+
+    async def add(
+        self,
+        *,
+        guild: discord.Guild,
+        member: int,
+        account: str,
+        member_name: str | None = None,
+        account_id: str | None = None,
+        is_main: bool = False,
+    ) -> bool:
+        """Link one account to a member."""
+        ...
+
+    async def remove(self, *, guild: discord.Guild, member: int, account: str) -> bool:
+        """Unlink one account from a member."""
+        ...
+
+    async def set_main(
+        self, *, guild: discord.Guild, member: int, account: str
+    ) -> bool:
+        """Set one linked account as the main account."""
         ...
 
     async def remove_guild(self, *, guild: discord.Guild) -> bool:
@@ -191,9 +257,7 @@ class AccountProvider(Protocol):
         """Return account names linked to a member."""
         ...
 
-    async def main_account_for(
-        self, *, guild_id: int, member_id: int
-    ) -> str | None:
+    async def main_account_for(self, *, guild_id: int, member_id: int) -> str | None:
         """Return the member's main account name."""
         ...
 

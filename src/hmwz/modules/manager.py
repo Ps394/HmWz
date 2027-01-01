@@ -12,6 +12,7 @@ from hmwz import events
 
 from .protocols import (
     ApplicationContext,
+    CompositeModuleProtocol,
     ContentModuleProtocol,
     ModuleProtocol,
     Modules,
@@ -119,13 +120,23 @@ class Manager:
             LookupError: If no module of the requested type is registered.
         """
         modules = await self.get_modules(guild)
-        for module in modules:
+        for module in self._flatten_modules(modules):
             if isinstance(module, module_type):
                 return module
         raise LookupError(
             f"Module of type {module_type} not found for guild "
             f"{guild.name} ({guild.id})."
         )
+
+    @classmethod
+    def _flatten_modules(cls, modules: Modules) -> tuple[ModuleProtocol, ...]:
+        """Flatten nested modules without knowing concrete extension types."""
+        flattened: list[ModuleProtocol] = []
+        for module in modules:
+            flattened.append(module)
+            if isinstance(module, CompositeModuleProtocol):
+                flattened.extend(cls._flatten_modules(module.submodules))
+        return tuple(flattened)
 
     async def startup(self) -> None:
         """Initialize modules for all currently connected guilds."""

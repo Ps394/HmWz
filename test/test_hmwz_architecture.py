@@ -11,7 +11,8 @@ from hmwz.client.composition import compose_commands
 from hmwz.database_contracts import prepare_database_manifest
 from hmwz.emojis import prepare_emoji_contributions
 from hmwz.modules import Contribution, ModuleDescriptor, ModuleRegistry
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS, HMWZ_CORE_DESCRIPTOR
+from hmwz.modules.bundled import HMWZ_CORE_DESCRIPTOR
+from bot import AVAILABLE_MODULE_DESCRIPTORS as BUNDLED_MODULE_DESCRIPTORS
 
 
 SOURCE_DIRECTORY = Path(__file__).parents[1] / "src" / "hmwz"
@@ -47,7 +48,7 @@ def test_hmwz_core_never_imports_hades_star_packages() -> None:
             if module == "hs"
             or module.startswith("hs.")
             or module == "hmwz.modules.hs"
-            or module.startswith("hmwz.modules.hs.")
+            or module.startswith("hs.")
         }
         if imports:
             forbidden_imports[str(path.relative_to(SOURCE_DIRECTORY))] = imports
@@ -85,6 +86,20 @@ def test_hm_models_package_and_references_are_removed() -> None:
     assert references == []
 
 
+def test_hades_star_code_is_outside_the_hmwz_package() -> None:
+    assert not (SOURCE_DIRECTORY / "modules" / "hs").exists()
+    assert not (SOURCE_DIRECTORY / "modules" / "registration").exists()
+    assert not (SOURCE_DIRECTORY / "modules" / "donation").exists()
+    extension_root = SOURCE_DIRECTORY.parent / "hs"
+    assert {
+        "account",
+        "registration",
+        "donation",
+        "qs",
+        "wz",
+    } <= {path.name for path in extension_root.iterdir()}
+
+
 def test_empty_registry_starts_as_core_only() -> None:
     registry = ModuleRegistry()
 
@@ -120,15 +135,10 @@ def test_hs_extension_contributions_are_enabled_only_when_active() -> None:
         for descriptor in BUNDLED_MODULE_DESCRIPTORS
         if descriptor.key == "hs"
     )
-    registration = next(
-        descriptor
-        for descriptor in BUNDLED_MODULE_DESCRIPTORS
-        if descriptor.key == "registration"
-    )
     core_registry = ModuleRegistry()
     core_registry.bootstrap((HMWZ_CORE_DESCRIPTOR,))
     hs_registry = ModuleRegistry()
-    hs_registry.bootstrap((HMWZ_CORE_DESCRIPTOR, registration, hs))
+    hs_registry.bootstrap((HMWZ_CORE_DESCRIPTOR, hs))
 
     core_manifest = prepare_database_manifest(core_registry.descriptors)
     hs_manifest = prepare_database_manifest(hs_registry.descriptors)
@@ -148,15 +158,10 @@ def test_hs_api_router_is_available_only_with_active_extension() -> None:
         for descriptor in BUNDLED_MODULE_DESCRIPTORS
         if descriptor.key == "hs"
     )
-    registration = next(
-        descriptor
-        for descriptor in BUNDLED_MODULE_DESCRIPTORS
-        if descriptor.key == "registration"
-    )
     inactive_registry = ModuleRegistry()
     inactive_registry.bootstrap((HMWZ_CORE_DESCRIPTOR,))
     active_registry = ModuleRegistry()
-    active_registry.bootstrap((HMWZ_CORE_DESCRIPTOR, registration, hs))
+    active_registry.bootstrap((HMWZ_CORE_DESCRIPTOR, hs))
 
     class ApplicationStub:
         is_ready = staticmethod(lambda: True)

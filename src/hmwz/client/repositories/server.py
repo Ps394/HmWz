@@ -54,7 +54,9 @@ class ServerRepository(SessionRepository):
                 columns = await connection.run_sync(
                     lambda sync: {
                         column["name"]
-                        for column in inspect(sync).get_columns(Server.__table__.name)
+                        for column in inspect(sync).get_columns(
+                            cast(Table, Server.__table__).name
+                        )
                     }
                 )
                 if self.TableCols.TimeZone.casefold() not in {

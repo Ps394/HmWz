@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from copy import deepcopy
 from importlib import import_module
 from pathlib import Path
@@ -457,12 +458,14 @@ MODERATOR_ROLES: tuple[str, ...] = tuple(config["hmwz"]["moderator_roles"])
 def configure_runtime(
     descriptors: tuple[ModuleDescriptor, ...],
     path: str | Path = "configuration.json",
+    normalizer: Callable[[ConfigurationValues], ConfigurationValues] | None = None,
 ) -> tuple[ModuleDescriptor, ...]:
     """Resolve the runtime configuration and return activated descriptors.
 
     Args:
         descriptors: Available extension descriptors.
         path: Configuration file path.
+        normalizer: Application-specific compatibility migration for raw config.
 
     Returns:
         The activated descriptors.
@@ -470,6 +473,8 @@ def configure_runtime(
     global _raw_config, MODERATOR_ROLES
 
     _raw_config = _load_configuration_file(path)
+    if normalizer is not None:
+        _raw_config = normalizer(_raw_config)
     resolved = resolve_configuration(_raw_config, descriptors)
     config.clear()
     config.update(resolved)

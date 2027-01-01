@@ -35,8 +35,6 @@
             "token_env": "HMWZ_API_TOKEN"
         },
         "extensions": [
-            "registration",
-            "donation",
             "hs"
         ]
     },

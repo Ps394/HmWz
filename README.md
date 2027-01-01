@@ -46,14 +46,15 @@ src/
   hmwz/
     client/                     Discord-Client, Commands und Monitoring
     i18n/                       Übersetzungen und Command-Lokalisierungen
-    modules/
-      donation/                 Spendenübersichten, Historie und Exporte
-      registration/             Registrierungen, Rollen und Exporte
-      hs/
-        account/                Account-Kommandos und Account-Datenzugriff
-        qs/                     Qs-Planung und Basenmeldungen
-        wz/                     WZ-Kanal- und Rollenverwaltung
+    modules/                    Verträge, Registry und Module-Komposition
     ui/                         Gemeinsame Discord-Dialoge und Komponenten
+  hs/
+    account/                    Account-Kommandos und Account-Datenzugriff
+    registration/               Registrierungen, Rollen und Exporte
+    donation/                   Spendenübersichten, Historie und Exporte
+    qs/                         QS-Planung und Basenmeldungen
+    wz/                         WZ-Kanal- und Rollenverwaltung
+  bot.py                        Expliziter Application-Composition-Root
 test/                           Unit- und Integrationstests
 configuration.json              Laufzeitkonfiguration
 requirements.txt                Laufzeitabhängigkeiten
@@ -68,9 +69,12 @@ Konfiguration, I18n, API-Router, Emojis, Datenbankmodelle und Snapshot-Prozessor
 Deaktivierte Beiträge werden nicht geladen oder in Registry, API, Emoji-,
 Datenbank- oder Command-Struktur aufgenommen.
 
-Die Hades-Star-Erweiterung wird ausschließlich über den Descriptor-Schlüssel
-`hs` aktiviert. Eine leere Erweiterungsliste startet HmWz mit dem Kern-Descriptor
-und ohne spielspezifische Modelle, API-Routen oder Emojis. Das Paket
+Die Hades-Star-Erweiterung liegt im eigenständigen Top-Level-Paket `src/hs` und
+wird ausschließlich über den Descriptor-Schlüssel `hs` aktiviert. Sie bündelt
+Account, QS, WZ, Registration und Donation hinter genau einem Descriptor. Der
+Die Anwendung in `src/bot.py` wählt diese Erweiterung explizit aus; HmWz selbst
+kennt sie nicht. Eine leere Erweiterungsliste startet HmWz mit dem
+Kern-Descriptor und ohne spielspezifische Modelle, API-Routen oder Emojis. Das Paket
 `hmwz.hm_models` existiert nicht mehr; Fachmodelle liegen in ihren Modulen.
 
 Der Produktions-Migrationsstand wird über Alembic verwaltet. Aktive
