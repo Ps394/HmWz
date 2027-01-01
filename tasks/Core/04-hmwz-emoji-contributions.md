@@ -44,6 +44,9 @@ liefern ihre fachlichen Assets und Symboldefinitionen selbst.
 - Discord-Emoji-Auflösung bleibt client- und guildbezogen.
 - Ungültige Bilder, Duplikate und Uploadfehler bleiben sichtbar.
 - Ein Emoji-Upload darf kein Modul durch versteckte globale Daten aktivieren.
+- Credit- und Crystal-Emojis gehören zum Pack `hs.donation` der
+  Hades-Star-Erweiterung. Das generische Donation-Modul registriert dieses
+  Pack nicht. Lazy Referenzen müssen auf vorhandene Module zeigen.
 
 ## Akzeptanzkriterien
 
@@ -55,7 +58,8 @@ liefern ihre fachlichen Assets und Symboldefinitionen selbst.
 
 ## Validierung
 
-- `hatch run pytest -o addopts='' -q test/test_emojis.py test/test_registration_lock_emojis.py`
+- `hatch run pytest -o addopts='' -q test/test_emoji_contributions.py test/test_extension_contract.py`
+- Den vollständigen gebündelten Bootstrap mit und ohne `hs` prüfen.
 - Neue Tests für mehrere Pack-Beiträge, deaktivierte Packs und Kollisionen.
 - Test ohne Fachassets im HmWz-Kernpaket.
 

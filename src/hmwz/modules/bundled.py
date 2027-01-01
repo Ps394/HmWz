@@ -112,12 +112,6 @@ BUNDLED_MODULE_DESCRIPTORS: tuple[ModuleDescriptor, ...] = (
                 value=I18nCatalog(_MODULES_DIRECTORY / "donation" / "i18n"),
             ),
         ),
-        emojis=(
-            Contribution(
-                key="donation",
-                value="hmwz.modules.donation.emojis:EMOJI_PACK",
-            ),
-        ),
         database=(
             Contribution(
                 key="donation.models",

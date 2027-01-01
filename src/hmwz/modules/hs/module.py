@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from hmwz.modules.protocols import ApplicationContext
 
 
-    class HadesStarModule(Module):
+class HadesStarModule(Module):
     """Compose Hades Star account, QS, and WZ services behind one module."""
 
     module_key = "hs"

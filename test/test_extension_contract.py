@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 from types import SimpleNamespace
 from typing import ClassVar, cast
@@ -142,6 +143,35 @@ def test_lazy_module_factory_can_be_resolved() -> None:
     resolved = resolve_module_factory("hmwz.modules.module:Module")
 
     assert resolved.__name__ == "Module"
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        descriptor
+        for descriptor in BUNDLED_MODULE_DESCRIPTORS
+        if descriptor.module_factory is not None
+    ],
+    ids=lambda module: module.key,
+)
+def test_bundled_module_factories_resolve_in_a_fresh_process(
+    module: ModuleDescriptor,
+) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; "
+            "from hmwz.modules.registry import resolve_module_factory; "
+            "resolve_module_factory(sys.argv[1])",
+            str(module.module_factory),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_hades_star_is_exposed_by_one_extension_descriptor() -> None:

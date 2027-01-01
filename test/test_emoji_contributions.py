@@ -26,7 +26,7 @@ from hmwz.modules import (
     ModuleRegistry,
     bootstrap_modules,
 )
-from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
+from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS, HMWZ_CORE_DESCRIPTOR
 
 
 def _write_image(path: Path) -> Path:
@@ -211,6 +211,34 @@ def test_bundled_hades_star_assets_are_only_prepared_when_hs_is_active() -> None
     assert registry.get("qs-station").asset_name == "qs_station"
     assert registry.get("qs-station").asset_path is not None
     assert registry.get("credit").asset_path is not None
+
+
+@pytest.mark.parametrize("hs_active", (False, True))
+def test_bundled_modules_bootstrap_with_currency_emojis_owned_by_hs(
+    monkeypatch: pytest.MonkeyPatch, hs_active: bool
+) -> None:
+    monkeypatch.setattr("hmwz.i18n.CommandLocalizations", {})
+    monkeypatch.setattr("hmwz.i18n.RuntimeLocalizations", {})
+    descriptors = (
+        HMWZ_CORE_DESCRIPTOR,
+        *(
+            descriptor
+            for descriptor in BUNDLED_MODULE_DESCRIPTORS
+            if hs_active or descriptor.key != "hs"
+        ),
+    )
+
+    modules = bootstrap_modules(descriptors, ModuleRegistry())
+    registry = prepare_emoji_contributions(modules.descriptors)
+
+    if hs_active:
+        assert registry.get("credit").asset_path is not None
+        assert registry.get("crystal").asset_path is not None
+    else:
+        with pytest.raises(KeyError, match="credit"):
+            registry.get("credit")
+        with pytest.raises(KeyError, match="crystal"):
+            registry.get("crystal")
 
 
 @pytest.mark.asyncio
