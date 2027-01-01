@@ -67,7 +67,12 @@ class MemberGameAccountRepository(SessionRepository):
     type Records = tuple[_Data, ...] | None
 
     async def migrate_schema(self) -> bool:
-        """Migrate legacy account rows to the expanded schema."""
+        """Migrate unmanaged schemas and normalize account rows."""
+        is_alembic_managed = getattr(self.database, "is_alembic_managed", None)
+        if not getattr(self.database, "manages_schema", True) or (
+            is_alembic_managed is not None and await is_alembic_managed()
+        ):
+            return await self._normalize_accounts()
         try:
             async with self.engine.begin() as connection:
                 table_names = await connection.run_sync(
@@ -142,6 +147,13 @@ class MemberGameAccountRepository(SessionRepository):
                     f"ON {quote(self.table_name)} "
                     f"({quote('guild')}, {quote('account')})"
                 )
+            return await self._normalize_accounts()
+        except SQLAlchemyError:
+            _logger.exception("Failed to migrate the game account schema.")
+            return False
+
+    async def _normalize_accounts(self) -> bool:
+        try:
             async with transaction(self.session_factory) as session:
                 rows = (
                     await session.scalars(
@@ -155,7 +167,7 @@ class MemberGameAccountRepository(SessionRepository):
                 await self._normalize_main_accounts(session, rows)
             return True
         except SQLAlchemyError:
-            _logger.exception("Failed to migrate the game account schema.")
+            _logger.exception("Failed to normalize main game accounts.")
             return False
 
     async def add(
