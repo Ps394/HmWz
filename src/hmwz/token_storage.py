@@ -22,16 +22,32 @@ class Token:
         """Return the configuration-file path containing the token."""
         return str(Path.home() / ".config" / self.key.lower() / "config")
 
-    def __init__(self, name: str = "WZ_BOT_TOKEN", key: str = "HmWz"):
+    def __init__(
+        self,
+        name: str = "HMWZ_BOT_TOKEN",
+        key: str = "HmWz",
+        fallback_names: tuple[str, ...] = ("WZ_BOT_TOKEN",),
+    ):
         """
         Configure the environment variable and storage key used for lookup.
 
         Args:
             name: Environment variable and value name for the token.
             key: Windows registry and Linux configuration directory key.
+            fallback_names: Legacy environment and storage value names.
         """
         self.name: str = name
         self.key: str = key
+        self.fallback_names = tuple(
+            dict.fromkeys(
+                fallback_name
+                for fallback_name in fallback_names
+                if fallback_name != name
+            )
+        )
+
+    def _names(self) -> tuple[str, ...]:
+        return (self.name, *self.fallback_names)
 
     def _storage_keys(self) -> tuple[str, ...]:
         if self.key == "HmWz":
@@ -53,9 +69,13 @@ class Token:
                 continue
             try:
                 with config_path.open(encoding="utf-8") as f:
+                    entries = {}
                     for line in f:
-                        if line.startswith(f"{self.name}="):
-                            token = line.split("=", 1)[1].strip()
+                        key, separator, value = line.partition("=")
+                        if separator:
+                            entries[key] = value.strip()
+                    for name in self._names():
+                        if token := entries.get(name):
                             logger.info("Bot token loaded from config file")
                             return token
             except OSError as error:
@@ -80,9 +100,13 @@ class Token:
                         0,
                         winreg.KEY_READ,
                     ) as reg_key:
-                        token, _ = winreg.QueryValueEx(reg_key, self.name)
-                    logger.info("Bot token loaded from Windows Registry")
-                    return str(token)
+                        for name in self._names():
+                            try:
+                                token, _ = winreg.QueryValueEx(reg_key, name)
+                            except (FileNotFoundError, OSError):
+                                continue
+                            logger.info("Bot token loaded from Windows Registry")
+                            return str(token)
                 except (FileNotFoundError, OSError):
                     continue
         except ImportError:
@@ -96,7 +120,10 @@ class Token:
         Returns:
             The environment value, or ``None`` if it is not set.
         """
-        return os.getenv(self.name)
+        for name in self._names():
+            if token := os.getenv(name):
+                return token
+        return None
 
     def get(self) -> str | None:
         """

@@ -6,7 +6,6 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from hmwz.db.runtime import DatabaseBackend
-from hmwz.db.models import HsQsBase, HsQsBoost, HsQsEvent, HsQsMember, HsQsPhase
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 
@@ -18,6 +17,13 @@ from ..models import (
     Phase,
     PingSettings,
     validate_schedule,
+)
+from ..models.persistence import (
+    HsQsBase,
+    HsQsBoost,
+    HsQsEvent,
+    HsQsMember,
+    HsQsPhase,
 )
 from .bases import BaseReportRepository
 from .boosts import BoostRepository

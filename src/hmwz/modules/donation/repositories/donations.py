@@ -13,15 +13,6 @@ from sqlalchemy import delete, inspect, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hmwz.db.models import (
-    Donation as DonationEntry,
-)
-from hmwz.db.models import (
-    DonationChannel as DonationChannelRecord,
-)
-from hmwz.db.models import (
-    DonationType as DonationTypeRecord,
-)
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 
@@ -33,6 +24,11 @@ from ..models import (
     DonationRecord,
     DonationSummary,
     DonationType,
+)
+from ..models.persistence import (
+    Donation as DonationEntry,
+    DonationChannel as DonationChannelRecord,
+    DonationType as DonationTypeRecord,
 )
 from ..type.rush.pricing import (
     RUSH_DURATIONS_HOURS,

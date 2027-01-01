@@ -192,19 +192,19 @@ class _TimezoneClient(Protocol):
     name="set-timezone",
     description=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "command.description.wz.set_timezone",
+            "command.description.hmwz.set_timezone",
             "Set the timezone used by this server",
         ),
-        key="wz.set_timezone.description",
+        key="hmwz.set_timezone.description",
     ),
 )
 @describe(
     timezone=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "parameter.description.wz.set_timezone.timezone",
+            "parameter.description.hmwz.set_timezone.timezone",
             "Choose a timezone; search UTC- or UTC+ for common zones by UTC hour",
         ),
-        key="wz.set_timezone.timezone.description",
+        key="hmwz.set_timezone.timezone.description",
     )
 )
 @app_commands.autocomplete(timezone=timezone_autocomplete)
@@ -218,7 +218,9 @@ async def SetTimezone(interaction: Interaction, timezone: str) -> None:
     guild = interaction.guild
     if guild is None:
         await send_initial_response(
-            interaction, t(interaction, "timezone.error.guild_only"), ephemeral=True
+            interaction,
+            t(interaction, "hmwz.timezone.error.guild_only"),
+            ephemeral=True,
         )
         return
 
@@ -226,14 +228,16 @@ async def SetTimezone(interaction: Interaction, timezone: str) -> None:
         timezone_name = validate_iana_timezone(timezone)
     except ValueError:
         await send_initial_response(
-            interaction, t(interaction, "timezone.error.invalid"), ephemeral=True
+            interaction, t(interaction, "hmwz.timezone.error.invalid"), ephemeral=True
         )
         return
 
     client = cast(_TimezoneClient, interaction.client)
     if not await client.set_guild_timezone(guild, timezone_name):
         await send_initial_response(
-            interaction, t(interaction, "timezone.error.save_failed"), ephemeral=True
+            interaction,
+            t(interaction, "hmwz.timezone.error.save_failed"),
+            ephemeral=True,
         )
         return
     if not await client.on_guild_timezone_update(guild):
@@ -244,12 +248,12 @@ async def SetTimezone(interaction: Interaction, timezone: str) -> None:
         )
         await send_initial_response(
             interaction,
-            t(interaction, "timezone.saved_refresh_failed", timezone=timezone_name),
+            t(interaction,             "hmwz.timezone.saved_refresh_failed", timezone=timezone_name),
             ephemeral=True,
         )
         return
     await send_initial_response(
         interaction,
-        t(interaction, "timezone.saved", timezone=timezone_name),
+        t(interaction, "hmwz.timezone.saved", timezone=timezone_name),
         ephemeral=True,
     )

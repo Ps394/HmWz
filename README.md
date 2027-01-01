@@ -54,11 +54,28 @@ src/
         qs/                     Qs-Planung und Basenmeldungen
         wz/                     WZ-Kanal- und Rollenverwaltung
     ui/                         Gemeinsame Discord-Dialoge und Komponenten
-tests/                          Unit- und Integrationstests
+test/                           Unit- und Integrationstests
 configuration.json              Laufzeitkonfiguration
 requirements.txt                Laufzeitabhängigkeiten
 pyproject.toml                  Paket-, Hatch-, Lint- und Testkonfiguration
 ```
+
+## Erweiterungsarchitektur
+
+HmWz ist das neutrale Botgrundgerüst. Module und Erweiterungen liefern ihre
+Fachbeiträge über `ModuleDescriptor` und `ModuleRegistry`: Commands,
+Konfiguration, I18n, API-Router, Emojis, Datenbankmodelle und Snapshot-Prozessoren.
+Deaktivierte Beiträge werden nicht geladen oder in Registry, API, Emoji-,
+Datenbank- oder Command-Struktur aufgenommen.
+
+Die Hades-Star-Erweiterung wird ausschließlich über den Descriptor-Schlüssel
+`hs` aktiviert. Eine leere Erweiterungsliste startet HmWz mit dem Kern-Descriptor
+und ohne spielspezifische Modelle, API-Routen oder Emojis. Das Paket
+`hmwz.hm_models` existiert nicht mehr; Fachmodelle liegen in ihren Modulen.
+
+Der Produktions-Migrationsstand wird über Alembic verwaltet. Aktive
+Datenbankbeiträge ergänzen die HmWz-Core-Metadata, während Migrationen mit der
+gemeinsamen Alembic-Revision kompatibel bleiben.
 
 ## Mitwirken
 

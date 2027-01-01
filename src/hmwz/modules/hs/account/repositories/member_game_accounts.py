@@ -11,9 +11,10 @@ from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from hmwz.db.models import MemberGameAccount
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
+
+from ..models.game_account import MemberGameAccount
 
 _logger = logging.getLogger(__name__)
 

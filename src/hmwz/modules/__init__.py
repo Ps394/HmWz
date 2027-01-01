@@ -1,15 +1,33 @@
 """Guild-scoped module management and reusable module services."""
 
-# Import built-in modules so decorators register them.
-from . import registration, donation
-from .protocols import ModuleProtocol, Modules, ModuleType
 from .manager import Manager
+from .protocols import (
+    AccountProvider,
+    ApplicationContext,
+    Contribution,
+    ModuleDescriptor,
+    ModuleProtocol,
+    Modules,
+    ModuleType,
+)
+from .registry import (
+    REGISTRY,
+    ModuleConfigurationError,
+    ModuleRegistry,
+    bootstrap_modules,
+)
 
 __all__ = [
+    "AccountProvider",
+    "ApplicationContext",
+    "Contribution",
     "Manager",
+    "ModuleConfigurationError",
+    "ModuleDescriptor",
     "ModuleProtocol",
+    "ModuleRegistry",
     "ModuleType",
     "Modules",
-    "registration",
-    "donation",
+    "REGISTRY",
+    "bootstrap_modules",
 ]

@@ -65,7 +65,7 @@ class DonationRushResetModal(discord.ui.Modal):
             target_at = self.target_input.parse()
         except ValueError:
             await _send_temporary_response(
-                interaction, t(interaction, "ui.datetime.invalid")
+                interaction, t(interaction, "hmwz.ui.datetime.invalid")
             )
             return
         try:

@@ -4,7 +4,7 @@ Alle Befehle sind Discord-Slash-Commands. Die meisten Einrichtungspanels und
 Ergebnisnachrichten sind nur für die aufrufende Person sichtbar. Commands mit
 dem Hinweis **Moderation** erfordern standardmäßig eine der Rollen
 **Offiziere** oder **Moderator**. Die Namen können in `configuration.json`
-unter `moderator_roles` angepasst werden. Bot-Berechtigungen und
+unter `hmwz.moderator_roles` angepasst werden. Bot-Berechtigungen und
 Kanalberechtigungen sind zusätzlich erforderlich.
 
 Registrierungen und Spenden werden je Kanal eingerichtet. Prüfe vor
@@ -42,7 +42,7 @@ Interaktionsantworten senden können.
 ### Rechte der ausführenden Moderatoren
 
 Einrichtung und Moderation erfordern standardmäßig eine Serverrolle, deren Name
-in `configuration.json` unter `moderator_roles` aufgeführt ist (standardmäßig
+in `configuration.json` unter `hmwz.moderator_roles` aufgeführt ist (standardmäßig
 **Offiziere** oder **Moderator**). Zusätzlich wird bei `/qs remove` und
 `/qs reset` die Discord-Berechtigung **Manage Messages** von der aufrufenden
 Person geprüft. Bei allen anderen in dieser Anleitung als moderationsgeschützt

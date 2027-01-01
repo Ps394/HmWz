@@ -14,7 +14,6 @@ from hmwz.db.errors import DatabaseError
 from hmwz.db.runtime import DatabaseBackend
 from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
 from hmwz.modules.module import Module
-from hmwz.modules.registry import register
 from hmwz.ui.components.timestamp_input import resolve_timezone
 from hmwz.utils.interactions import log_guild
 
@@ -28,10 +27,6 @@ from .phases.signups.service import SignupService
 from .pings import QsPings
 from .publishing import QsPublisher
 from .repositories import QsRepository
-from .snapshot_processor import (
-    HsWebhookArtifactBoostedProcessor,
-    HsWebhookBaseDestroyedProcessor,
-)
 
 if TYPE_CHECKING:
     from hmwz.client import Client
@@ -39,7 +34,6 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
-@register
 class QsModule(Module):
     """Wire the Qs services together without depending on other modules."""
 
@@ -58,8 +52,6 @@ class QsModule(Module):
         self.pings = QsPings(self)
         self.phase_pings = PhasePings(self)
         self.notifications = QsNotifications(self)
-        self.hs_base_processor = HsWebhookBaseDestroyedProcessor(self)
-        self.hs_boost_processor = HsWebhookArtifactBoostedProcessor(self)
 
     async def sync(self, startup: bool = False) -> bool:
         """Create only the independent Qs schema."""
@@ -146,17 +138,6 @@ class QsModule(Module):
 
     async def ensure(self) -> bool:
         """Restore all messages and register persistent buttons after restart."""
-        snapshot_service = self.client.get_snapshot_service(self.guild)
-        snapshot_service.processor_registry.register(
-            "qs",
-            "QuantumStarBaseDestroyed",
-            self.hs_base_processor,
-        )
-        snapshot_service.processor_registry.register(
-            "qs",
-            "QuantumStarArtifactBoosted",
-            self.hs_boost_processor,
-        )
         success = True
         for configuration in await self.qs.all(self.guild.id):
             if configuration.state != "active":

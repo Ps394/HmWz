@@ -13,9 +13,10 @@ from sqlalchemy import inspect, pool, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from hmwz.db.base import Base
+from hmwz.configuration import configure_runtime
+from hmwz.database_contracts import prepare_database_manifest
 from hmwz.db.engine import database_url
-from hmwz.db.models import *  # noqa: F403
+from hmwz.modules.bundled import BUNDLED_MODULE_DESCRIPTORS
 
 dashboard_update = (
     context.get_x_argument(as_dictionary=True).get("dashboard_update") == "1"
@@ -23,10 +24,15 @@ dashboard_update = (
 if dashboard_update:
     with Path("configuration.json").open(encoding="utf-8") as file:
         config = json.load(file)
+    if not isinstance(config, dict):
+        raise ValueError("Ungültige Datenbankkonfiguration.")
+    config = config.get("hmwz", config)
     if not isinstance(config, dict) or not isinstance(config.get("database", {}), dict):
         raise ValueError("Ungültige Datenbankkonfiguration.")
 else:
-    from hmwz.configuration import config
+    from hmwz.configuration import hmwz_configuration
+
+    config = hmwz_configuration()
 
 alembic_config = context.config
 configured_url = alembic_config.attributes.get("database_url")
@@ -34,7 +40,8 @@ configured_url = alembic_config.attributes.get("database_url")
 if alembic_config.config_file_name is not None and configured_url is None:
     fileConfig(alembic_config.config_file_name, disable_existing_loggers=False)
 
-target_metadata = Base.metadata
+active_descriptors = configure_runtime(BUNDLED_MODULE_DESCRIPTORS)
+target_metadata = prepare_database_manifest(active_descriptors).metadata
 if configured_url is not None:
     alembic_config.set_main_option(
         "sqlalchemy.url", str(configured_url).replace("%", "%%")

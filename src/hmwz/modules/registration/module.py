@@ -17,12 +17,13 @@ from hmwz.db.repository import SessionRepository
 from hmwz.i18n import t
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import (
+    AccountProvider,
+    ApplicationContext,
     MemberModuleProtocol,
     ContentModuleProtocol,
     RoleModuleProtocol,
 )
 from hmwz.client.overview import OverviewService
-from hmwz.modules.registry import register
 from hmwz.client.snapshots.repositories import SnapshotRepository
 from hmwz.modules.registration.snapshot import (
     RegistrationEventType,
@@ -46,7 +47,48 @@ if TYPE_CHECKING:
     from hmwz.client import Client
 
 
-@register
+class _AccountProviderProxy:
+    """Resolve account capabilities only while the Hades Star extension is active."""
+
+    def __init__(self, guild: discord.Guild, client: ApplicationContext) -> None:
+        self.guild = guild
+        self.client = client
+
+    async def _provider(self) -> AccountProvider | None:
+        manager = getattr(self.client, "module_manager", None)
+        if manager is None:
+            return None
+        try:
+            provider = await manager.get_module(self.guild, AccountProvider)
+        except LookupError:
+            return None
+        return provider
+
+    async def get(
+        self,
+        *,
+        guild: discord.Guild,
+        member: int | None = None,
+        account: str | None = None,
+        account_id: str | None = None,
+    ) -> object:
+        provider = await self._provider()
+        if provider is None:
+            return None
+        return await provider.get(
+            guild=guild,
+            member=member,
+            account=account,
+            account_id=account_id,
+        )
+
+    async def remove_guild(self, *, guild: discord.Guild) -> bool:
+        provider = await self._provider()
+        if provider is None:
+            return True
+        return await provider.remove_guild(guild=guild)
+
+
 class RegistrationModule(
     Module, ContentModuleProtocol, RoleModuleProtocol, MemberModuleProtocol
 ):
@@ -60,12 +102,10 @@ class RegistrationModule(
         database = self.database
         if not isinstance(database, DatabaseBackend):
             raise RuntimeError("Registration module requires a database.")
-        from hmwz.modules.hs.account.repositories import MemberGameAccountRepository
-
         self.registration = RegistrationSettingsRepository(database)
         self.roles = RegistrationRoleRepository(database)
         self.registrations = MemberRegistrationRepository(database)
-        self.game_accounts = MemberGameAccountRepository(database)
+        self.game_accounts = _AccountProviderProxy(guild, client)
         self._schema_ready = False
         self._initialize_registration(
             registration=self.registration,
@@ -510,7 +550,6 @@ class RegistrationModule(
             self.registration,
             self.roles,
             self.registrations,
-            self.game_accounts,
         ):
             if not await repository.migrate_schema():
                 _logger.error(
@@ -687,7 +726,6 @@ class RegistrationModule(
             self.registration_snapshot_messages,
             self.roles,
             self.registrations,
-            self.game_accounts,
         ):
             execute = getattr(database, "execute", None)
             if execute is None:

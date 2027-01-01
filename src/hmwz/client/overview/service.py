@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz.client.resources import MessageSpec, resources_for
+from hmwz.client.resources import MessageSpec
+from hmwz.modules.protocols import ApplicationContext
 from hmwz.db.runtime import DatabaseBackend
 from hmwz.ui.messages import send_initial_response
 from hmwz.client.overview.models import Overview, OverviewButton
@@ -18,9 +18,6 @@ from hmwz.client.overview.repositories import OverviewRepository
 from hmwz.client.overview.views import OverviewView
 from hmwz.ui.embeds import create_embed
 
-if TYPE_CHECKING:
-    from hmwz.client import Client
-
 _logger = logging.getLogger(__name__)
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -28,14 +25,13 @@ _ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 class OverviewService:
     """Client-owned persistent overview service composed by domain modules."""
 
-    def __init__(self, guild: discord.Guild, client: Client) -> None:
+    def __init__(self, guild: discord.Guild, client: ApplicationContext) -> None:
         self.guild = guild
         self.client = client
-        database = getattr(client, "_database", None)
-        if not isinstance(database, DatabaseBackend):
+        if not isinstance(client.database, DatabaseBackend):
             raise RuntimeError("Overview service requires a database.")
-        self.overviews = OverviewRepository(database)
-        self.resources = resources_for(self)
+        self.overviews = OverviewRepository(client.database)
+        self.resources = client.resources
         self._handlers: dict[tuple[str, str], OverviewButtonHandler] = {}
 
     @property

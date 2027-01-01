@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 
-from hmwz.configuration import config
+from hmwz.configuration import hmwz_configuration
 
 _logger = logging.getLogger(__name__)
 
@@ -18,7 +18,7 @@ except ImportError:
 
 
 async def resource_monitor_loop(
-    interval: int = config["monitoring"]["interval_seconds"],
+    interval: int = int(hmwz_configuration()["monitoring"]["interval_seconds"]),
 ):
     """
     Periodically log warnings when system resource thresholds are exceeded.
@@ -51,24 +51,32 @@ async def resource_monitor_loop(
                     for entry in entries:
                         if (
                             entry.current
-                            >= config["monitoring"]["temperature_threshold"]
+                            >= hmwz_configuration()["monitoring"][
+                                "temperature_threshold"
+                            ]
                         ):
                             _logger.warning(
                                 f"High temperature detected: {entry.label or name} at {entry.current:.1f}°C"
                             )
 
             if (
-                cpu_info.user > config["monitoring"]["cpu_threshold"]
-                or cpu_info.system > config["monitoring"]["cpu_threshold"]
+                cpu_info.user > hmwz_configuration()["monitoring"]["cpu_threshold"]
+                or cpu_info.system > hmwz_configuration()["monitoring"]["cpu_threshold"]
             ):
                 _logger.warning(f"High CPU usage detected: {cpu_percent:.1f}%")
 
-            if mem_info.percent > config["monitoring"]["memory_threshold"]:
+            if (
+                mem_info.percent
+                > hmwz_configuration()["monitoring"]["memory_threshold"]
+            ):
                 _logger.warning(
                     f"High RAM usage detected: {mem_info.percent:.1f}% ({mem_info.used / 1024 / 1024:.1f} MB used of {mem_info.total / 1024 / 1024:.1f} MB)"
                 )
 
-            if storage_info.percent > config["monitoring"]["disk_threshold"]:
+            if (
+                storage_info.percent
+                > hmwz_configuration()["monitoring"]["disk_threshold"]
+            ):
                 _logger.warning(
                     f"High disk usage detected: {storage_info.percent:.1f}% ({storage_info.used / 1024 / 1024 / 1024:.1f} GB used of {storage_info.total / 1024 / 1024 / 1024:.1f} GB)"
                 )

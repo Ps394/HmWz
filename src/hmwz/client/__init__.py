@@ -5,22 +5,32 @@ from __future__ import annotations
 import asyncio
 import logging
 from asyncio.log import logger
+from typing import TYPE_CHECKING
 
 import discord
 
 from hmwz import events, exceptions, modules
-from hmwz.configuration import config
+from hmwz.configuration import hmwz_configuration
+from hmwz.database_contracts import legacy_database_tables
 from hmwz.db.migrations import prepare_fresh_database, upgrade_database
 from hmwz.db.runtime import create_runtime_database
-from hmwz.emojis import EmojiUploader
+from hmwz.emojis import EmojiUploader, prepare_emoji_contributions
 from hmwz.i18n import CommandTranslator, t
 from hmwz.ui.messages import send_followup, send_initial_response
 from hmwz.utils.interactions import log_interaction
 
 from . import commands, monitoring, repositories
+from .composition import compose_commands
 from .overview import OverviewService
 from .resources import DiscordResources
-from .snapshots import SnapshotService
+from .snapshots import (
+    SnapshotCompositionError,
+    SnapshotService,
+    compose_snapshot_contributions,
+)
+
+if TYPE_CHECKING:
+    from hmwz.api.server import ApiServer
 
 _logger = logging.getLogger(__name__)
 
@@ -43,47 +53,63 @@ class Client(discord.Client):
         *,
         intents: discord.Intents = discord.Intents.default(),
         global_command_sync: bool | None = True,
+        module_registry: modules.ModuleRegistry | None = None,
         **options,
     ):
         super().__init__(intents=intents, **options)
-        self.emoji_uploader = EmojiUploader(self)
-        database_settings = config.get("database", {})
+        registry = module_registry if module_registry is not None else modules.REGISTRY
+        self.emoji_uploader = EmojiUploader(
+            self,
+            registry=prepare_emoji_contributions(registry.descriptors),
+        )
+        database_settings = hmwz_configuration().get("database", {})
         if not isinstance(database_settings, dict):
             raise ValueError("Configuration key 'database' must be an object.")
-        self._database = create_runtime_database(database_settings)
+        self.database = create_runtime_database(database_settings)
         self._servers: repositories.ServerRepository = repositories.ServerRepository(
-            self._database
+            self.database
         )
-        self.module_manager = modules.Manager(self)
+        self.module_manager = modules.Manager(
+            self,
+            registry=registry,
+        )
         self.resources = DiscordResources(self)
         self._overview_services: dict[int, OverviewService] = {}
         self._snapshot_services: dict[int, SnapshotService] = {}
-        from hmwz.api.server import ApiServer
+        api_settings = hmwz_configuration().get("api", {})
+        if isinstance(api_settings, dict) and bool(api_settings.get("enabled", False)):
+            from hmwz.api.server import ApiServer
 
-        self.api_server = ApiServer(self)
+            self.api_server: ApiServer | None = ApiServer(self)
+        else:
+            self.api_server = None
 
         self.CommandTree = discord.app_commands.CommandTree(self)
         self.global_command_sync = global_command_sync
+        self.registered_commands = 0
         self._commands_initialized = False
+        self._commands_registered = False
         self._monitoring_task: asyncio.Task[None] | None = None
 
     async def setup_hook(self):
         """
         Prepare persistence, translations, commands, and background monitoring.
         """
-        if self._database.manages_schema:
-            if self._database.engine == "sqlite":
+        if self.database.manages_schema:
+            if self.database.engine == "sqlite":
                 await prepare_fresh_database(
-                    self._database.async_engine, self._database.url
+                    self.database.async_engine, self.database.url
                 )
-            if not await self._database.is_alembic_managed():
+            if not await self.database.is_alembic_managed():
                 raise RuntimeError(
                     "Existing databases must be migrated and stamped with Alembic."
                 )
-            await upgrade_database(self._database.url)
+            await upgrade_database(self.database.url)
             if not await self._servers.ensure_schema():
                 raise RuntimeError("Failed to migrate the server database schema.")
-            if not await self._database.remove_legacy_tables():
+            if not await self.database.remove_legacy_tables(
+                legacy_database_tables(self.module_manager.registry.descriptors)
+            ):
                 raise RuntimeError("Failed to remove legacy database tables.")
             if not await self._servers.migrate_legacy_servers():
                 raise RuntimeError("Failed to migrate legacy server records.")
@@ -92,7 +118,16 @@ class Client(discord.Client):
         await self.emoji_uploader.sync()
         await self.register_commands()
 
-        if self._monitoring_task is None or self._monitoring_task.done():
+        monitoring_settings = hmwz_configuration().get("monitoring", {})
+        monitoring_enabled = (
+            isinstance(monitoring_settings, dict)
+            and bool(monitoring_settings.get("enabled", True))
+            and monitoring.PSUTIL_AVAILABLE
+        )
+        if (
+            monitoring_enabled
+            and (self._monitoring_task is None or self._monitoring_task.done())
+        ):
             self._monitoring_task = asyncio.create_task(
                 monitoring.resource_monitor_loop(),
                 name="hmwz-resource-monitor",
@@ -103,7 +138,8 @@ class Client(discord.Client):
     async def close(self) -> None:
         """Stop module workers before disconnecting the Discord client."""
         try:
-            await self.api_server.stop()
+            if self.api_server is not None:
+                await self.api_server.stop()
         finally:
             self.resources.close()
             self._overview_services.clear()
@@ -121,7 +157,7 @@ class Client(discord.Client):
                         self._monitoring_task = None
                 finally:
                     try:
-                        await self._database.close()
+                        await self.database.close()
                     finally:
                         await super().close()
 
@@ -149,6 +185,18 @@ class Client(discord.Client):
         """Synchronize and start snapshot infrastructure for one guild."""
         service = self.get_snapshot_service(guild)
         try:
+            module_instances = await self.module_manager.get_module_instances(guild)
+            processors, readers, writers = compose_snapshot_contributions(
+                self.module_manager.registry,
+                module_instances=module_instances,
+                context=self,
+                guild=guild,
+            )
+            service.configure_contributions(
+                processors=processors,
+                readers=readers,
+                writers=writers,
+            )
             synced = await service.sync(startup=True)
             ensured = synced and await service.ensure()
             if ensured:
@@ -163,6 +211,8 @@ class Client(discord.Client):
                     synced,
                 )
             return ensured
+        except SnapshotCompositionError:
+            raise
         except (discord.HTTPException, OSError, RuntimeError):
             _logger.exception(
                 "%s Failed to initialize snapshot service.",
@@ -214,7 +264,8 @@ class Client(discord.Client):
         await self.module_manager.startup()
         for guild in self.guilds:
             await self.initialize_snapshot_service(guild)
-        await self.api_server.start()
+        if self.api_server is not None:
+            await self.api_server.start()
 
     async def on_message(self, message: discord.Message) -> None:
         """Process new messages through central client resources."""
@@ -403,21 +454,21 @@ class Client(discord.Client):
         )
         try:
             if isinstance(error, discord.app_commands.MissingPermissions):
-                message = t(interaction, "command.error.permissions")
+                message = t(interaction, "hmwz.command.error.permissions")
                 logger.warning(f"{log_context} - User missing permissions: {error}")
             elif isinstance(error, discord.app_commands.BotMissingPermissions):
-                message = t(interaction, "command.error.bot_permissions")
+                message = t(interaction, "hmwz.command.error.bot_permissions")
                 logger.error(f"{log_context} - Bot missing permissions: {error}")
             elif isinstance(error, discord.app_commands.CommandOnCooldown):
                 message = t(
                     interaction,
-                    "command.error.cooldown",
+                    "hmwz.command.error.cooldown",
                     retry_after=f"{error.retry_after:.1f}",
                 )
                 logger.info(f"{log_context} - Command on cooldown: {error}")
 
             else:
-                message = t(interaction, "command.error.unexpected")
+                message = t(interaction, "hmwz.command.error.unexpected")
                 logger.exception(f"{log_context} - Unexpected error: {error}")
             await send(interaction, message, ephemeral=True)
         except discord.HTTPException as e:
@@ -466,30 +517,15 @@ class Client(discord.Client):
 
     async def register_commands(self):
         """
-        Register built-in commands and install the global error handler.
+        Register active command contributions and install the global error handler.
         """
-        from hmwz.modules.hs.account.commands import AccountGroup
-        from hmwz.modules.donation.commands import DonationGroup
-        from hmwz.modules.hs.qs.commands import QsGroup
-        from hmwz.modules.hs.wz.commands import WzGroup
-
-        # from hmwz.modules.queue.commands import QueueGroup
-        from hmwz.modules.registration.commands import RegistrationGroup
-        from hmwz.client.snapshots.commands import SnapshotGroup
+        if self._commands_registered:
+            return
 
         _logger.info("Registering commands...")
 
-        self.add_command(commands.AboutBot)
-        self.add_command(commands.Purge)
-        self.add_command(commands.RolesExportMembers)
-        self.add_command(commands.SetTimezone)
-        self.add_command(AccountGroup())
-        self.add_command(WzGroup())
-        self.add_command(QsGroup())
-        self.add_command(RegistrationGroup())
-        self.add_command(DonationGroup())
-        self.add_command(SnapshotGroup())
-        # self.add_command(QueueGroup())
+        for command in compose_commands(self.module_manager.registry):
+            self.add_command(command)
 
         @self.CommandTree.error
         async def tree_on_error(
@@ -508,6 +544,7 @@ class Client(discord.Client):
             except Exception:
                 _logger.exception(f"Error while handling app command error: {error}")
 
+        self._commands_registered = True
         _logger.info(f"Total commands registered: {self.registered_commands}")
 
     async def sync_commands_global(self):

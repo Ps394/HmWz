@@ -124,7 +124,7 @@ class TimestampInput(discord.ui.TextInput):
             self._initial_text = discord.utils.format_dt(value, "F")
         super().__init__(
             label=f"{label[: max(1, 42 - len(timezone_name))]} ({timezone_name})"[:45],
-            placeholder=t(context, "ui.timestamp.placeholder")[:100],
+            placeholder=t(context, "hmwz.ui.timestamp.placeholder")[:100],
             default=self._initial_text,
             required=required,
             max_length=64,

@@ -8,11 +8,11 @@ import time
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import (
+from hmwz.modules.hs.account.models import MemberGameAccount
+from ..models.persistence import (
     HsQsBase,
     HsQsMember,
     HsQsPhase,
-    MemberGameAccount,
 )
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction

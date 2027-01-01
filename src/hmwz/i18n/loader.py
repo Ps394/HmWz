@@ -8,6 +8,25 @@ from pathlib import Path
 from .type import Translation, Translations
 
 
+class DuplicateTranslationKeyError(ValueError):
+    """Raised when one JSON catalog defines the same key more than once."""
+
+
+def _load_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    values: dict[str, object] = {}
+    duplicates: set[str] = set()
+    for key, value in pairs:
+        if key in values:
+            duplicates.add(key)
+        values[key] = value
+    if duplicates:
+        keys = ", ".join(sorted(duplicates))
+        raise DuplicateTranslationKeyError(
+            f"Translation catalog contains duplicate key(s): {keys}"
+        )
+    return values
+
+
 def load_translation(file_path: Path) -> Translation:
     """Load one translation catalog from a JSON file.
 
@@ -22,7 +41,7 @@ def load_translation(file_path: Path) -> Translation:
         json.JSONDecodeError: If the file contains invalid JSON.
     """
     with file_path.open("r", encoding="utf-8") as file:
-        data = json.load(file)
+        data = json.load(file, object_pairs_hook=_load_object)
 
     if not isinstance(data, dict):
         raise TypeError(f"Translation file must contain an object: {file_path}")

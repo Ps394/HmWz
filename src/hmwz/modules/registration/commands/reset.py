@@ -79,7 +79,9 @@ async def _purge_configured_channels(
 )
 @app_commands.describe(
     ephemeral=app_commands.locale_str(
-        CommandLocalizations.get("en", {}).get("parameter.description.ephemeral", "-"),
+        CommandLocalizations.get("en", {}).get(
+            "parameter.description.wz.registration.reset.ephemeral", "-"
+        ),
         key="wz.registration.reset.ephemeral.description",
     ),
     purge=app_commands.locale_str(

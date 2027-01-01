@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import discord
 from sqlalchemy import select
 
-from hmwz.db.models import MemberGameAccount
+from hmwz.modules.hs.account.models import MemberGameAccount
 
 if TYPE_CHECKING:
     from hmwz.db.repository import SessionRepository

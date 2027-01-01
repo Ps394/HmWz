@@ -9,6 +9,7 @@ import discord
 from hmwz.client.snapshots import SnapshotExporter
 from hmwz.client.snapshots.json_discord import DiscordJsonSnapshotExporter
 from hmwz.client.snapshots.repositories import SnapshotRepository
+from hmwz.modules.protocols import ApplicationContext
 
 from .builder import (
     RegistrationEventType,
@@ -30,7 +31,7 @@ class RegistrationSnapshotExporter:
     def __init__(
         self,
         *,
-        client: discord.Client,
+        client: ApplicationContext,
         guild: discord.Guild,
         module_key: str,
         event_channel: RegistrationEventChannelRepository,

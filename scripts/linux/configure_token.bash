@@ -44,7 +44,8 @@ if [ -z "$token" ]; then
     exit 0
 fi
 
-hmwz_set_env_value "$config_dir/config" WZ_BOT_TOKEN "$token"
+hmwz_set_env_value "$config_dir/config" HMWZ_BOT_TOKEN "$token"
+echo "Legacy WZ_BOT_TOKEN entries remain readable but are no longer written."
 chmod 600 "$config_dir/config"
 unset token
 

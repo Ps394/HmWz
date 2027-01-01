@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL
@@ -58,20 +59,8 @@ class DatabaseRuntime(DatabaseBackend):
         except SQLAlchemyError:
             return False
 
-    async def remove_legacy_tables(self) -> bool:
-        """Remove obsolete tables through SQLAlchemy schema inspection."""
-        legacy_tables = (
-            "DiscordMembers",
-            "DiscordChannels",
-            "DiscordRoles",
-            "QsList",
-            "QsRegistration",
-            "QsRegistrations",
-            "QsRoles",
-            "WzConfiguration",
-            "Configuration",
-            "WzConfig",
-        )
+    async def remove_legacy_tables(self, legacy_tables: Iterable[str] = ()) -> bool:
+        """Remove legacy tables explicitly owned by active modules."""
         try:
             async with self._engine.begin() as connection:
                 names = await connection.run_sync(

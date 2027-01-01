@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import sqlite3
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Iterable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
@@ -270,18 +270,6 @@ class SQLAlchemyDatabase(DatabaseBackend):
     """SQLAlchemy-backed implementation of the legacy repository database API."""
 
     file: str
-    _legacy_tables = (
-        "DiscordMembers",
-        "DiscordChannels",
-        "DiscordRoles",
-        "QsList",
-        "QsRegistration",
-        "QsRegistrations",
-        "QsRoles",
-        "WzConfiguration",
-        "Configuration",
-        "WzConfig",
-    )
 
     def __init__(self, url: URL, *, manage_schema: bool = True) -> None:
         self.url = url
@@ -353,8 +341,8 @@ class SQLAlchemyDatabase(DatabaseBackend):
             cursor = await connection.execute(query, params)
             return await cursor.fetchone()
 
-    async def remove_legacy_tables(self) -> bool:
-        """Drop obsolete tables using SQLAlchemy schema inspection."""
+    async def remove_legacy_tables(self, legacy_tables: Iterable[str] = ()) -> bool:
+        """Drop explicitly contributed obsolete tables."""
         try:
             async with self._engine.connect() as connection:
                 names = await connection.run_sync(
@@ -362,7 +350,7 @@ class SQLAlchemyDatabase(DatabaseBackend):
                 )
                 names_by_casefold = {name.casefold(): name for name in names}
                 preparer = connection.dialect.identifier_preparer
-                for table_name in self._legacy_tables:
+                for table_name in legacy_tables:
                     actual_name = names_by_casefold.get(table_name.casefold())
                     if actual_name is not None:
                         await connection.exec_driver_sql(

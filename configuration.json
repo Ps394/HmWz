@@ -1,42 +1,56 @@
 {
-    "bot": {
-        "prefix": "!",
-        "delay_seconds": 0.1,
-        "token_env": "WZ_BOT_TOKEN"
+    "hmwz": {
+        "bot": {
+            "prefix": "!",
+            "delay_seconds": 0.1,
+            "token_env": "HMWZ_BOT_TOKEN"
+        },
+        "moderator_roles": [
+            "Offiziere",
+            "offiziere",
+            "Moderator",
+            "moderator",
+            "officier",
+            "Officier"
+        ],
+        "database": {
+            "backend": "sqlite",
+            "folder": "data",
+            "filename": "data.db",
+            "url": "sqlite+aiosqlite:///data/data.db",
+            "url_env": "HMWZ_DATABASE_URL",
+            "manage_schema": true
+        },
+        "monitoring": {
+            "interval_seconds": 60,
+            "cpu_threshold": 90.0,
+            "memory_threshold": 80.0,
+            "disk_threshold": 90.0,
+            "temperature_threshold": 80.0
+        },
+        "api": {
+            "enabled": false,
+            "host": "127.0.0.1",
+            "port": 8765,
+            "token_env": "HMWZ_API_TOKEN"
+        },
+        "extensions": [
+            "registration",
+            "donation",
+            "hs"
+        ]
     },
-    "moderator_roles": [
-        "Offiziere",
-        "offiziere",
-        "Moderator",
-        "moderator",
-        "officier",
-        "Officier"
-    ],
-    "database": {
-        "backend": "sqlite",
-        "folder": "data",
-        "filename": "data.db",
-        "url": "sqlite+aiosqlite:///data/data.db",
-        "url_env": "HMWZ_DATABASE_URL",
-        "manage_schema": true
-    },
-    "monitoring": {
-        "interval_seconds": 60,
-        "cpu_threshold": 90.0,
-        "memory_threshold": 80.0,
-        "disk_threshold": 90.0,
-        "temperature_threshold": 80.0
-    },
-    "api": {
-        "enabled": false,
-        "host": "127.0.0.1",
-        "port": 8765,
-        "token_env": "HMWZ_API_TOKEN"
-    },
-    "wz_registration": {
-        "max_registration_roles": 4,
-        "min_registration_roles": 1,
-        "default_title": "Anmeldung",
-        "default_description": "Klicke zum An-/Abmelden eine der Schaltflächen unten!"
+    "extensions": {
+        "hs.qs": {
+            "max_registration_roles": 4,
+            "default_title": "QS-Anmeldung",
+            "default_description": "Melde dich über eine der Schaltflächen an. Die Übersicht dient der Planung."
+        },
+        "hs.wz": {
+            "max_registration_roles": 4,
+            "min_registration_roles": 1,
+            "default_title": "Anmeldung",
+            "default_description": "Klicke zum An-/Abmelden eine der Schaltflächen unten!"
+        }
     }
 }

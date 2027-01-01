@@ -4,14 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import uvicorn
-
-from hmwz.configuration import config
+from hmwz.configuration import hmwz_configuration
 from hmwz.token_storage import Token
-
-from .app import create_app
 
 if TYPE_CHECKING:
     from hmwz.client import Client
@@ -24,14 +20,18 @@ class ApiServer:
 
     def __init__(self, client: Client) -> None:
         self.client = client
-        settings = config.get("api", {})
+        settings = hmwz_configuration().get("api", {})
         if not isinstance(settings, dict):
             raise ValueError("Configuration key 'api' must be an object.")
         self.enabled = bool(settings.get("enabled", False))
         self.host = str(settings.get("host", "127.0.0.1"))
         self.port = int(settings.get("port", 8765))
         self.token_env = str(settings.get("token_env", "HMWZ_API_TOKEN"))
-        self.token = Token(name=self.token_env).get() if self.enabled else None
+        self.token = (
+            Token(name=self.token_env, fallback_names=()).get()
+            if self.enabled
+            else None
+        )
         if self.enabled and not self.token:
             raise RuntimeError(
                 f"API is enabled but environment variable {self.token_env} is unset."
@@ -40,17 +40,25 @@ class ApiServer:
             raise RuntimeError(
                 f"Replace the {self.token_env} setup placeholder before enabling the API."
             )
-        self._server: uvicorn.Server | None = None
+        self._server: Any | None = None
         self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         """Start the configured server once; fail loudly when security is missing."""
         if not self.enabled or self._task is not None:
             return
+        import uvicorn
+
+        from .app import create_app
+
         assert self.token is not None
         server = uvicorn.Server(
             uvicorn.Config(
-                create_app(self.client, token=self.token),
+                create_app(
+                    self.client,
+                    token=self.token,
+                    module_registry=self.client.module_manager.registry,
+                ),
                 host=self.host,
                 port=self.port,
                 loop="asyncio",

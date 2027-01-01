@@ -9,7 +9,9 @@ from typing import Protocol
 from .contracts import (
     SnapshotDirection,
     SnapshotDocument,
+    SnapshotProcessorContribution,
     SnapshotProcessor,
+    SnapshotProviderContribution,
     SnapshotMessageStore,
     SnapshotReader,
     TemporarySnapshotStorage,
@@ -19,6 +21,7 @@ from .registries import (
     SnapshotProcessorRegistry,
     WriterRegistry,
 )
+from .composition import SnapshotCompositionError, compose_snapshot_contributions
 from .service import SnapshotService
 
 
@@ -46,10 +49,14 @@ __all__ = [
     "SnapshotDocument",
     "SnapshotExporter",
     "SnapshotProcessor",
+    "SnapshotCompositionError",
+    "SnapshotProcessorContribution",
     "SnapshotMessageStore",
     "SnapshotProcessorRegistry",
     "SnapshotReader",
+    "SnapshotProviderContribution",
     "SnapshotService",
     "TemporarySnapshotStorage",
     "WriterRegistry",
+    "compose_snapshot_contributions",
 ]

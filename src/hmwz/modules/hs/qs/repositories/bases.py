@@ -7,12 +7,13 @@ import asyncio
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hmwz.db.models import HsQsBase, MemberGameAccount
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
+from hmwz.modules.hs.account.models import MemberGameAccount
 from hmwz.modules.hs.player_matching import normalize_hs_player_name
 
 from ..models import BASE_TOTAL, BaseReport
+from ..models.persistence import HsQsBase
 
 
 class BaseLimitReached(ValueError):

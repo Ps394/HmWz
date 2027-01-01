@@ -4,28 +4,53 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TypeVar
 
 import discord
 
 from hmwz import events
 
-from .protocols import ContentModuleProtocol, ModuleProtocol, Modules, ModuleType
-from .registry import REGISTRY
+from .protocols import (
+    ApplicationContext,
+    ContentModuleProtocol,
+    ModuleProtocol,
+    Modules,
+)
+from .registry import (
+    REGISTRY,
+    ModuleConfigurationError,
+    ModuleRegistry,
+    resolve_module_factory,
+)
 
 _logger = logging.getLogger(__name__)
+_ModuleInstance = TypeVar("_ModuleInstance")
 
 
 class Manager:
     """Manage guild-scoped module instances and dispatch Discord events."""
 
-    def __init__(self, client):
+    def __init__(
+        self,
+        client: ApplicationContext,
+        registry: ModuleRegistry = REGISTRY,
+    ):
         """Create a module manager for a Discord client.
 
         Args:
             client: Discord client used to create module instances.
+            registry: Validated descriptors activated for this application.
         """
         self.client = client
+        registry.validate()
+        self.registry = registry
         self._modules_by_guild: dict[int, list[ModuleProtocol]] = {}
+        self._modules_by_descriptor: dict[int, dict[str, ModuleProtocol]] = {}
+
+        active = ", ".join(
+            f"{descriptor.key} ({descriptor.version})" for descriptor in registry
+        )
+        _logger.info("Activated modules: %s.", active or "none")
 
     async def get_modules(self, guild: discord.Guild) -> Modules:
         """Return all module instances for a guild.
@@ -40,14 +65,27 @@ class Manager:
         """
         if guild.id not in self._modules_by_guild:
             modules: list[ModuleProtocol] = []
-            for factory in REGISTRY:
+            modules_by_descriptor: dict[str, ModuleProtocol] = {}
+            for descriptor in self.registry:
+                if descriptor.module_factory is None:
+                    continue
                 try:
-                    modules.append(await factory.create(guild, self.client))
-                except Exception as e:
+                    factory = resolve_module_factory(descriptor.module_factory)
+                    module = await factory.create(guild, self.client)
+                except Exception as error:
                     _logger.exception(
-                        f"{guild.name} ({guild.id}) - Failed to create module {getattr(factory, '__name__', factory)}: {e}"
+                        "%s Failed to create module %r.",
+                        self._guild_label(guild),
+                        descriptor.key,
                     )
+                    raise ModuleConfigurationError(
+                        f"Failed to initialize module {descriptor.key!r} for "
+                        f"{guild.name!r}."
+                    ) from error
+                modules.append(module)
+                modules_by_descriptor[descriptor.key] = module
             self._modules_by_guild[guild.id] = modules
+            self._modules_by_descriptor[guild.id] = modules_by_descriptor
             _logger.info(
                 "%s Created %s domain module(s): %s.",
                 self._guild_label(guild),
@@ -56,7 +94,18 @@ class Manager:
             )
         return self._modules_by_guild[guild.id]
 
-    async def get_module(self, guild: discord.Guild, module_type: ModuleType):
+    async def get_module_instances(
+        self, guild: discord.Guild
+    ) -> dict[str, ModuleProtocol]:
+        """Return guild modules indexed by their descriptor key."""
+        await self.get_modules(guild)
+        return dict(self._modules_by_descriptor[guild.id])
+
+    async def get_module(
+        self,
+        guild: discord.Guild,
+        module_type: type[_ModuleInstance],
+    ) -> _ModuleInstance:
         """Return the module instance matching a requested type.
 
         Args:
@@ -221,6 +270,7 @@ class Manager:
     async def on_guild_join(self, guild: discord.Guild) -> bool:
         """Dispatch a guild-join event to the guild's modules."""
         self._modules_by_guild.pop(guild.id, None)
+        self._modules_by_descriptor.pop(guild.id, None)
         return await self._dispatch(guild, "on_guild_join", guild)
 
     async def on_guild_update(
@@ -233,6 +283,7 @@ class Manager:
         """Dispatch a guild-removal event, then discard its module instances."""
         status = await self._dispatch(guild, "on_guild_remove", guild)
         self._modules_by_guild.pop(guild.id, None)
+        self._modules_by_descriptor.pop(guild.id, None)
         return status
 
     async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> bool:

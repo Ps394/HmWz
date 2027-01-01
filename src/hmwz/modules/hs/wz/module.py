@@ -9,7 +9,6 @@ import discord
 
 from hmwz.db.runtime import DatabaseBackend
 from hmwz.modules.module import Module
-from hmwz.modules.registry import register
 from hmwz.utils.interactions import log_guild
 
 from .repositories import ChannelRepository, RoleRepository
@@ -20,7 +19,6 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
-@register
 class WzModule(Module):
     """Manage WZ cleanup channels and roles independently of registrations."""
 
@@ -30,7 +28,6 @@ class WzModule(Module):
         super().__init__(guild, client)
         if not isinstance(self.database, DatabaseBackend):
             raise RuntimeError("WZ module requires a database.")
-        self._database = self.database
         self.channels = ChannelRepository(self.database.session_factory)
         self.roles = RoleRepository(self.database.session_factory)
         self._schema_ready = False
@@ -39,7 +36,7 @@ class WzModule(Module):
         """Create and migrate only the module's own tables."""
         if self._schema_ready:
             return True
-        if not self._database.manages_schema:
+        if not self.database.manages_schema:
             self._schema_ready = True
             return True
         for repository in (self.channels, self.roles):

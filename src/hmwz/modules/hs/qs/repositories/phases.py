@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import HsQsPhase
+from ..models.persistence import HsQsPhase
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

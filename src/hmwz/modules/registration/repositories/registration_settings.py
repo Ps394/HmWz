@@ -11,7 +11,7 @@ import discord
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import RegistrationSettings
+from ..models.persistence import RegistrationSettings
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

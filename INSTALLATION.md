@@ -33,8 +33,8 @@ der [README.md](README.md).
    gleichrangiger oder höherer Rollen.
 6. Moderator- und Einrichtungskommandos prüfen standardmäßig auf die Rollen
    **Offiziere** oder **Moderator**. Die Namen müssen zu den Rollen auf deinem
-   Server passen. Du kannst sie in `configuration.json` unter `moderator_roles`
-   anpassen.
+   Server passen. Du kannst sie in `configuration.json` unter
+   `hmwz.moderator_roles` anpassen.
 
 ## Automatische Installation
 
@@ -201,7 +201,7 @@ Portal.
 ```powershell
 py -3.13 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
-$env:WZ_BOT_TOKEN = "DEIN_DISCORD_BOT_TOKEN"
+$env:HMWZ_BOT_TOKEN = "DEIN_DISCORD_BOT_TOKEN"
 .\venv\Scripts\python.exe src\bot.py
 ```
 
@@ -210,7 +210,7 @@ $env:WZ_BOT_TOKEN = "DEIN_DISCORD_BOT_TOKEN"
 ```bash
 python3 -m venv venv
 ./venv/bin/python -m pip install -r requirements.txt
-export WZ_BOT_TOKEN="DEIN_DISCORD_BOT_TOKEN"
+export HMWZ_BOT_TOKEN="DEIN_DISCORD_BOT_TOKEN"
 ./venv/bin/python src/bot.py
 ```
 
@@ -221,7 +221,9 @@ python -m pip install .
 hmwz
 ```
 
-Der Token wird zuerst aus der Umgebungsvariable `WZ_BOT_TOKEN` gelesen. Als
+Der Token wird zuerst aus der Umgebungsvariable `HMWZ_BOT_TOKEN` gelesen.
+`WZ_BOT_TOKEN` wird ausschließlich als Legacy-Kompatibilität für bestehende
+Installationen unterstützt. Als
 Alternative unterstützen die Installationsskripte die Windows-Registry des
 aktuellen Benutzers und unter Linux die Datei `~/.config/hmwz/config`. Setze
 Umgebungsvariablen für einen dauerhaft laufenden Dienst in dessen eigener
@@ -237,18 +239,18 @@ die Datei, versucht die Anwendung beim Start eine Datei mit Standardwerten zu
 erzeugen. Ändere die Konfiguration möglichst bei gestopptem Bot. Wichtige
 Einstellungen sind:
 
-- `moderator_roles`: Rollennamen, die Moderations- und Einrichtungskommandos
+- `hmwz.moderator_roles`: Rollennamen, die Moderations- und Einrichtungskommandos
   verwenden dürfen.
-- `database.url`: SQLAlchemy-URL. Standard ist
+- `hmwz.database.url`: SQLAlchemy-URL. Standard ist
   `sqlite+aiosqlite:///data/data.db`; für PostgreSQL z. B.
   `postgresql+psycopg://USER:PASSWORT@HOST:5432/hmwz`.
-- `database.backend`: Legacy-Fallback `sqlite` oder `postgresql`, wenn keine
+- `hmwz.database.backend`: Legacy-Fallback `sqlite` oder `postgresql`, wenn keine
   URL gesetzt ist.
-- `database.folder` und `database.filename`: Speicherort bei Verwendung von
+- `hmwz.database.folder` und `hmwz.database.filename`: Speicherort bei Verwendung von
   SQLite. Standard ist `data/data.db`.
-- `database.url_env`: Name der Umgebungsvariable mit der Datenbank-URL.
+- `hmwz.database.url_env`: Name der Umgebungsvariable mit der Datenbank-URL.
   Standard ist `HMWZ_DATABASE_URL`. `DB_URL` hat Vorrang, falls gesetzt.
-- `database.manage_schema`: Erlaubt dem Bot beim Start Schemaerstellung und
+- `hmwz.database.manage_schema`: Erlaubt dem Bot beim Start Schemaerstellung und
   -migration. Versionierte Schemaänderungen werden mit `alembic upgrade head`
   eingespielt.
 
@@ -258,12 +260,16 @@ nicht blind gestampt oder überschrieben. Nach der einmaligen Prüfung und Siche
 einer Alt-Datenbank kann deren Migrationsstand mit
 `alembic stamp 9337f8696815` gesetzt werden; danach erfolgt jedes weitere
 Deployment mit `alembic upgrade head` vor dem Bot-Start.
-- `monitoring`: Messintervall und Warnschwellen für CPU, Arbeitsspeicher,
+- `hmwz.monitoring`: Messintervall und Warnschwellen für CPU, Arbeitsspeicher,
   Datenträger und Temperatur.
-- `api`: Aktivierung, lokale Bind-Adresse, Port und Name der Umgebungsvariable
+- `hmwz.api`: Aktivierung, lokale Bind-Adresse, Port und Name der Umgebungsvariable
   für das Bearer-Token der Bot-API.
-- `hs.wz`: Standardwerte der WZ-Registrierung, einschließlich maximaler und
-  minimaler Rollenanzahl, Titel und Beschreibung.
+- `hmwz.extensions`: Aktivierte Modulschlüssel. Ohne diesen Schlüssel werden
+  unterstützte Legacy-Werte auf ihre frühere Erweiterung abgebildet; eine neu
+  erzeugte Konfiguration startet ohne aktivierte Erweiterungen.
+- `extensions.<modul>`: Fachkonfiguration des jeweiligen Erweiterungsmoduls.
+  Das mitgelieferte Beispiel verwendet `extensions.hs.qs` und
+  `extensions.hs.wz`. Deaktivierte Erweiterungen werden nicht geladen.
 
 Konfiguration, Datenbank und Logdatei werden relativ zum aktuellen
 Arbeitsverzeichnis gespeichert. Starte den Bot daher im Projektverzeichnis und
@@ -290,11 +296,13 @@ HMWZ_API_TOKEN=EIN_LANGES_ZUFÄLLIGES_TOKEN
 Aktiviere anschließend die Schnittstelle in `configuration.json`:
 
 ```json
-"api": {
-    "enabled": true,
-    "host": "127.0.0.1",
-    "port": 8765,
-    "token_env": "HMWZ_API_TOKEN"
+"hmwz": {
+    "api": {
+        "enabled": true,
+        "host": "127.0.0.1",
+        "port": 8765,
+        "token_env": "HMWZ_API_TOKEN"
+    }
 }
 ```
 

@@ -21,7 +21,6 @@ from hmwz.modules.protocols import (
     ContentModuleProtocol,
     GuildModuleProtocol,
 )
-from hmwz.modules.registry import register
 from hmwz.client.snapshots.repositories import SnapshotRepository
 
 from .overview import DonationOverview
@@ -46,7 +45,6 @@ if TYPE_CHECKING:
     from hmwz.client import Client
 
 
-@register
 class DonationModule(
     Module, ContentModuleProtocol, ChannelModuleProtocol, GuildModuleProtocol
 ):

@@ -13,28 +13,44 @@ from .discord_reader import DiscordJsonSnapshotReader
 from .errors import SnapshotError
 from .processing import SnapshotProcessing
 from .repositories import SnapshotRepository
-from .registries import SnapshotProcessorRegistry
+from .registries import ReaderRegistry, SnapshotProcessorRegistry, WriterRegistry
 
 _logger = logging.getLogger(__name__)
 _STARTUP_LOOKBACK = timedelta(hours=4)
 
 if TYPE_CHECKING:
-    from hmwz.client import Client
+    from hmwz.modules.protocols import ApplicationContext
 
 
 class SnapshotService:
     """Client-owned guild service for snapshot transport and processing."""
 
-    def __init__(self, guild: discord.Guild, client: Client) -> None:
+    def __init__(self, guild: discord.Guild, client: ApplicationContext) -> None:
         self.guild = guild
         self.client = client
-        database = getattr(client, "_database", None)
-        if not isinstance(database, DatabaseBackend):
+        if not isinstance(client.database, DatabaseBackend):
             raise RuntimeError("Snapshot service requires a database.")
-        self.database_backend = database
-        self.repository = SnapshotRepository(database)
+        self.database_backend = client.database
+        self.repository = SnapshotRepository(client.database)
         self.reader = DiscordJsonSnapshotReader(guild)
         self.processor_registry = SnapshotProcessorRegistry()
+        self.reader_registry = ReaderRegistry()
+        self.reader_registry.register("discord", self.reader)
+        self.writer_registry = WriterRegistry()
+        self.processing = SnapshotProcessing(self.processor_registry)
+
+    def configure_contributions(
+        self,
+        *,
+        processors: SnapshotProcessorRegistry,
+        readers: ReaderRegistry,
+        writers: WriterRegistry,
+    ) -> None:
+        """Replace contributed components before snapshot processing starts."""
+        self.processor_registry = processors
+        self.reader_registry = readers
+        self.reader_registry.register("discord", self.reader)
+        self.writer_registry = writers
         self.processing = SnapshotProcessing(self.processor_registry)
 
     async def sync(self, startup: bool = False) -> bool:

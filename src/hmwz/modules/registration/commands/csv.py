@@ -29,8 +29,10 @@ logger = logging.getLogger(__name__)
 @app_commands.checks.has_any_role(*MODERATOR_ROLES)
 @app_commands.describe(
     ephemeral=app_commands.locale_str(
-        CommandLocalizations.get("en", {}).get("parameter.description.ephemeral", "-"),
-        key="ephemeral.description",
+        CommandLocalizations.get("en", {}).get(
+            "parameter.description.hmwz.ephemeral", "-"
+        ),
+        key="hmwz.ephemeral.description",
     )
 )
 @app_commands.checks.cooldown(1, 60, key=lambda i: i.guild_id)

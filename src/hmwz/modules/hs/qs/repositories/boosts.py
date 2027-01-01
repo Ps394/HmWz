@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from hmwz.db.models import HsQsBoost
+from ..models.persistence import HsQsBoost
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

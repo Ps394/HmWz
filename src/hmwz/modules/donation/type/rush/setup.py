@@ -68,7 +68,7 @@ class DonationRushStartModal(discord.ui.Modal):
                 raise ValueError("A start is required.")
         except ValueError:
             await send_temporary_response(
-                interaction, t(interaction, "ui.datetime.invalid")
+                interaction, t(interaction, "hmwz.ui.datetime.invalid")
             )
             return
         try:
@@ -112,7 +112,7 @@ class DonationRushTargetModal(discord.ui.Modal):
             target_at = self.target_input.parse()
         except ValueError:
             await send_temporary_response(
-                interaction, t(interaction, "ui.datetime.invalid")
+                interaction, t(interaction, "hmwz.ui.datetime.invalid")
             )
             return
         try:

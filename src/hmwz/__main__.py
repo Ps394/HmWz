@@ -8,6 +8,9 @@ import discord
 from HmLogger import get_logger, logging, setup_logging
 
 from .client import Client
+from .configuration import configure_runtime, hmwz_configuration
+from .modules import bootstrap_modules
+from .modules.bundled import BUNDLED_MODULE_DESCRIPTORS, HMWZ_CORE_DESCRIPTOR
 from .token_storage import Token
 
 
@@ -21,11 +24,21 @@ def main() -> None:
     logging.getLogger("aiosqlite").setLevel(logging.INFO)
 
     logger = get_logger("HmWz")
-    token = Token().get()
+    active_descriptors = configure_runtime(BUNDLED_MODULE_DESCRIPTORS)
+    bot_configuration = hmwz_configuration()["bot"]
+    token_environment = str(bot_configuration["token_env"])
+    token = Token(
+        name=token_environment,
+        fallback_names=(
+            ("WZ_BOT_TOKEN",) if token_environment == "HMWZ_BOT_TOKEN" else ()
+        ),
+    ).get()
     if not token:
         logger.error("No bot token found!")
         logger.error(
-            "Please set WZ_BOT_TOKEN environment variable or run install script to configure token."
+            "Please set %s environment variable or run the install script to "
+            "configure the token.",
+            token_environment,
         )
         sys.exit(1)
 
@@ -34,7 +47,12 @@ def main() -> None:
     intents.members = True
     intents.message_content = True
 
-    bot = Client(intents=intents, global_command_sync=True)
+    module_registry = bootstrap_modules((HMWZ_CORE_DESCRIPTOR, *active_descriptors))
+    bot = Client(
+        intents=intents,
+        global_command_sync=True,
+        module_registry=module_registry,
+    )
     logger.info("Starting bot...")
     bot.run(token)
     logger.info("Bot stopped...")

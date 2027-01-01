@@ -1,48 +1,18 @@
-"""Import all ORM models so Alembic can discover the complete metadata."""
+"""HmWz-owned ORM models.
+
+Feature modules publish their own persistence models through database
+contributions and are intentionally not imported here.
+"""
 
 from .core import (
-    Donation,
-    DonationChannel,
-    DonationType,
-    HsQsBase,
-    HsQsBoost,
-    HsQsEvent,
-    HsQsMember,
-    HsQsPhase,
-    HsWzChannel,
-    HsWzRole,
-    MemberGameAccount,
     Overview,
-    RegistrationEventChannel,
-    RegistrationMember,
-    RegistrationMessage,
-    RegistrationRole,
-    RegistrationSettings,
-    RegistrationSnapshotMessage,
     Server,
     SnapshotChannel,
     SnapshotRoute,
 )
 
 __all__ = [
-    "Donation",
-    "DonationChannel",
-    "DonationType",
-    "HsQsBase",
-    "HsQsBoost",
-    "HsQsEvent",
-    "HsQsMember",
-    "HsQsPhase",
-    "HsWzChannel",
-    "HsWzRole",
-    "MemberGameAccount",
     "Overview",
-    "RegistrationEventChannel",
-    "RegistrationMember",
-    "RegistrationMessage",
-    "RegistrationRole",
-    "RegistrationSettings",
-    "RegistrationSnapshotMessage",
     "Server",
     "SnapshotChannel",
     "SnapshotRoute",

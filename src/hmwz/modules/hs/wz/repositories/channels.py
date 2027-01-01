@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import HsWzChannel
+from ..models.persistence import HsWzChannel
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

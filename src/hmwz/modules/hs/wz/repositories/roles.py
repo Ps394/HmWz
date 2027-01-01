@@ -10,7 +10,7 @@ import discord
 from sqlalchemy import Table, delete, func, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import HsWzRole
+from ..models.persistence import HsWzRole
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

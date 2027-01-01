@@ -13,15 +13,17 @@ __all__ = ["AboutBot"]
     name="about-bot",
     description=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "command.description.wz.about", "About the bot"
+            "command.description.hmwz.about", "About the bot"
         ),
-        key="wz.about.description",
+        key="hmwz.about.description",
     ),
 )
 @describe(
     ephemeral=locale_str(
-        CommandLocalizations.get("en", {}).get("parameter.description.ephemeral", "-"),
-        key="ephemeral.description",
+        CommandLocalizations.get("en", {}).get(
+            "parameter.description.hmwz.ephemeral", "-"
+        ),
+        key="hmwz.ephemeral.description",
     )
 )
 async def AboutBot(interaction: Interaction, ephemeral: bool = True):
@@ -38,9 +40,9 @@ async def AboutBot(interaction: Interaction, ephemeral: bool = True):
     )
     message = "\n".join(
         [
-            t(interaction, "wz.about.title", bot_name=bot_name),
-            t(interaction, "wz.about.text"),
-            t(interaction, "wz.about.link"),
+            t(interaction, "hmwz.about.title", bot_name=bot_name),
+            t(interaction, "hmwz.about.text"),
+            t(interaction, "hmwz.about.link"),
         ]
     )
     await send_initial_response(interaction, message, ephemeral=ephemeral)

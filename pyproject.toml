@@ -16,8 +16,6 @@ dependencies = [
     "SQLAlchemy[asyncio]>=2.0,<3",
     "Django>=5.2,<5.3",
     "gunicorn>=23,<24",
-    "fastapi>=0.115,<1",
-    "uvicorn>=0.34,<1",
     "hmlogger>=0.0.2",
     "psutil>=5.9.5",
     "tzdata>=2024.1",
@@ -25,8 +23,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+api = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+]
 monitoring = ["psutil>=5.9.5"]
 dev = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
     "mypy>=1.15",
     "pytest>=8",
     "pytest-asyncio>=0.23",
@@ -46,9 +50,9 @@ features = ["dev"]
 
 [tool.hatch.envs.default.scripts]
 test = "pytest"
-lint = "ruff check src tests"
-format = "ruff format src tests"
-format-check = "ruff format --check src tests"
+lint = "ruff check src test"
+format = "ruff format src test"
+format-check = "ruff format --check src test"
 typecheck = "mypy"
 check = ["lint", "format-check", "typecheck", "test"]
 dashboard = "python dashboard/manage.py runserver"

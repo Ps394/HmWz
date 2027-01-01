@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -20,36 +23,215 @@ _reported_missing_translations: set[tuple[str, str]] = set()
 __all__ = [
     "CommandLocalizations",
     "CommandTranslator",
+    "I18nCatalog",
     "RuntimeLocalizations",
+    "TranslationConfigurationError",
+    "apply_translation_contributions",
+    "prepare_translation_contributions",
     "register_translations",
     "t",
 ]
 
+_DEFAULT_LANGUAGES = ("de", "en")
 
-def register_translations(directory: Path) -> None:
+
+class TranslationConfigurationError(ValueError):
+    """Raised when a translation contribution cannot be composed safely."""
+
+
+@dataclass(frozen=True, slots=True)
+class I18nCatalog:
+    """Describe one descriptor-owned translation catalog directory."""
+
+    directory: Path
+    required_languages: tuple[str, ...] = _DEFAULT_LANGUAGES
+
+    def __post_init__(self) -> None:
+        """Validate the required language list."""
+        if not self.required_languages:
+            raise ValueError("I18n catalogs require at least one language.")
+        if len(self.required_languages) != len(set(self.required_languages)):
+            raise ValueError("I18n catalog languages must be unique.")
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedTranslationContributions:
+    """Validated contribution data that can be committed atomically."""
+
+    command: Translations
+    runtime: Translations
+
+
+def _catalog_directory(value: object) -> I18nCatalog | None:
+    if isinstance(value, I18nCatalog):
+        return value
+    if isinstance(value, (str, os.PathLike)):
+        return I18nCatalog(Path(value))
+    return None
+
+
+def _validate_languages(
+    category: str,
+    namespace: str,
+    catalogs: Translations,
+    required_languages: tuple[str, ...],
+) -> None:
+    missing_languages = set(required_languages) - catalogs.keys()
+    if missing_languages:
+        languages = ", ".join(sorted(missing_languages))
+        raise TranslationConfigurationError(
+            f"I18n contribution {namespace!r} lacks {category} language(s): "
+            f"{languages}."
+        )
+
+    key_sets = {language: set(catalog) for language, catalog in catalogs.items()}
+    reference_language = required_languages[0]
+    reference_keys = key_sets[reference_language]
+    for language, keys in key_sets.items():
+        if keys != reference_keys:
+            missing = sorted(reference_keys - keys)
+            extra = sorted(keys - reference_keys)
+            details: list[str] = []
+            if missing:
+                details.append(f"missing {', '.join(missing)}")
+            if extra:
+                details.append(f"extra {', '.join(extra)}")
+            raise TranslationConfigurationError(
+                f"I18n contribution {namespace!r} has incomplete {category} "
+                f"coverage for {language!r} ({'; '.join(details)})."
+            )
+
+
+def _validate_namespace(
+    category: str,
+    namespace: str,
+    catalogs: Translations,
+) -> None:
+    for language, catalog in catalogs.items():
+        invalid: list[str] = []
+        for key in catalog:
+            if category == "runtime":
+                belongs_to_namespace = key.startswith(f"{namespace}.")
+            else:
+                belongs_to_namespace = namespace in key.split(".")
+            if not belongs_to_namespace:
+                invalid.append(key)
+        if invalid:
+            keys = ", ".join(sorted(invalid))
+            raise TranslationConfigurationError(
+                f"I18n contribution {namespace!r} contains invalid {category} "
+                f"key(s) for {language}: {keys}."
+            )
+
+
+def prepare_translation_contributions(
+    contributions: Iterable[tuple[str, object]],
+) -> PreparedTranslationContributions:
+    """Validate descriptor-owned catalogs without mutating active catalogs.
+
+    Args:
+        contributions: Namespace and catalog directory pairs from descriptors.
+
+    Returns:
+        A staged catalog update ready for atomic application.
+
+    Raises:
+        TranslationConfigurationError: If languages, namespaces, or keys conflict.
+    """
+    staged: dict[str, Translations] = {"command": {}, "runtime": {}}
+    active_namespaces: list[str] = []
+    recognized: list[tuple[str, I18nCatalog]] = []
+
+    for namespace, value in contributions:
+        catalog = _catalog_directory(value)
+        if catalog is None:
+            continue
+        for registered_namespace in active_namespaces:
+            if (
+                namespace == registered_namespace
+                or namespace.startswith(f"{registered_namespace}.")
+                or registered_namespace.startswith(f"{namespace}.")
+            ):
+                raise TranslationConfigurationError(
+                    f"I18n namespaces {registered_namespace!r} and "
+                    f"{namespace!r} overlap."
+                )
+        active_namespaces.append(namespace)
+        recognized.append((namespace, catalog))
+
+    for namespace, contribution in recognized:
+        directory = contribution.directory
+        if not directory.is_dir():
+            raise TranslationConfigurationError(
+                f"I18n contribution {namespace!r} directory does not exist: "
+                f"{directory}."
+            )
+
+        for category, target in (
+            ("command", staged["command"]),
+            ("runtime", staged["runtime"]),
+        ):
+            catalogs = load_translations(directory / category)
+            _validate_languages(
+                category,
+                namespace,
+                catalogs,
+                contribution.required_languages,
+            )
+            _validate_namespace(category, namespace, catalogs)
+
+            existing = (
+                CommandLocalizations if category == "command" else RuntimeLocalizations
+            )
+            for language, translations in catalogs.items():
+                destination = target.setdefault(language, {})
+                duplicate_keys = (
+                    destination.keys() & translations.keys()
+                    | existing.get(language, {}).keys() & translations.keys()
+                )
+                if duplicate_keys:
+                    duplicates = ", ".join(sorted(duplicate_keys))
+                    raise TranslationConfigurationError(
+                        f"Duplicate {category} translation key(s) for "
+                        f"{namespace!r} in {language}: {duplicates}."
+                    )
+                destination.update(translations)
+
+    return PreparedTranslationContributions(
+        command=staged["command"],
+        runtime=staged["runtime"],
+    )
+
+
+def apply_translation_contributions(
+    prepared: PreparedTranslationContributions,
+) -> None:
+    """Commit previously validated contributions to active catalogs."""
+    for source, target in (
+        (prepared.command, CommandLocalizations),
+        (prepared.runtime, RuntimeLocalizations),
+    ):
+        for language, translations in source.items():
+            target.setdefault(language, {}).update(translations)
+
+
+def register_translations(directory: Path, namespace: str | None = None) -> None:
     """Merge an extension's command and runtime catalogs into the bot catalogs.
 
     Args:
         directory: Extension directory containing ``command`` and ``runtime``
             catalog subdirectories.
+        namespace: Optional namespace to validate for descriptor contributions.
 
     Raises:
         ValueError: If a catalog defines a key already registered for its language.
     """
-    for category, target in (
-        ("command", CommandLocalizations),
-        ("runtime", RuntimeLocalizations),
-    ):
-        catalogs = load_translations(directory / category)
-        for language, translations in catalogs.items():
-            destination = target.setdefault(language, {})
-            duplicate_keys = destination.keys() & translations.keys()
-            if duplicate_keys:
-                duplicates = ", ".join(sorted(duplicate_keys))
-                raise ValueError(
-                    f"Duplicate {category} translation keys for {language}: {duplicates}"
-                )
-            destination.update(translations)
+    if namespace is None:
+        namespace = directory.parent.name
+    prepared = prepare_translation_contributions(
+        ((namespace, I18nCatalog(directory=directory)),)
+    )
+    apply_translation_contributions(prepared)
 
 
 def get_user_language(

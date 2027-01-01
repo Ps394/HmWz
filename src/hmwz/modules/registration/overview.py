@@ -13,6 +13,7 @@ import discord
 from hmwz.configuration import registration_defaults
 from hmwz.i18n import t
 from hmwz.client.overview import Overview, OverviewButton, OverviewService
+from hmwz.modules.protocols import ApplicationContext
 from hmwz.utils.loaders import fetch_channel
 
 from . import models
@@ -31,7 +32,7 @@ class RegistrationOverview:
     def __init__(
         self,
         guild: discord.Guild,
-        client: discord.Client,
+        client: ApplicationContext,
         registration: repositories.RegistrationSettingsRepository,
         roles: repositories.RegistrationRoleRepository,
         registrations: repositories.MemberRegistrationRepository,

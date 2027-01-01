@@ -10,7 +10,7 @@ import discord
 from sqlalchemy import MetaData, Table, delete, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from hmwz.db.models import RegistrationEventChannel
+from ..models.persistence import RegistrationEventChannel
 from hmwz.db.repository import SessionRepository
 from hmwz.db.session import transaction
 

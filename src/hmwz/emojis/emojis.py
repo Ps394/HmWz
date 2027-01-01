@@ -1,12 +1,13 @@
-"""
-Shared emoji constants used by bot commands and views.
-"""
+"""Resolve application emojis and Unicode fallbacks for active modules."""
+
+from __future__ import annotations
 
 import re
 from typing import Final
 
 import discord
 
+from .contracts import CORE_EMOJI_PACK, EmojiRegistry
 from .uploader import EmojiUploader
 
 SUCCESS: Final[str] = "✅"
@@ -18,18 +19,6 @@ RESET: Final[str] = "♻️"
 SAVE: Final[str] = "💾"
 DELETE: Final[str] = "🗑️"
 
-# Registration (existing compatibility)
-REGISTER: Final[str] = "➕"
-REREGISTER: Final[str] = "🔄"
-UNREGISTER: Final[str] = "➖"
-PERMA_REGISTRATION: Final[str] = "🔒"
-NORMAL_REGISTRATION: Final[str] = "🔓"
-GAMEPAD: Final[str] = "🎮"
-QS_STATION: Final[str] = "🎯"
-QS_STATION_DESTROYED: Final[str] = "💥"
-
-
-# Navigation / UI hints
 NEXT: Final[str] = "➡️"
 PREVIOUS: Final[str] = "⬅️"
 UP: Final[str] = "⬆️"
@@ -39,63 +28,12 @@ BACK: Final[str] = "↩️"
 FORWARD: Final[str] = "↪️"
 MENU: Final[str] = "📋"
 
-CREDIT: Final[str] = "🪙"
-CRYSTAL: Final[str] = "💎"
-
-_FALLBACKS: Final[dict[str, str]] = {
-    "success": SUCCESS,
-    "error": ERROR,
-    "warning": WARNING,
-    "info": INFO,
-    "setup": SETUP,
-    "reset": RESET,
-    "save": SAVE,
-    "delete": DELETE,
-    "register": REGISTER,
-    "reregister": REREGISTER,
-    "unregister": UNREGISTER,
-    "perma_registration": PERMA_REGISTRATION,
-    "normal_registration": NORMAL_REGISTRATION,
-    "gamepad": GAMEPAD,
-    "qs_station": QS_STATION,
-    "qs_station_destroyed": QS_STATION_DESTROYED,
-    "next": NEXT,
-    "previous": PREVIOUS,
-    "up": UP,
-    "down": DOWN,
-    "home": HOME,
-    "back": BACK,
-    "forward": FORWARD,
-    "menu": MENU,
-    "credit": CREDIT,
-    "cristall": CRYSTAL,
-}
-_UNICODE_NAMES: Final[dict[str, str]] = {
-    value: name for name, value in _FALLBACKS.items()
-}
-_UNICODE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    "|".join(
-        re.escape(value) for value in sorted(_UNICODE_NAMES, key=len, reverse=True)
-    )
-)
+_CORE_REGISTRY = EmojiRegistry((), base_packs=(CORE_EMOJI_PACK,))
 
 
-def get(
-    name: str,
-    context: discord.Client | discord.Interaction | discord.Guild | None = None,
-) -> str:
-    """Resolve a named application emoji, falling back to the shared Unicode icon.
-
-    Unknown names without an uploaded image raise ``KeyError``.
-    ``crystal`` aliases the bundled ``cristall``.
-    Guild lookup is isolated here because discord.py exposes no public client
-    accessor on a Guild.
-    """
-    name = name.lower()
-    if name == "crystal":
-        name = "cristall"
-    elif name in ("qs-station", "qs-station-destroyed"):
-        name = name.replace("-", "_")
+def _uploader(
+    context: discord.Client | discord.Interaction | discord.Guild | None,
+) -> EmojiUploader | None:
     client: discord.Client | None
     if isinstance(context, discord.Interaction):
         client = context.client
@@ -104,20 +42,38 @@ def get(
     else:
         client = context
     uploader = getattr(client, "emoji_uploader", None)
-    if isinstance(uploader, EmojiUploader) and name in uploader.mentions:
-        return uploader.mentions[name]
-    return _FALLBACKS[name]
+    return uploader if isinstance(uploader, EmojiUploader) else None
+
+
+def get(
+    name: str,
+    context: discord.Client | discord.Interaction | discord.Guild | None = None,
+) -> str:
+    """Resolve an active symbol, preferring an uploaded application emoji."""
+    uploader = _uploader(context)
+    if uploader is not None:
+        resolved = uploader.resolve_mention(name)
+        if resolved is not None:
+            return resolved[0]
+        raise KeyError(f"Unknown emoji symbol {name!r}.")
+    return _CORE_REGISTRY.get(name).fallback
 
 
 def render(
     text: str,
     context: discord.Client | discord.Interaction | discord.Guild | None = None,
 ) -> str:
-    """Replace shared Unicode icons in message text with available custom emojis.
+    """Replace active Unicode fallbacks with available custom emoji mentions."""
+    uploader = _uploader(context)
+    registry = uploader.registry if uploader is not None else _CORE_REGISTRY
+    if not registry.fallbacks:
+        return text
+    pattern = re.compile("|".join(re.escape(value) for value in registry.fallbacks))
 
-    Use ``get`` for a component's emoji property; custom mentions do not render
-    inside button labels, modal titles, or text-input labels.
-    """
-    return _UNICODE_PATTERN.sub(
-        lambda match: get(_UNICODE_NAMES[match.group()], context), text
-    )
+    def replace(match: re.Match[str]) -> str:
+        symbol_name = registry.symbol_name_for_fallback(match.group())
+        if symbol_name is None:
+            return match.group()
+        return get(symbol_name, context)
+
+    return pattern.sub(replace, text)

@@ -26,7 +26,7 @@ try {
         return
     }
 
-    New-ItemProperty -Path $registryPath -Name "WZ_BOT_TOKEN" -Value $plainToken -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $registryPath -Name "HMWZ_BOT_TOKEN" -Value $plainToken -PropertyType String -Force | Out-Null
     Write-Host "Bot token stored in HKEY_CURRENT_USER\Software\HmWz." -ForegroundColor Green
 } finally {
     if ($tokenPointer -ne [IntPtr]::Zero) {

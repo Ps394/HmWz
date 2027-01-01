@@ -15,34 +15,37 @@ __all__ = ["Purge"]
     name="purge",
     description=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "command.description.wz.purge", "Delete messages in the current channel"
+            "command.description.hmwz.purge",
+            "Delete messages in the current channel",
         ),
-        key="wz.purge.description",
+        key="hmwz.purge.description",
     ),
 )
 @app_commands.checks.bot_has_permissions(manage_messages=True)
 @describe(
     limit=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "parameter.description.wz.purge.limit", "-"
+            "parameter.description.hmwz.purge.limit", "-"
         ),
-        key="wz.purge.limit.description",
+        key="hmwz.purge.limit.description",
     ),
     ignore_bots=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "parameter.description.wz.purge.ignore_bots", "-"
+            "parameter.description.hmwz.purge.ignore_bots", "-"
         ),
-        key="wz.purge.ignore_bots.description",
+        key="hmwz.purge.ignore_bots.description",
     ),
     ignore_pinned=locale_str(
         CommandLocalizations.get("en", {}).get(
-            "parameter.description.wz.purge.ignore_pinned", "-"
+            "parameter.description.hmwz.purge.ignore_pinned", "-"
         ),
-        key="wz.purge.ignore_pinned.description",
+        key="hmwz.purge.ignore_pinned.description",
     ),
     ephemeral=locale_str(
-        CommandLocalizations.get("en", {}).get("parameter.description.ephemeral", "-"),
-        key="ephemeral.description",
+        CommandLocalizations.get("en", {}).get(
+            "parameter.description.hmwz.ephemeral", "-"
+        ),
+        key="hmwz.ephemeral.description",
     ),
 )
 async def Purge(
@@ -69,7 +72,7 @@ async def Purge(
     if not isinstance(channel, (TextChannel, Thread)):
         await send_followup(
             interaction,
-            t(interaction, "command.error.invalid_input"),
+            t(interaction, "hmwz.command.error.invalid_input"),
             ephemeral=ephemeral,
         )
         return
@@ -82,10 +85,10 @@ async def Purge(
         ),
         reason=f"Purged by {interaction.user}",
     )
-    message = t(interaction, "wz.purge.message", deleted_count=len(deleted))
+    message = t(interaction, "hmwz.purge.message", deleted_count=len(deleted))
     if ignore_pinned:
-        message += t(interaction, "wz.purge.ignored_pinned")
+        message += t(interaction, "hmwz.purge.ignored_pinned")
     if ignore_bots:
-        message += t(interaction, "wz.purge.ignored_bots")
+        message += t(interaction, "hmwz.purge.ignored_bots")
 
     await send_followup(interaction, message, ephemeral=ephemeral)

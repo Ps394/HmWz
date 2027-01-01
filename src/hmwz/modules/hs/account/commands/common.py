@@ -5,7 +5,7 @@ from discord import Interaction, app_commands
 
 from hmwz.i18n import CommandLocalizations
 
-from hmwz.modules.registration import RegistrationModule
+from hmwz.modules.registration.module import RegistrationModule
 
 
 def command_description(key: str, fallback: str) -> app_commands.locale_str:

@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import discord
 
-from hmwz import client
-from hmwz.client.resources import DiscordResources, resources_for
+from hmwz.client.resources import DiscordResources
 from hmwz.db.runtime import DatabaseBackend
+
+from .protocols import ApplicationContext
 
 
 class Module:
     """Base class for guild-scoped modules."""
 
-    def __init__(self, guild: discord.Guild, client: client.Client):
+    def __init__(self, guild: discord.Guild, client: ApplicationContext) -> None:
         """Initialize a module for a guild and Discord client.
 
         Args:
@@ -25,11 +26,15 @@ class Module:
         """
         self.guild = guild
         self.client = client
-        self.database: DatabaseBackend | None = getattr(client, "_database", None)
-        self.resources: DiscordResources = resources_for(self)
+        if not isinstance(client.database, DatabaseBackend):
+            raise RuntimeError("Module context requires a database.")
+        self.database = client.database
+        self.resources: DiscordResources = client.resources
 
     @classmethod
-    async def create(cls, guild: discord.Guild, client):
+    async def create(
+        cls, guild: discord.Guild, client: ApplicationContext
+    ) -> Module:
         """Create a module instance for the manager.
 
         Args:
