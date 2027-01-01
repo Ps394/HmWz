@@ -1,1 +1,1 @@
-"""Independent Qs phase planning and base reporting."""
+"""QS eruption planning, reporting, and future QS donation integration."""

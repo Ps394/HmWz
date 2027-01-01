@@ -77,6 +77,23 @@ den explizit aktivierten Modulen konsistent verwenden.
 - `Client` registriert Commands ausschließlich aus den aktiven Descriptoren.
   Die HmWz-eigenen Commands werden über einen separaten Core-Descriptor durch
   denselben Mechanismus beigesteuert.
+- Erweiterungsinterne Command-Domänen dürfen Beiträge vorbereiten, aber nicht
+  beim Import selbst registrieren. Innerhalb von QS liefern
+  `commands/eruption` und `commands/donation` getrennte Command-Tupel;
+  `QsGroup` ist die einzige Stelle, die diese Tupel unter `/hs qs` mit
+  `add_command` zusammensetzt. Dadurch bleibt die Discord-Gruppentiefe
+  unverändert und spätere Rush-Commands entstehen ohne zweite Command-Quelle.
+- QS-interne Unterdomänen werden als Kinddienste des `QsModule` zusammengesetzt.
+  Der QS-Rush-Dienst besitzt eigene `hs_qs_donation_*`-Modelle, Repository,
+  UI, Snapshots und Commands; produktive QS-Quellen dürfen nicht von
+  `hs.donation` abhängen.
+- Die QS-Eruption ist die kanonische Zeitquelle für Rush-Zielzeitpunkte.
+  `/hs qs setup` darf Rush erst nach einer Eruptionskonfiguration öffnen;
+  Legacy-Rushdaten verwenden ihr migriertes Ziel nur als Übergangsfallback.
+- Credit-Spenden gehören ausschließlich zum `hs.fs`-Submodul. FS besitzt
+  eigene `/hs fs`-Commands, `hs_fs_*`-Modelle, I18n, Emojis und Snapshots.
+  Das frühere gemeinsame `hs.donation`-Paket darf produktiv weder importiert
+  noch im Descriptor oder in `HadesStarModule.submodules` registriert werden.
 - Guild-Module erhalten ihre gemeinsamen Dienste über `ApplicationContext`;
   Datenbankzugriffe erfolgen über `context.database`, nie über private
   Clientattribute.
@@ -113,6 +130,7 @@ hatch run pytest -o addopts='' -q test/test_configuration_contributions.py
 hatch run pytest -o addopts='' -q test/test_api_contributions.py
 hatch run pytest -o addopts='' -q test/test_emoji_contributions.py
 hatch run pytest -o addopts='' -q test/test_client_composition.py
+hatch run pytest -o addopts='' -q test/test_hmwz_architecture.py
 hatch run ruff check src/hmwz/modules test/test_extension_contract.py
 ```
 
@@ -121,6 +139,8 @@ Managercode keine konkreten `hs.*`-Klassen importiert.
 Die Architekturtests in `test/test_hmwz_architecture.py` prüfen verbotene
 Core-zu-`hs`-Imports, deaktivierte Fachbeiträge, künstliche Testmodule,
 die Top-Level-Paketgrenze und die Entfernung des leeren `hmwz.hm_models`-Pakets.
+Die Command-Komposition muss zusätzlich prüfen, dass die vollständigen
+QS-Pfade genau einmal vorhanden sind und weiterhin unter `/hs qs` liegen.
 
 ## Offene Punkte
 

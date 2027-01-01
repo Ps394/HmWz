@@ -82,10 +82,49 @@ async def test_client_registers_hs_commands_under_one_top_level_group() -> None:
     }
     assert {command.name for command in root.commands} == {
         "account",
-        "donation",
+        "fs",
         "qs",
         "registration",
         "wz",
+    }
+    qs = next(command for command in root.commands if command.name == "qs")
+    assert isinstance(qs, discord.app_commands.Group)
+    assert tuple(command.qualified_name for command in qs.walk_commands()) == (
+        "hs qs report",
+        "hs qs withdraw",
+        "hs qs setup",
+        "hs qs remove",
+        "hs qs reset",
+        "hs qs rush-reset",
+        "hs qs rush-remove",
+        "hs qs rush-snapshot",
+    )
+
+
+def test_qs_command_areas_are_composed_once() -> None:
+    from hs.qs.commands import QsGroup
+    from hs.qs.commands.donation import DONATION_COMMANDS
+    from hs.qs.commands.eruption import ERUPTION_COMMANDS
+
+    first = QsGroup()
+    second = QsGroup()
+
+    assert {command.name for command in DONATION_COMMANDS} == {
+        "rush-reset",
+        "rush-remove",
+        "rush-snapshot",
+    }
+    assert len(first.commands) == len(ERUPTION_COMMANDS) + len(DONATION_COMMANDS)
+    assert len({command.name for command in first.commands}) == 8
+    assert {command.name for command in second.commands} == {
+        "report",
+        "withdraw",
+        "setup",
+        "remove",
+        "reset",
+        "rush-reset",
+        "rush-remove",
+        "rush-snapshot",
     }
 
 

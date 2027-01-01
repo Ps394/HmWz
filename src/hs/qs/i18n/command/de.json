@@ -18,5 +18,9 @@
   "parameter.description.qs.setup.message.description": "Beschreibung der QS-Übersicht",
   "parameter.description.qs.setup.message.title": "Titel der QS-Übersicht",
   "parameter.description.qs.setup.role_add.role": "QS-Anmeldungsrolle",
-  "parameter.description.qs.setup.role_remove.role": "Zu entfernende QS-Anmeldungsrolle"
+  "parameter.description.qs.setup.role_remove.role": "Zu entfernende QS-Anmeldungsrolle",
+  "qs.donation.command.remove": "QS-Rush-Konfiguration und Spenden dauerhaft entfernen",
+  "qs.donation.command.reset": "Einen neuen QS-Rush-Zyklus starten",
+  "qs.donation.command.setup": "QS-Eruption und Rush-Spende in diesem Kanal konfigurieren",
+  "qs.donation.command.snapshot": "QS-Rush-Spendenhistorie als JSON exportieren"
 }

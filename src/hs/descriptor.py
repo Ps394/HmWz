@@ -49,8 +49,8 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
             value=I18nCatalog(_EXTENSION_DIRECTORY / "account" / "i18n"),
         ),
         Contribution(
-            key="donation",
-            value=I18nCatalog(_EXTENSION_DIRECTORY / "donation" / "i18n"),
+            key="fs",
+            value=I18nCatalog(_EXTENSION_DIRECTORY / "fs" / "i18n"),
         ),
         Contribution(
             key="qs",
@@ -79,7 +79,7 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
             value="hs.registration.emojis:EMOJI_PACK",
         ),
         Contribution(key="qs", value="hs.qs.emojis:EMOJI_PACK"),
-        Contribution(key="hs.donation", value="hs.emojis:EMOJI_PACK"),
+        Contribution(key="fs", value="hs.fs.emojis:EMOJI_PACK"),
     ),
     database=(
         Contribution(
@@ -99,14 +99,14 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
             ),
         ),
         Contribution(
-            key="donation.models",
+            key="fs.models",
             value=DatabaseContribution(
                 models=(
-                    "hs.donation.models.persistence:DonationChannel",
-                    "hs.donation.models.persistence:DonationType",
-                    "hs.donation.models.persistence:Donation",
+                    "hs.fs.models.persistence:DonationChannel",
+                    "hs.fs.models.persistence:DonationType",
+                    "hs.fs.models.persistence:Donation",
                 ),
-                metadata="hs.donation.models.persistence:metadata",
+                metadata="hs.fs.models.persistence:metadata",
                 migration_sources=("alembic/versions",),
             ),
         ),
@@ -139,6 +139,18 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
             ),
         ),
         Contribution(
+            key="hs.qs.donation.models",
+            value=DatabaseContribution(
+                models=(
+                    "hs.qs.donation.models.persistence:DonationChannel",
+                    "hs.qs.donation.models.persistence:DonationType",
+                    "hs.qs.donation.models.persistence:Donation",
+                ),
+                metadata="hs.qs.donation.models.persistence:metadata",
+                migration_sources=("alembic/versions",),
+            ),
+        ),
+        Contribution(
             key="hs.wz.models",
             value=DatabaseContribution(
                 models=(
@@ -167,16 +179,6 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
                 factory=("hs.qs.snapshot_processor:HsWebhookArtifactBoostedProcessor"),
                 module_key="qs",
             ),
-        ),
-    ),
-    donation_types=(
-        Contribution(
-            key="credit",
-            value="hs.donation.contributions:CREDIT_DONATION",
-        ),
-        Contribution(
-            key="crystal",
-            value="hs.donation.contributions:CRYSTAL_DONATION",
         ),
     ),
 )

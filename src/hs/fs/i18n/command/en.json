@@ -1,0 +1,7 @@
+{
+  "command.description.fs.remove": "Permanently remove all donations and setup from this channel",
+  "command.description.fs.reset": "Start a new donation cycle in this channel",
+  "command.description.fs.setup": "Configure donations and their overview in this channel",
+  "command.description.fs.snapshot": "Export the all-time donation history as JSON",
+  "group.description.fs.group": "Configure donations and manage donation data"
+}

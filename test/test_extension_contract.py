@@ -212,12 +212,8 @@ def test_hades_star_is_exposed_by_one_extension_descriptor() -> None:
 
     assert len(hs_descriptors) == 1
     hs = hs_descriptors[0]
-    assert {contribution.key for contribution in hs.donation_types} == {
-        "credit",
-        "crystal",
-    }
     assert {contribution.key for contribution in hs.commands} == {"hs"}
-    assert not {"registration", "donation", "hs.account", "hs.qs", "hs.wz"} & {
+    assert not {"registration", "donation", "hs.account", "hs.qs", "hs.fs", "hs.wz"} & {
         descriptor.key for descriptor in BUNDLED_MODULE_DESCRIPTORS
     }
 
@@ -229,9 +225,9 @@ def test_bundled_descriptors_do_not_import_feature_packages() -> None:
             "-c",
             "import sys; import bot; "
             "packages = ('hs.commands', 'hs.account.commands', "
-            "'hs.registration.commands', 'hs.donation.commands', "
+            "'hs.registration.commands', 'hs.fs.commands', "
             "'hs.qs.commands', 'hs.wz.commands', 'hs.module', "
-            "'hs.registration.module', 'hs.donation.module', "
+            "'hs.registration.module', 'hs.fs.module', "
             "'hs.qs.module', 'hs.wz.module'); "
             "assert not set(packages).intersection(sys.modules)",
         ],
@@ -294,7 +290,7 @@ async def test_hades_star_composes_all_guild_submodules(
         ("RegistrationModule", "registration"),
         ("QsModule", "qs"),
         ("WzModule", "wz"),
-        ("DonationModule", "donation"),
+        ("FsModule", "fs"),
     ):
         monkeypatch.setattr(
             hs_module,
@@ -316,17 +312,17 @@ async def test_hades_star_composes_all_guild_submodules(
         "registration.sync",
         "qs.sync",
         "wz.sync",
-        "donation.sync",
+        "fs.sync",
         "registration.ensure",
         "qs.ensure",
         "wz.ensure",
-        "donation.ensure",
+        "fs.ensure",
         "registration.join",
         "qs.join",
         "wz.join",
-        "donation.join",
+        "fs.join",
         "registration.close",
         "qs.close",
         "wz.close",
-        "donation.close",
+        "fs.close",
     ]

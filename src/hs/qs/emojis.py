@@ -29,5 +29,11 @@ EMOJI_PACK = EmojiPack(
             aliases=("qs-station-destroyed",),
             refresh=True,
         ),
+        EmojiSymbol(
+            "crystal",
+            "💎",
+            asset_path=_ASSET_DIRECTORY.parent.parent / "assets" / "cristall.png",
+            aliases=("cristall",),
+        ),
     ),
 )

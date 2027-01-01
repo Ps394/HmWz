@@ -12,7 +12,7 @@ from hmwz.modules.module import Module
 from hmwz.modules.protocols import AccountRecord, ModuleProtocol
 
 from .account.repositories import MemberGameAccountRepository
-from .donation.module import DonationModule
+from .fs.module import FsModule
 from .qs.module import QsModule
 from .registration.module import RegistrationModule
 from .wz.module import WzModule
@@ -33,7 +33,7 @@ class HadesStarModule(Module):
         self.registration = RegistrationModule(guild, client)
         self.qs_module = QsModule(guild, client)
         self.wz = WzModule(guild, client)
-        self.donation = DonationModule(guild, client)
+        self.fs = FsModule(guild, client)
         self.qs = self.qs_module.qs
         self.bases = self.qs_module.bases
         self.publisher = self.qs_module.publisher
@@ -47,7 +47,7 @@ class HadesStarModule(Module):
                 self.registration,
                 self.qs_module,
                 self.wz,
-                self.donation,
+                self.fs,
             ),
         )
 

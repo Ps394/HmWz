@@ -91,13 +91,24 @@ def test_hades_star_code_is_outside_the_hmwz_package() -> None:
     assert not (SOURCE_DIRECTORY / "modules" / "registration").exists()
     assert not (SOURCE_DIRECTORY / "modules" / "donation").exists()
     extension_root = SOURCE_DIRECTORY.parent / "hs"
+    assert not (extension_root / "donation").exists()
     assert {
         "account",
         "registration",
-        "donation",
+        "fs",
         "qs",
         "wz",
     } <= {path.name for path in extension_root.iterdir()}
+
+
+def test_hs_production_code_has_no_shared_donation_imports() -> None:
+    source_root = SOURCE_DIRECTORY.parent.parent / "src"
+    offenders = [
+        path
+        for path in source_root.rglob("*.py")
+        if "hs.donation" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
 
 
 def test_empty_registry_starts_as_core_only() -> None:
@@ -167,7 +178,7 @@ def test_hs_commands_are_available_only_under_one_extension_group() -> None:
     root_names = {command.name for command in command_roots}
     hs_command = next(command for command in command_roots if command.name == "hs")
 
-    assert root_names.isdisjoint({"account", "donation", "qs", "registration", "wz"})
+    assert root_names.isdisjoint({"account", "fs", "qs", "registration", "wz"})
     assert isinstance(hs_command, discord.app_commands.Group)
 
     commands_by_group = {
@@ -186,8 +197,17 @@ def test_hs_commands_are_available_only_under_one_extension_group() -> None:
             "account-list",
             "manage",
         },
-        "donation": {"setup", "remove", "reset", "snapshot"},
-        "qs": {"report", "withdraw", "setup", "remove", "reset"},
+        "fs": {"setup", "remove", "reset", "snapshot"},
+        "qs": {
+            "report",
+            "withdraw",
+            "setup",
+            "remove",
+            "reset",
+            "rush-reset",
+            "rush-remove",
+            "rush-snapshot",
+        },
         "registration": {
             "register",
             "deregister",
@@ -198,6 +218,56 @@ def test_hs_commands_are_available_only_under_one_extension_group() -> None:
             "remove",
         },
         "wz": {"setup", "reset-channels", "reset-roles"},
+    }
+    qs_group = next(
+        group
+        for group in hs_command.commands
+        if isinstance(group, discord.app_commands.Group) and group.name == "qs"
+    )
+    assert {command.qualified_name for command in qs_group.walk_commands()} == {
+        "hs qs report",
+        "hs qs withdraw",
+        "hs qs setup",
+        "hs qs remove",
+        "hs qs reset",
+        "hs qs rush-reset",
+        "hs qs rush-remove",
+        "hs qs rush-snapshot",
+    }
+    assert {
+        command.callback.__module__
+        for command in qs_group.commands
+        if isinstance(command, discord.app_commands.Command)
+    } == {
+        "hs.qs.commands.eruption.remove",
+        "hs.qs.commands.eruption.report",
+        "hs.qs.commands.eruption.reset",
+        "hs.qs.commands.eruption.setup",
+        "hs.qs.commands.eruption.withdraw",
+        "hs.qs.commands.donation.remove",
+        "hs.qs.commands.donation.reset",
+        "hs.qs.commands.donation.snapshot",
+    }
+    fs_group = next(
+        group
+        for group in hs_command.commands
+        if isinstance(group, discord.app_commands.Group) and group.name == "fs"
+    )
+    assert {command.qualified_name for command in fs_group.walk_commands()} == {
+        "hs fs setup",
+        "hs fs remove",
+        "hs fs reset",
+        "hs fs snapshot",
+    }
+    assert {
+        command.callback.__module__
+        for command in fs_group.commands
+        if isinstance(command, discord.app_commands.Command)
+    } == {
+        "hs.fs.commands.setup.config.command",
+        "hs.fs.commands.setup.remove",
+        "hs.fs.commands.reset",
+        "hs.fs.commands.snapshot",
     }
     assert all(
         isinstance(command, discord.app_commands.Command)

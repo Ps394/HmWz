@@ -5,7 +5,7 @@ from __future__ import annotations
 from discord import app_commands
 
 from hs.account.commands import AccountGroup
-from hs.donation.commands import DonationGroup
+from hs.fs.commands import FsGroup
 from hs.qs.commands import QsGroup
 from hs.registration.commands import RegistrationGroup
 from hs.wz.commands import WzGroup
@@ -25,7 +25,7 @@ class HsCommandGroup(app_commands.Group):
             ),
         )
         self.add_command(AccountGroup())
-        self.add_command(DonationGroup())
+        self.add_command(FsGroup())
         self.add_command(QsGroup())
         self.add_command(RegistrationGroup())
         self.add_command(WzGroup())

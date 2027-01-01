@@ -1,13 +1,9 @@
-"""Slash-command group for Qs event management."""
+"""Compose the QS eruption and future donation command areas."""
 
 from discord import app_commands
 
-
-from .remove import remove
-from .report import report
-from .reset import reset
-from .setup import setup
-from .withdraw import withdraw
+from .donation import DONATION_COMMANDS
+from .eruption import ERUPTION_COMMANDS
 
 __all__ = ["QsGroup"]
 
@@ -32,12 +28,5 @@ class QsGroup(app_commands.Group):
                 "Qs event commands", key="qs.event.group"
             ),
         )
-        commands: tuple[app_commands.Command, ...] = (
-            report,
-            withdraw,
-            setup,
-            remove,
-            reset,
-        )
-        for command in commands:
+        for command in (*ERUPTION_COMMANDS, *DONATION_COMMANDS):
             self.add_command(command)

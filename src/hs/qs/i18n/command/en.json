@@ -18,5 +18,9 @@
   "parameter.description.qs.setup.message.description": "QS overview description",
   "parameter.description.qs.setup.message.title": "QS overview title",
   "parameter.description.qs.setup.role_add.role": "QS registration role",
-  "parameter.description.qs.setup.role_remove.role": "QS registration role to remove"
+  "parameter.description.qs.setup.role_remove.role": "QS registration role to remove",
+  "qs.donation.command.remove": "Permanently remove this QS Rush setup and its donation history",
+  "qs.donation.command.reset": "Start a new QS Rush donation cycle",
+  "qs.donation.command.setup": "Configure the QS eruption and Rush donation in this channel",
+  "qs.donation.command.snapshot": "Export the QS Rush donation history as JSON"
 }

@@ -28,11 +28,11 @@ Befehl verhindern.
 | Registrierungen (`/hs registration`) | **Manage Roles**, **Manage Channels**, **View Channels**, **Send Messages**, **Read Message History**, **Attach Files**, **Embed Links** |
 | WZ-Verwaltung (`/hs wz`) | **Manage Roles**, **Manage Channels**, **View Channels**, **Send Messages**, **Read Message History**, **Attach Files**, **Embed Links** |
 | Qs (`/hs qs`) | **View Channels**, **Send Messages**, **Embed Links**, **Read Message History**, **Create Public Threads**, **Send Messages in Threads**, **Manage Threads** |
-| Spenden (`/hs donation`) | **View Channels**, **Send Messages**, **Read Message History**, **Embed Links** |
+| Credit-Spenden (`/hs fs`) | **View Channels**, **Send Messages**, **Read Message History**, **Embed Links** |
 | Nachrichtenbereinigung (`/purge`, `/hs wz reset-channels`) | Zusätzlich **Manage Messages** |
 | Rollen zurücksetzen (`/hs wz reset-roles`) | Zusätzlich **Manage Roles** |
 | Registrierung als CSV exportieren (`/hs registration csv`) | **Attach Files** |
-| Entfernen von Spenden (`/hs donation remove`) | Zusätzlich **Manage Messages** |
+| Entfernen von Credit-Spenden (`/hs fs remove`) | Zusätzlich **Manage Messages** |
 | Qs entfernen oder zurücksetzen (`/hs qs remove`, `/hs qs reset`) | Zusätzlich **Manage Messages** und **Manage Threads** |
 
 Die Gruppen `/hs registration` und `/hs wz` prüfen das jeweilige gemeinsame Rechtebündel
@@ -263,7 +263,8 @@ Threads** und **Manage Threads**.
 
 ### `/hs qs setup`
 
-Öffnet ein privates Setup ohne Slash-Parameter. Das Panel konfiguriert:
+Öffnet zunächst eine Auswahl zwischen **Eruption** und **Rush-Spende**. Der
+Eruptionsbereich konfiguriert:
 
 - die Qs-Rolle für den Kanal,
 - den Startzeitpunkt der 24-stündigen Eruption,
@@ -274,6 +275,12 @@ Threads** und **Manage Threads**.
 Datums- und Uhrzeiteingaben verwenden die Server-Zeitzone aus
 `/set-timezone`. Das Setup bearbeitet den bestehenden Termin. Es löscht keine
 Anmeldungen oder Basenmeldungen.
+
+Der Rush-Bereich konfiguriert Titel, Beschreibung, Anzeige, Ranking,
+JSON-Export und den Start der Beschleunigung. Der Eruptionsstart des aktuellen
+QS-Kanals ist dabei das verbindliche Ziel der Rush-Spende; die
+Rush-Konfiguration legt keinen zweiten Zielzeitpunkt an. Deshalb muss die
+Eruption vor einer neuen Rush-Konfiguration eingerichtet sein.
 
 ![Qs-Setup mit Eruptionszeit, Phasen und Ping-Einstellungen](assets/qs_setup.png)
 
@@ -329,42 +336,53 @@ Phasenanmeldung. Pro Spieler ist eine Meldung je Eruption möglich.
 
 ![Phasenthread mit Basenmeldungen](assets/qs_phase_overview.png)
 
-## Spenden
+### `/hs qs rush-reset`
 
-Alle `/hs donation`-Befehle arbeiten mit der Einrichtung im aktuellen Kanal und
-erfordern eine Moderatorrolle.
+Exportiert bei konfiguriertem Ziel die bisherige Historie und startet danach
+einen neuen Rush-Zyklus. Der neue Start wird über getrennte Datums- und
+Zeitfelder eingegeben. Das Ziel bleibt der Eruptionsstart des QS-Kanals.
 
-### `/hs donation setup`
+### `/hs qs rush-remove`
 
-Öffnet ein privates Setup ohne Slash-Parameter. Bei einer neuen Einrichtung
-wählst du zwischen einfachen Credit-/Ressourcenspenden und Rush-Spenden. Im
-Setup lassen sich Titel, Beschreibung, Darstellung, Betragsauswahl und optional
+Entfernt nach Bestätigung die Rush-Konfiguration, öffentlichen Nachrichten und
+Rush-Historie des aktuellen Kanals. Eruptionsdaten bleiben davon getrennt.
+Erfordert **Manage Messages** beim Moderator und Bot.
+
+### `/hs qs rush-snapshot`
+
+Exportiert die vollständige Rush-Historie aller Zyklen als JSON, ohne den
+aktuellen Zyklus zurückzusetzen. Der Zielkanal wird im Rush-Setup gewählt.
+
+## Credit-Spenden (FS)
+
+Credit-Spenden werden ausschließlich über `/hs fs` verwaltet. Rush-Spenden
+gehören zu `/hs qs`; eine gemeinsame `/hs donation`-Gruppe existiert nicht.
+
+### `/hs fs setup`
+
+Öffnet ein privates Setup ohne Slash-Parameter. Im Setup lassen sich Titel,
+Beschreibung, Darstellung, Betragsauswahl und optional
 separate Kanäle für das All-Time-Ranking und den JSON-Export festlegen. Der
 Ranking-Kanal benötigt **View Channels**, **Send Messages**, **Read Message
 History** und **Embed Links**. Jede Spende muss vor dem Speichern bestätigt
 werden.
 
-Rush-Spenden bieten **1 h**, **8 h** und **24 h**. Ihre Preise berücksichtigen
-die bereits im Zyklus gespendete Beschleunigung. Ein optionales Ziel begrenzt
-die angebotenen Optionen entsprechend Ziel und verbleibender Zeit.
-
 ![Spenden-Setup mit Typ, Zeitzone, Anzeigeoptionen und Export](assets/donation_setup.png)
 
-### `/hs donation remove`
+### `/hs fs remove`
 
 Öffnet eine Bestätigung, um die Einrichtung, Nachrichten und Spenden des
 aktuellen Kanals zu entfernen. Erfordert **Manage Messages** beim Bot. Keine
 Parameter.
 
-### `/hs donation reset`
+### `/hs fs reset`
 
-Startet nach Bestätigung einen neuen Spendenzyklus. Bei Rush-Spenden führt der
-Dialog getrennte Felder für Datum und Uhrzeit. Dabei gilt die mit
-`/set-timezone` gesetzte Zeitzone. Ist ein Exportkanal konfiguriert, wird vor
+Startet nach Bestätigung einen neuen Credit-Spendenzyklus. Ist ein
+Exportkanal konfiguriert, wird vor
 dem Zykluswechsel die gesamte Spendenhistorie exportiert. Schlägt dieser fehl,
 wird der Reset abgebrochen. Keine Parameter.
 
-### `/hs donation snapshot`
+### `/hs fs snapshot`
 
 Exportiert die vollständige Spendenhistorie aller Zyklen des aktuellen Kanals
 als JSON in den eingerichteten Exportkanal, ohne den Zyklus zurückzusetzen.

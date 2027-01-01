@@ -316,7 +316,6 @@ class ModuleDescriptor:
         "database_migrations",
         "snapshot_providers",
         "snapshot_processors",
-        "donation_types",
     )
 
     key: str
@@ -334,7 +333,6 @@ class ModuleDescriptor:
     database_migrations: tuple[Contribution[object], ...] = ()
     snapshot_providers: tuple[Contribution[object], ...] = ()
     snapshot_processors: tuple[Contribution[object], ...] = ()
-    donation_types: tuple[Contribution[object], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate descriptor metadata and contribution namespaces."""

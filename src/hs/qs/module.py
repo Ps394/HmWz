@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 import discord
 
@@ -18,6 +18,7 @@ from hmwz.ui.components.timestamp_input import resolve_timezone
 from hmwz.utils.interactions import log_guild
 
 from .access import QsAccess
+from .donation.module import QsRushDonationModule
 from .maintenance import remove_event, reset_event
 from .models import PingSettings, phase_starts, validate_schedule
 from .notifications import QsNotifications
@@ -49,14 +50,24 @@ class QsModule(Module):
         self.pings = QsPings(self)
         self.phase_pings = PhasePings(self)
         self.notifications = QsNotifications(self)
+        self.donation = QsRushDonationModule(
+            guild, client, eruption_target_provider=self._eruption_target
+        )
+
+    async def _eruption_target(self, channel_id: int) -> datetime | None:
+        """Return the canonical eruption start for QS-owned Rush features."""
+        configuration = await self.qs.get(self.guild.id, channel_id)
+        if configuration is None:
+            return None
+        return datetime.fromtimestamp(configuration.eruption_start, UTC)
 
     async def sync(self, startup: bool = False) -> bool:
-        """Create only the independent Qs schema."""
-        if await self.qs.database.is_alembic_managed():
-            return True
-        if not self.qs.database.manages_schema:
-            return True
-        return await self.qs.ensure_schema()
+        """Initialize the eruption and Rush-owned QS schemas."""
+        eruption_synced = True
+        if not await self.qs.database.is_alembic_managed():
+            if self.qs.database.manages_schema:
+                eruption_synced = await self.qs.ensure_schema()
+        return eruption_synced and await self.donation.sync(startup=startup)
 
     async def configure(
         self,
@@ -91,6 +102,14 @@ class QsModule(Module):
             .isoformat()
         )
         validate_schedule(eruption_start, starts, durations)
+        if not await self.donation.can_use_eruption_target(
+            channel_id, datetime.fromtimestamp(eruption_start, UTC)
+        ):
+            _logger.warning(
+                "%s Eruption target conflicts with the QS Rush cycle.",
+                log_guild(self.guild),
+            )
+            return False
         channel = self.guild.get_channel(channel_id)
         role = self.guild.get_role(role_id)
         if (
@@ -131,7 +150,9 @@ class QsModule(Module):
                     "%s Failed to save Qs configuration.", log_guild(self.guild)
                 )
                 return False
-            return await self.publisher.refresh(channel_id)
+            return await self.donation.sync_eruption_target(
+                channel_id
+            ) and await self.publisher.refresh(channel_id)
 
     async def ensure(self) -> bool:
         """Restore all messages and register persistent buttons after restart."""
@@ -143,17 +164,18 @@ class QsModule(Module):
                 if not await self.publisher.refresh(configuration.channel_id):
                     success = False
         self.notifications.start()
-        return success
+        return await self.donation.ensure() and success
 
     async def on_guild_timezone_update(self) -> bool:
         """Refresh local-time labels after the guild timezone changes."""
         if not await self.sync():
             return False
-        return await self.ensure()
+        return await self.ensure() and await self.donation.refresh_timezone()
 
     async def close(self) -> None:
         """Stop automatic pings when the client is closed."""
         self.notifications.stop()
+        await self.donation.close()
         if self.publisher.update_tasks:
             await asyncio.gather(*tuple(self.publisher.update_tasks))
 
@@ -191,7 +213,11 @@ class QsModule(Module):
             .isoformat()
         )
         validate_schedule(eruption_start, starts, durations)
-        return await reset_event(
+        if not await self.donation.can_use_eruption_target(
+            channel_id, datetime.fromtimestamp(eruption_start, UTC)
+        ):
+            return False
+        reset = await reset_event(
             self,
             channel_id,
             date=date,
@@ -200,6 +226,7 @@ class QsModule(Module):
             eruption_start=eruption_start,
             durations=durations,
         )
+        return reset and await self.donation.sync_eruption_target(channel_id)
 
     async def on_guild_join(self, guild: discord.Guild) -> bool:
         """Initialize independent Qs storage on joining the guild."""
@@ -211,23 +238,27 @@ class QsModule(Module):
             return False
         await self.close()
         self.resources.stop_views(f"qs:{self.guild.id}:")
-        return await self.qs.remove(self.guild.id)
+        qs_removed = await self.qs.remove(self.guild.id)
+        donation_removed = await self.donation.on_guild_remove(guild)
+        return qs_removed and donation_removed
 
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> bool:
         """Cascade data deletion only for a deleted Qs overview channel."""
         if channel.guild.id != self.guild.id:
             return False
+        qs_removed = True
         async with self.publisher.lock(channel.id):
             configuration = await self.qs.get(self.guild.id, channel.id)
             phases = await self.qs.phases(self.guild.id, channel.id)
             if not await self.qs.remove(self.guild.id, channel.id):
-                return False
+                qs_removed = False
             if configuration is not None:
                 message_ids = {configuration.message_id}
                 message_ids.update(phase.message_id for phase in phases)
                 for message_id in message_ids:
                     self.resources.stop_view(message_id)
-            return True
+        donation_removed = await self.donation.on_guild_channel_delete(channel)
+        return qs_removed and donation_removed
 
     async def on_member_update(
         self, before: discord.Member, after: discord.Member

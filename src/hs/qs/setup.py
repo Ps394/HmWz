@@ -673,7 +673,7 @@ class SetupButton(LocalizedButton):
             )
             return
         if self.panel.reset_mode:
-            from .commands.maintenance import QsMaintenanceConfirmation
+            from .commands.eruption.maintenance import QsMaintenanceConfirmation
 
             view = QsMaintenanceConfirmation(
                 self.panel.module,
