@@ -23,7 +23,7 @@ __all__ = ["QsGroup"]
     manage_threads=True,
 )
 class QsGroup(app_commands.Group):
-    """Expose Qs commands under the ``/qs`` namespace."""
+    """Expose Qs commands under the ``/hs qs`` namespace."""
 
     def __init__(self) -> None:
         super().__init__(

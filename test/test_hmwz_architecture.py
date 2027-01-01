@@ -104,7 +104,9 @@ def test_empty_registry_starts_as_core_only() -> None:
     registry = ModuleRegistry()
 
     assert registry.bootstrap((HMWZ_CORE_DESCRIPTOR,)) == (HMWZ_CORE_DESCRIPTOR,)
-    assert compose_commands(registry)
+    command_names = {command.name for command in compose_commands(registry)}
+    assert command_names
+    assert "hs" not in command_names
     assert prepare_database_manifest(registry.descriptors).models == ()
     assert prepare_emoji_contributions(registry.descriptors).assets == ()
 
@@ -150,6 +152,58 @@ def test_hs_extension_contributions_are_enabled_only_when_active() -> None:
     with pytest.raises(KeyError):
         core_emojis.get("credit")
     assert hs_emojis.get("credit").name == "credit"
+
+
+def test_hs_commands_are_available_only_under_one_extension_group() -> None:
+    hs = next(
+        descriptor
+        for descriptor in BUNDLED_MODULE_DESCRIPTORS
+        if descriptor.key == "hs"
+    )
+    registry = ModuleRegistry()
+    registry.bootstrap((HMWZ_CORE_DESCRIPTOR, hs))
+
+    command_roots = compose_commands(registry)
+    root_names = {command.name for command in command_roots}
+    hs_command = next(command for command in command_roots if command.name == "hs")
+
+    assert root_names.isdisjoint({"account", "donation", "qs", "registration", "wz"})
+    assert isinstance(hs_command, discord.app_commands.Group)
+
+    commands_by_group = {
+        group.name: {command.name for command in group.commands}
+        for group in hs_command.commands
+        if isinstance(group, discord.app_commands.Group)
+    }
+    assert all(
+        isinstance(group, discord.app_commands.Group) for group in hs_command.commands
+    )
+    assert commands_by_group == {
+        "account": {
+            "account-add",
+            "account-import",
+            "account-remove",
+            "account-list",
+            "manage",
+        },
+        "donation": {"setup", "remove", "reset", "snapshot"},
+        "qs": {"report", "withdraw", "setup", "remove", "reset"},
+        "registration": {
+            "register",
+            "deregister",
+            "reset",
+            "csv",
+            "snapshot",
+            "setup",
+            "remove",
+        },
+        "wz": {"setup", "reset-channels", "reset-roles"},
+    }
+    assert all(
+        isinstance(command, discord.app_commands.Command)
+        for group in hs_command.commands
+        for command in group.commands
+    )
 
 
 def test_hs_api_router_is_available_only_with_active_extension() -> None:

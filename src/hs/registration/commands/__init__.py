@@ -24,7 +24,7 @@ __all__ = ["RegistrationGroup"]
     1, 10, key=lambda interaction: (interaction.guild_id, interaction.user.id)
 )
 class RegistrationGroup(Group):
-    """Group registration commands under the ``/registration`` namespace."""
+    """Group registration commands under the ``/hs registration`` namespace."""
 
     def __init__(self) -> None:
         super().__init__(

@@ -33,7 +33,7 @@
   "wz.registration.account.list_title": "🎮 Your In-game Accounts",
   "wz.registration.account.none": "⚠️ You have not linked any in-game accounts yet.",
   "wz.registration.account.not_found": "⚠️ This in-game account is not linked to your Discord member.",
-  "wz.registration.account.not_linked": "?? Link this in-game account first using `/account account-add`.",
+  "wz.registration.account.not_linked": "?? Link this in-game account first using `/hs account account-add`.",
   "wz.registration.account.not_registered": "⚠️ **{account}** is not registered for this registration role.",
   "wz.registration.account.owned_by_other": "⚠️ This in-game account is already linked to another Discord member.",
   "wz.registration.account.registered": "✅ **{account}** has been registered for **{role_name}**.",

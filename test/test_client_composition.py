@@ -54,6 +54,42 @@ async def test_client_registers_exactly_active_command_contributions() -> None:
 
 
 @pytest.mark.asyncio
+async def test_client_registers_hs_commands_under_one_top_level_group() -> None:
+    from bot import AVAILABLE_MODULE_DESCRIPTORS
+    from hmwz.modules.bundled import HMWZ_CORE_DESCRIPTOR
+
+    hs = next(
+        descriptor
+        for descriptor in AVAILABLE_MODULE_DESCRIPTORS
+        if descriptor.key == "hs"
+    )
+    registry = ModuleRegistry()
+    registry.bootstrap((HMWZ_CORE_DESCRIPTOR, hs))
+    client = Client(module_registry=registry)
+
+    await client.register_commands()
+
+    root = client.CommandTree.get_command("hs")
+    assert isinstance(root, discord.app_commands.Group)
+    assert {command.name for command in client.CommandTree.get_commands()} == {
+        "about-bot",
+        "help",
+        "hs",
+        "purge",
+        "roles-export-members",
+        "set-timezone",
+        "snapshot",
+    }
+    assert {command.name for command in root.commands} == {
+        "account",
+        "donation",
+        "qs",
+        "registration",
+        "wz",
+    }
+
+
+@pytest.mark.asyncio
 async def test_client_accepts_an_empty_module_registry() -> None:
     client = Client(module_registry=ModuleRegistry())
 

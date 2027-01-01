@@ -216,31 +216,31 @@ def test_hades_star_is_exposed_by_one_extension_descriptor() -> None:
         "credit",
         "crystal",
     }
-    assert {contribution.key for contribution in hs.commands} == {
-        "registration",
-        "account",
-        "donation",
-        "qs",
-        "wz",
-    }
+    assert {contribution.key for contribution in hs.commands} == {"hs"}
     assert not {"registration", "donation", "hs.account", "hs.qs", "hs.wz"} & {
         descriptor.key for descriptor in BUNDLED_MODULE_DESCRIPTORS
     }
 
 
 def test_bundled_descriptors_do_not_import_feature_packages() -> None:
-    feature_packages = (
-        "hs.registration.module",
-        "hs.donation.module",
-        "hs.module",
-        "hs.registration.module",
-        "hs.donation.module",
-        "hs.qs.module",
-        "hs.wz.module",
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import bot; "
+            "packages = ('hs.commands', 'hs.account.commands', "
+            "'hs.registration.commands', 'hs.donation.commands', "
+            "'hs.qs.commands', 'hs.wz.commands', 'hs.module', "
+            "'hs.registration.module', 'hs.donation.module', "
+            "'hs.qs.module', 'hs.wz.module'); "
+            "assert not set(packages).intersection(sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
-    assert BUNDLED_MODULE_DESCRIPTORS
-    assert all(package not in sys.modules for package in feature_packages)
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.asyncio

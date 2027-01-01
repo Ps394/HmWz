@@ -18,15 +18,7 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
     display_name="Hades Star",
     version="0.1.0",
     module_factory="hs.module:HadesStarModule",
-    commands=(
-        Contribution(
-            key="registration", value="hs.registration.commands:RegistrationGroup"
-        ),
-        Contribution(key="account", value="hs.account.commands:AccountGroup"),
-        Contribution(key="donation", value="hs.donation.commands:DonationGroup"),
-        Contribution(key="qs", value="hs.qs.commands:QsGroup"),
-        Contribution(key="wz", value="hs.wz.commands:WzGroup"),
-    ),
+    commands=(Contribution(key="hs", value="hs.commands:HsCommandGroup"),),
     configuration=(
         Contribution(
             key="hs.qs",
@@ -44,6 +36,10 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
         ),
     ),
     i18n=(
+        Contribution(
+            key="hs",
+            value=I18nCatalog(_EXTENSION_DIRECTORY / "i18n"),
+        ),
         Contribution(
             key="registration",
             value=I18nCatalog(_EXTENSION_DIRECTORY / "registration" / "i18n"),

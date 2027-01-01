@@ -108,4 +108,6 @@ Dieser Auftrag entwickelt
 [07-hadesstar-extension.md](Core/07-hadesstar-extension.md) weiter. Anders als
 dort gehören Registration und Donation vollständig zur Hades-Star-Erweiterung.
 Die bisherige Festlegung auf `src/hmwz/modules/hs` ist damit nicht mehr das
-Ziel dieser Weiterentwicklung.
+Ziel dieser Weiterentwicklung. Die Zusammenfassung der Hs-Slash-Commands unter
+`/hs` ist in [HadesStar-Commandgruppe.md](HadesStar-Commandgruppe.md) als
+separater Folgetask beschrieben.
