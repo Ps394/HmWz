@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz.ui.messages import send_followup
 from hmwz.i18n import t
+from hmwz.ui.messages import defer_interaction, send_temporary_followup
 from .setup import start_datetime_input
 from hmwz.ui.messages import send_temporary_response as _send_temporary_response
 from .. import reset_result_key
@@ -63,11 +63,12 @@ class DonationRushResetModal(discord.ui.Modal):
                 interaction, t(interaction, "qs.donation.error.not_configured")
             )
             return
-        await interaction.response.defer(ephemeral=True)
+        if not await defer_interaction(interaction):
+            return
         reset_done, messages_updated, export_failed = await self.module.reset_cycle(
             self.channel_id, rush_start_at=rush_start_at, target_at=target_at
         )
-        result = await send_followup(
+        await send_temporary_followup(
             interaction,
             t(
                 interaction,
@@ -76,6 +77,5 @@ class DonationRushResetModal(discord.ui.Modal):
                 ),
             ),
             ephemeral=True,
-            wait=True,
+            delay=5,
         )
-        await result.delete(delay=5)

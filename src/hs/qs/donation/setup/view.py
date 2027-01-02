@@ -5,9 +5,15 @@ from typing import TYPE_CHECKING, Literal
 
 import discord
 
-from hmwz.ui.messages import send_followup
 from hmwz.i18n import t
-from hmwz.ui.messages import send_temporary_response as _send_temporary_response
+from hmwz.ui.components.ephemeral_view import EphemeralView
+from hmwz.ui.messages import (
+    defer_interaction,
+    edit_interaction_response,
+    send_modal,
+    send_temporary_followup,
+    send_temporary_response as _send_temporary_response,
+)
 from hmwz.utils.timezones import DEFAULT_GUILD_TIMEZONE
 
 from ..models import (
@@ -83,7 +89,8 @@ class DonationSetupKindSelect(discord.ui.Select):
             )
             return
         draft = self.create_draft(kind, interaction)
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(draft, interaction),
             view=DonationSetupView(draft),
@@ -160,7 +167,7 @@ class DonationSetupKindSelect(discord.ui.Select):
         )
 
 
-class DonationSetupOwnerView(discord.ui.View):
+class DonationSetupOwnerView(EphemeralView):
     """Restrict an ephemeral setup step to its initiating administrator."""
 
     def __init__(self, owner_id: int, *, timeout: float = 300) -> None:
@@ -307,7 +314,8 @@ class DonationExportChannelSelect(discord.ui.ChannelSelect):
             )
             return
         self.setup_view.draft.export_channel_id = channel.id
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -339,7 +347,8 @@ class DonationExportChannelView(DonationSetupOwnerView):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
         self.setup_view.draft.export_channel_id = None
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -354,7 +363,8 @@ class DonationExportChannelView(DonationSetupOwnerView):
     async def back(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -404,7 +414,8 @@ class DonationRankingChannelSelect(discord.ui.ChannelSelect):
             )
             return
         self.setup_view.draft.ranking_channel_id = channel.id
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -436,7 +447,8 @@ class DonationRankingChannelView(DonationSetupOwnerView):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
         self.setup_view.draft.ranking_channel_id = None
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -451,7 +463,8 @@ class DonationRankingChannelView(DonationSetupOwnerView):
     async def back(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.setup_view.draft, interaction),
             view=self.setup_view,
@@ -486,12 +499,13 @@ class DonationSetupView(DonationSetupOwnerView):
     ) -> None:
         match action:
             case "content":
-                await interaction.response.send_modal(DonationContentModal(self.draft))
+                await send_modal(interaction, DonationContentModal(self.draft))
             case "ranking":
                 self.draft.show_ranking = not self.draft.show_ranking
                 await self.refresh(interaction)
             case "ranking_channel":
-                await interaction.response.edit_message(
+                await edit_interaction_response(
+                    interaction,
                     content=t(interaction, "qs.donation.setup.ranking_channel_prompt"),
                     embed=None,
                     view=DonationRankingChannelView(self),
@@ -503,11 +517,12 @@ class DonationSetupView(DonationSetupOwnerView):
                 self.draft.donations_enabled = not self.draft.donations_enabled
                 await self.refresh(interaction)
             case "start":
-                await interaction.response.send_modal(DonationRushStartModal(self))
+                await send_modal(interaction, DonationRushStartModal(self))
             case "target":
-                await interaction.response.send_modal(DonationRushTargetModal(self))
+                await send_modal(interaction, DonationRushTargetModal(self))
             case "export":
-                await interaction.response.edit_message(
+                await edit_interaction_response(
+                    interaction,
                     content=t(interaction, "qs.donation.setup.export_channel_prompt"),
                     embed=None,
                     view=DonationExportChannelView(self),
@@ -515,13 +530,12 @@ class DonationSetupView(DonationSetupOwnerView):
             case "save":
                 await self.save(interaction)
             case "cancel":
-                self.stop()
-                await interaction.response.defer()
-                await interaction.delete_original_response()
+                await self.dismiss(interaction)
 
     async def refresh(self, interaction: discord.Interaction) -> None:
         self._build_controls()
-        await interaction.response.edit_message(
+        await edit_interaction_response(
+            interaction,
             content=None,
             embed=donation_setup_panel(self.draft, interaction),
             view=self,
@@ -538,18 +552,15 @@ class DonationSetupView(DonationSetupOwnerView):
                 interaction, t(interaction, "qs.donation.error.invalid_setup_values")
             )
             return
-        await interaction.response.defer(ephemeral=True)
+        if not await defer_interaction(interaction):
+            return
         if not await _save_setup(self.draft, interaction):
             return
-        self.stop()
-        await interaction.delete_original_response()
-        confirmation = await send_followup(
+        await self.finish(
             interaction,
             t(interaction, "qs.donation.setup.complete"),
-            ephemeral=True,
-            wait=True,
+            delay=5,
         )
-        await confirmation.delete(delay=5)
 
 
 async def _save_setup(
@@ -601,10 +612,12 @@ async def _save_setup(
 async def _send_setup_followup_error(
     interaction: discord.Interaction, translation_key: str
 ) -> None:
-    message = await send_followup(
-        interaction, t(interaction, translation_key), ephemeral=True, wait=True
+    await send_temporary_followup(
+        interaction,
+        t(interaction, translation_key),
+        ephemeral=True,
+        delay=5,
     )
-    await message.delete(delay=5)
 
 
 class DonationContentModal(discord.ui.Modal):

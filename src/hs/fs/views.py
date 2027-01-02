@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz.ui.messages import send_followup
 from hmwz.i18n import t
 from hmwz.ui.components.ephemeral_view import EphemeralView
 from hmwz.ui.messages import send_temporary_response as _send_temporary_response
@@ -77,20 +76,17 @@ class DonationDeleteConfirmationView(EphemeralView):
     async def confirm(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.defer()
+        if not await self.interaction_check(interaction):
+            return
         removed = await self.module.delete_channel(self.channel_id)
-        self.stop()
-        await interaction.delete_original_response()
-        result = await send_followup(
+        await self.finish(
             interaction,
             t(
                 interaction,
                 "fs.delete.complete" if removed else "fs.error.delete",
             ),
-            ephemeral=True,
-            wait=True,
+            delay=5,
         )
-        await result.delete(delay=5)
 
     @discord.ui.button(
         label="Cancel",
@@ -100,6 +96,6 @@ class DonationDeleteConfirmationView(EphemeralView):
     async def cancel(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        self.stop()
-        await interaction.response.defer(ephemeral=True)
-        await interaction.delete_original_response()
+        if not await self.interaction_check(interaction):
+            return
+        await self.dismiss(interaction)

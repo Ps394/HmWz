@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 import discord
 
 from hmwz.i18n import t
-from hmwz.ui.messages import send_temporary_response, send_followup
+from hmwz.ui.components.ephemeral_view import EphemeralView
+from hmwz.ui.messages import send_temporary_response
 
 from .. import reset_result_key
 
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from ...module import FsModule
 
 
-class DonationCycleResetView(discord.ui.View):
+class DonationCycleResetView(EphemeralView):
     """Confirm a simple-donation cycle reset without deleting its history."""
 
     def __init__(self, module: FsModule, channel_id: int, owner_id: int) -> None:
@@ -48,19 +49,19 @@ class DonationCycleResetView(discord.ui.View):
     async def confirm(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.defer(ephemeral=True)
+        if not await self.interaction_check(interaction):
+            return
         reset_done, messages_updated, export_failed = await self.module.reset_cycle(
             self.channel_id
         )
         result_key = reset_result_key(
             reset_done, messages_updated, export_failed=export_failed
         )
-        self.stop()
-        await interaction.delete_original_response()
-        result = await send_followup(
-            interaction, t(interaction, result_key), ephemeral=True, wait=True
+        await self.finish(
+            interaction,
+            t(interaction, result_key),
+            delay=5,
         )
-        await result.delete(delay=5)
 
     @discord.ui.button(
         label="Cancel",
@@ -70,6 +71,6 @@ class DonationCycleResetView(discord.ui.View):
     async def cancel(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        self.stop()
-        await interaction.response.defer(ephemeral=True)
-        await interaction.delete_original_response()
+        if not await self.interaction_check(interaction):
+            return
+        await self.dismiss(interaction)

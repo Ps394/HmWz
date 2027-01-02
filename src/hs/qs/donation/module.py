@@ -13,7 +13,7 @@ from hmwz.db.errors import DatabaseError
 from hmwz.db.runtime import DatabaseBackend
 from hmwz.db.session import transaction
 from hmwz.client.resources import MessageSpec, resources_for
-from hmwz.ui.messages import send_initial_response
+from hmwz.ui.messages import edit_interaction_response, send_initial_response
 from hmwz.i18n import t
 from hmwz.modules.module import Module
 from hmwz.modules.protocols import (
@@ -99,7 +99,7 @@ class QsRushDonationModule(
                 previous.stop()
                 await delete_temporary_message(previous.message)
             if replace_prompt:
-                await interaction.response.edit_message(content=content, view=view)
+                await edit_interaction_response(interaction, content=content, view=view)
                 view.message = interaction.message
             else:
                 await send_initial_response(

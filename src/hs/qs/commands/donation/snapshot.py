@@ -7,7 +7,7 @@ from discord import app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
 from hmwz.i18n import t
-from hmwz.ui.messages import send_temporary_followup
+from hmwz.ui.messages import defer_interaction, send_temporary_followup
 
 from .common import get_rush_module
 
@@ -28,7 +28,8 @@ async def snapshot(interaction: discord.Interaction) -> None:
     configuration = await module.donations.get_channel(
         guild=module.guild, channel_id=interaction.channel_id
     )
-    await interaction.response.defer(ephemeral=True)
+    if not await defer_interaction(interaction):
+        return
     if configuration is None:
         result_key = "qs.donation.error.not_configured"
     elif await module.export_donation_snapshot(interaction.channel_id):

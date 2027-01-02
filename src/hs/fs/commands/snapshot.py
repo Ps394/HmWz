@@ -7,7 +7,11 @@ from discord import app_commands
 
 from hmwz.configuration import MODERATOR_ROLES
 from hmwz.i18n import CommandLocalizations, t
-from hmwz.ui.messages import send_temporary_followup, send_temporary_response
+from hmwz.ui.messages import (
+    defer_interaction,
+    send_temporary_followup,
+    send_temporary_response,
+)
 
 from ..module import FsModule
 
@@ -34,7 +38,8 @@ async def snapshot(interaction: discord.Interaction) -> None:
         )
         return
 
-    await interaction.response.defer(ephemeral=True)
+    if not await defer_interaction(interaction):
+        return
     module: FsModule = await manager.get_module(guild, FsModule)
     configuration = await module.donations.get_channel(
         guild=guild, channel_id=channel_id
