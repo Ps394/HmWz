@@ -4,14 +4,47 @@ from __future__ import annotations
 
 import discord
 
-from hs.registration.module import RegistrationModule
+from hs.module import HadesStarModule
+
+
+async def rename_linked_account(
+    *,
+    guild: discord.Guild,
+    member: discord.Member,
+    module: HadesStarModule,
+    account: str,
+    new_account: str,
+) -> bool:
+    """Rename an unverified account and dependent registration references."""
+    if not await module.game_accounts.rename(
+        guild=guild,
+        member=member.id,
+        account=account,
+        new_account=new_account,
+    ):
+        return False
+    if not await module.registration.registrations.rename_account(
+        guild=guild,
+        member=member.id,
+        account=account,
+        new_account=new_account,
+    ):
+        await module.game_accounts.rename(
+            guild=guild,
+            member=member.id,
+            account=new_account,
+            new_account=account,
+        )
+        return False
+    await module.registration.compose_registration_overview(force=True)
+    return True
 
 
 async def remove_linked_account(
     *,
     guild: discord.Guild,
     member: discord.Member,
-    module: RegistrationModule,
+    module: HadesStarModule,
     account: str,
 ) -> bool:
     """Remove an owned account, its registrations, and obsolete Discord roles."""
@@ -22,10 +55,10 @@ async def remove_linked_account(
         return False
 
     canonical_account = linked[0].account
-    registrations = await module.registrations.get(
+    registrations = await module.registration.registrations.get(
         guild=guild, member=member.id, account=canonical_account
     )
-    all_registrations = await module.registrations.get(
+    all_registrations = await module.registration.registrations.get(
         guild=guild, member=member.id
     )
     role_ids = {
@@ -42,7 +75,7 @@ async def remove_linked_account(
         if role is not None and role in member.roles:
             await member.remove_roles(role, reason="WZ game account unlinked")
 
-    if registrations and not await module.registrations.remove(
+    if registrations and not await module.registration.registrations.remove(
         guild=guild, member=member.id, account=canonical_account
     ):
         return False
@@ -50,5 +83,5 @@ async def remove_linked_account(
         guild=guild, member=member.id, account=canonical_account
     ):
         return False
-    await module.compose_registration_overview(force=True)
+    await module.registration.compose_registration_overview(force=True)
     return True

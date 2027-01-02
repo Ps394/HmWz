@@ -2,7 +2,7 @@ from discord.app_commands import Group, locale_str
 
 from hmwz.i18n import CommandLocalizations
 
-from . import add, import_accounts, list, manage, remove
+from . import import_accounts, manage
 
 __all__ = ["AccountGroup"]
 
@@ -18,8 +18,5 @@ class AccountGroup(Group):
                 key="account.group.description",
             ),
         )
-        self.add_command(add.account_add)
         self.add_command(import_accounts.account_import)
-        self.add_command(remove.account_remove)
-        self.add_command(list.account_list)
         self.add_command(manage.account_manage)

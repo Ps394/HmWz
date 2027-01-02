@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 import discord
 
@@ -16,12 +16,43 @@ class AccountEntry(TypedDict):
     players: list[str]
 
 
+type ImportStatus = Literal["add", "existing", "conflict", "unresolved"]
+
+
 @dataclass
 class ImportResult:
     imported: int = 0
     existing: int = 0
     skipped: int = 0
     issues: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPreviewEntry:
+    """One resolved import mapping and its prospective action."""
+
+    status: ImportStatus
+    discord_username: str
+    account: str
+    member_id: int | None = None
+    member_name: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportPreview:
+    """Fully validated account import without database writes."""
+
+    entries: tuple[ImportPreviewEntry, ...]
+
+    @property
+    def additions(self) -> tuple[ImportPreviewEntry, ...]:
+        """Return entries that will be inserted on confirmation."""
+        return tuple(entry for entry in self.entries if entry.status == "add")
+
+    def count(self, status: ImportStatus) -> int:
+        """Count preview entries with one status."""
+        return sum(entry.status == status for entry in self.entries)
 
 
 def parse_entries(content: str | bytes) -> list[AccountEntry]:
@@ -60,21 +91,38 @@ async def import_entries(
     repository: AccountProvider,
     entries: list[AccountEntry],
 ) -> ImportResult:
-    """Import uniquely resolved accounts without replacing existing owners."""
+    """Build a preview and apply its additions for legacy callers."""
+    preview = await preview_entries(guild, repository, entries)
+    return await apply_preview(guild, repository, preview)
+
+
+async def preview_entries(
+    guild: discord.Guild,
+    repository: AccountProvider,
+    entries: list[AccountEntry],
+) -> ImportPreview:
+    """Resolve all import entries without changing persisted accounts."""
     members: dict[str, list[discord.Member]] = {}
     async for member in guild.fetch_members(limit=None):
         members.setdefault(member.name.casefold(), []).append(member)
         if member.discriminator != "0":
             members.setdefault(str(member).casefold(), []).append(member)
 
-    result = ImportResult()
+    preview_entries: list[ImportPreviewEntry] = []
+    planned_owners: dict[str, int] = {}
     for entry in entries:
         username = entry["discord_username"]
         matches = members.get(username.casefold(), [])
         if len(matches) != 1:
-            result.skipped += len(entry["players"])
-            result.issues.append(
-                f"Discord username {username!r}: {len(matches)} matches"
+            reason = f"Discord username {username!r}: {len(matches)} matches"
+            preview_entries.extend(
+                ImportPreviewEntry(
+                    status="unresolved",
+                    discord_username=username,
+                    account=player,
+                    reason=reason,
+                )
+                for player in entry["players"]
             )
             continue
         member = matches[0]
@@ -82,21 +130,90 @@ async def import_entries(
             existing = await repository.get(guild=guild, account=player)
             if existing:
                 if existing[0].member == member.id:
-                    result.existing += 1
+                    preview_entries.append(
+                        ImportPreviewEntry(
+                            status="existing",
+                            discord_username=username,
+                            account=player,
+                            member_id=member.id,
+                            member_name=member.name,
+                        )
+                    )
                 else:
-                    result.skipped += 1
-                    result.issues.append(
-                        f"Account {player!r}: already owned by another member"
+                    preview_entries.append(
+                        ImportPreviewEntry(
+                            status="conflict",
+                            discord_username=username,
+                            account=player,
+                            member_id=member.id,
+                            member_name=member.name,
+                            reason="Already owned by another member",
+                        )
                     )
                 continue
-            if await repository.add(
-                guild=guild,
-                member=member.id,
-                member_name=member.name,
-                account=player,
-            ):
-                result.imported += 1
+            planned_owner = planned_owners.get(player.casefold())
+            if planned_owner is not None:
+                preview_entries.append(
+                    ImportPreviewEntry(
+                        status="existing" if planned_owner == member.id else "conflict",
+                        discord_username=username,
+                        account=player,
+                        member_id=member.id,
+                        member_name=member.name,
+                        reason=(
+                            "Duplicate entry"
+                            if planned_owner == member.id
+                            else "Conflicting duplicate entry"
+                        ),
+                    )
+                )
+                continue
+            planned_owners[player.casefold()] = member.id
+            preview_entries.append(
+                ImportPreviewEntry(
+                    status="add",
+                    discord_username=username,
+                    account=player,
+                    member_id=member.id,
+                    member_name=member.name,
+                )
+            )
+    return ImportPreview(tuple(preview_entries))
+
+
+async def apply_preview(
+    guild: discord.Guild,
+    repository: AccountProvider,
+    preview: ImportPreview,
+) -> ImportResult:
+    """Persist the additions from one previously shown preview."""
+    result = ImportResult(existing=preview.count("existing"))
+    result.skipped = preview.count("conflict") + preview.count("unresolved")
+    result.issues.extend(
+        entry.reason or f"Account {entry.account!r}: {entry.status}"
+        for entry in preview.entries
+        if entry.status in ("conflict", "unresolved")
+    )
+    for entry in preview.additions:
+        assert entry.member_id is not None
+        existing = await repository.get(guild=guild, account=entry.account)
+        if existing:
+            if existing[0].member == entry.member_id:
+                result.existing += 1
             else:
                 result.skipped += 1
-                result.issues.append(f"Account {player!r}: database insert failed")
+                result.issues.append(
+                    f"Account {entry.account!r}: ownership changed after preview"
+                )
+            continue
+        if await repository.add(
+            guild=guild,
+            member=entry.member_id,
+            member_name=entry.member_name or "",
+            account=entry.account,
+        ):
+            result.imported += 1
+        else:
+            result.skipped += 1
+            result.issues.append(f"Account {entry.account!r}: database insert failed")
     return result

@@ -12,6 +12,7 @@ from hmwz.modules.module import Module
 from hmwz.modules.protocols import AccountRecord, ModuleProtocol
 
 from .account.repositories import MemberGameAccountRepository
+from .account.verification import AccountVerificationService
 from .fs.module import FsModule
 from .qs.module import QsModule
 from .registration.module import RegistrationModule
@@ -30,6 +31,9 @@ class HadesStarModule(Module):
         super().__init__(guild, client)
         self.account_provider = MemberGameAccountRepository(self.database)
         self.game_accounts = self.account_provider
+        self.account_verification = AccountVerificationService(
+            guild, self.account_provider
+        )
         self.registration = RegistrationModule(guild, client)
         self.qs_module = QsModule(guild, client)
         self.wz = WzModule(guild, client)
@@ -71,6 +75,7 @@ class HadesStarModule(Module):
 
     async def close(self) -> None:
         """Close every child resource that owns a worker."""
+        self.account_verification.cancel_all()
         hooks = [
             getattr(module, "close")
             for module in self.submodules

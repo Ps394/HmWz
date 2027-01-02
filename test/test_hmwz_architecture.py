@@ -191,10 +191,7 @@ def test_hs_commands_are_available_only_under_one_extension_group() -> None:
     )
     assert commands_by_group == {
         "account": {
-            "account-add",
-            "account-import",
-            "account-remove",
-            "account-list",
+            "import",
             "manage",
         },
         "fs": {"setup", "remove", "reset", "snapshot"},

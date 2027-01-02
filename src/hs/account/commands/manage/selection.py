@@ -13,7 +13,9 @@ from hmwz.utils.text import escape_discord_text
 
 from ..operations import remove_linked_account
 from .common import AccountEntries
+from .edit import AccountEditModal
 from .embeds import account_embed
+from hs.account.verification import VerificationStartError, VerificationResult
 
 if TYPE_CHECKING:
     from .menu import AccountManageView
@@ -70,12 +72,13 @@ class AccountActionView(EphemeralView):
         self.next.label = t(context, "account.manage.next")
         self.previous.disabled = True
         self.next.disabled = len(accounts) <= _PAGE_SIZE
-        confirm_label = (
-            "account.manage.save_main"
-            if action == "main"
-            else "account.manage.remove_selected"
-        )
-        self.confirm.label = t(context, confirm_label)
+        confirm_labels = {
+            "edit": "account.manage.edit_selected",
+            "main": "account.manage.save_main",
+            "remove": "account.manage.remove_selected",
+            "verify": "account.manage.verify_selected",
+        }
+        self.confirm.label = t(context, confirm_labels[action])
         self.confirm.style = (
             discord.ButtonStyle.danger
             if action == "remove"
@@ -87,11 +90,15 @@ class AccountActionView(EphemeralView):
         start = self.page * _PAGE_SIZE
         return [
             discord.SelectOption(
-                label=f"👑 {account}"[:100] if is_main else account[:100],
-                value=account,
-                default=account == self.selected_account,
+                label=(
+                    f"👑 {record.account}"[:100]
+                    if record.is_main
+                    else record.account[:100]
+                ),
+                value=record.account,
+                default=record.account == self.selected_account,
             )
-            for account, is_main in self.accounts[start : start + _PAGE_SIZE]
+            for record in self.accounts[start : start + _PAGE_SIZE]
         ]
 
     def update_options(self) -> None:
@@ -99,9 +106,7 @@ class AccountActionView(EphemeralView):
 
     def _update_page_buttons(self) -> None:
         self.previous.disabled = self.page == 0
-        self.next.disabled = (
-            self.page >= math.ceil(len(self.accounts) / _PAGE_SIZE) - 1
-        )
+        self.next.disabled = self.page >= math.ceil(len(self.accounts) / _PAGE_SIZE) - 1
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.owner_id:
@@ -134,9 +139,7 @@ class AccountActionView(EphemeralView):
     async def next(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        self.page = min(
-            math.ceil(len(self.accounts) / _PAGE_SIZE) - 1, self.page + 1
-        )
+        self.page = min(math.ceil(len(self.accounts) / _PAGE_SIZE) - 1, self.page + 1)
         self._update_page_buttons()
         self.update_options()
         await interaction.response.edit_message(view=self)
@@ -153,6 +156,11 @@ class AccountActionView(EphemeralView):
     ) -> None:
         if self.selected_account is None:
             return
+        if self.action == "edit":
+            await interaction.response.send_modal(
+                AccountEditModal(self.menu, self.selected_account, interaction)
+            )
+            return
         if self.action == "remove":
             confirmation = AccountRemoveConfirmation(
                 self.menu, self.selected_account, interaction
@@ -167,6 +175,51 @@ class AccountActionView(EphemeralView):
                 embed=None,
                 view=confirmation,
             )
+            return
+        if self.action == "verify":
+            await interaction.response.defer()
+            try:
+                attempt = await self.menu.module.account_verification.start(
+                    member=self.menu.member.id,
+                    account=self.selected_account,
+                )
+            except VerificationStartError:
+                await interaction.edit_original_response(
+                    content=t(interaction, "account.manage.verify_unavailable"),
+                    embed=None,
+                    view=self.menu,
+                )
+                return
+            await interaction.edit_original_response(
+                content=t(
+                    interaction,
+                    "account.manage.verify_started",
+                    account=escape_discord_text(self.selected_account),
+                ),
+                embed=None,
+                view=None,
+            )
+            result = await attempt.wait()
+            await interaction.edit_original_response(
+                content=t(
+                    interaction,
+                    (
+                        "account.manage.verify_success"
+                        if result is VerificationResult.VERIFIED
+                        else "account.manage.verify_conflict"
+                        if result is VerificationResult.CONFLICT
+                        else "account.manage.verify_expired"
+                    ),
+                    account=escape_discord_text(self.selected_account),
+                ),
+                embed=(
+                    await account_embed(self.menu, interaction)
+                    if result is VerificationResult.VERIFIED
+                    else None
+                ),
+                view=self.menu,
+            )
+            self.stop()
             return
         await interaction.response.defer()
         if not await self.menu.module.game_accounts.set_main(

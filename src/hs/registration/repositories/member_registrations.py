@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import discord
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from hmwz.db.repository import SessionRepository
@@ -550,6 +550,37 @@ class MemberRegistrationRepository(SessionRepository):
         except (SQLAlchemyError, ValueError) as e:
             _logger.exception(
                 f"{self.log_prefix(guild)} Failed to remove WZ {target}: {e}"
+            )
+            return False
+
+    async def rename_account(
+        self,
+        *,
+        guild: discord.Guild,
+        member: int,
+        account: str,
+        new_account: str,
+    ) -> bool:
+        """Update registration references after an account rename."""
+        try:
+            async with transaction(self.session_factory) as session:
+                await session.execute(
+                    update(RegistrationMember)
+                    .where(
+                        RegistrationMember.guild == guild.id,
+                        RegistrationMember.member == member,
+                        RegistrationMember.account_name == account,
+                    )
+                    .values(account_name=new_account)
+                )
+            return True
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to rename registrations from %r to %r for member %s.",
+                self.log_prefix(guild),
+                account,
+                new_account,
+                member,
             )
             return False
 

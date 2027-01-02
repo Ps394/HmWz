@@ -1,4 +1,6 @@
 {
+  "command.description.account.import": "Import in-game accounts from a JSON file",
   "command.description.account.manage": "Manage your in-game accounts",
-  "group.description.account.group": "Account commands"
+  "group.description.account.group": "Account commands",
+  "parameter.description.account.import.file": "JSON file containing Discord usernames and players"
 }

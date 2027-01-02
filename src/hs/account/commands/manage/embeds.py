@@ -24,19 +24,25 @@ async def account_embed(
     lines = [
         t(
             context,
-            "account.manage.main_entry"
-            if is_main
-            else "account.manage.account_entry",
-            account=escape_discord_text(account),
+            (
+                "account.manage.main_verified_entry"
+                if record.account_id is not None
+                else "account.manage.main_entry"
+            )
+            if record.is_main
+            else (
+                "account.manage.verified_entry"
+                if record.account_id is not None
+                else "account.manage.account_entry"
+            ),
+            account=escape_discord_text(record.account),
         )
-        for account, is_main in accounts
+        for record in accounts
     ]
     description = "\n".join(lines) if lines else t(context, "account.manage.none")
     return create_embed(
         title=t(context, "account.manage.title"),
         description=description,
-        color=view.member.color
-        if view.member.color.value
-        else discord.Color.blurple(),
+        color=view.member.color if view.member.color.value else discord.Color.blurple(),
         client_avatar=view.member.display_avatar,
     )

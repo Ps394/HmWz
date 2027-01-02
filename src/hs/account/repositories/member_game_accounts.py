@@ -409,6 +409,119 @@ class MemberGameAccountRepository(SessionRepository):
             )
             return False
 
+    async def rename(
+        self,
+        *,
+        guild: discord.Guild,
+        member: int,
+        account: str,
+        new_account: str,
+    ) -> bool:
+        """Rename one owned, unverified account."""
+        new_account = new_account.strip()
+        if not new_account or len(new_account) > 100:
+            return False
+        try:
+            async with transaction(self.session_factory) as session:
+                record = await session.scalar(
+                    select(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.member == member,
+                        MemberGameAccount.account_name == account,
+                    )
+                )
+                if record is None or record.account is not None:
+                    return False
+                record.account_name = new_account
+            return True
+        except IntegrityError:
+            return False
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to rename game account %r for member %s.",
+                self.log_prefix(guild),
+                account,
+                member,
+            )
+            return False
+
+    async def verify(
+        self,
+        *,
+        guild: discord.Guild,
+        member: int,
+        account: str,
+        account_id: str,
+    ) -> bool:
+        """Assign a Player-ID to one owned, currently unverified account."""
+        account_id = account_id.strip()
+        if not account_id or len(account_id) > 64:
+            return False
+        try:
+            async with transaction(self.session_factory) as session:
+                record = await session.scalar(
+                    select(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.member == member,
+                        MemberGameAccount.account_name == account,
+                    )
+                )
+                if record is None or record.account is not None:
+                    return False
+                record.account = account_id
+            return True
+        except IntegrityError:
+            return False
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to verify game account %r for member %s.",
+                self.log_prefix(guild),
+                account,
+                member,
+            )
+            return False
+
+    async def synchronize_name(
+        self,
+        *,
+        guild: discord.Guild,
+        account_id: str,
+        account_name: str,
+    ) -> bool:
+        """Update a verified account name from an authoritative snapshot."""
+        account_id = account_id.strip()
+        account_name = account_name.strip()
+        if (
+            not account_id
+            or len(account_id) > 64
+            or not account_name
+            or len(account_name) > 100
+        ):
+            return False
+        try:
+            async with transaction(self.session_factory) as session:
+                record = await session.scalar(
+                    select(MemberGameAccount).where(
+                        MemberGameAccount.guild == guild.id,
+                        MemberGameAccount.account == account_id,
+                    )
+                )
+                if record is None:
+                    return False
+                if record.account_name == account_name:
+                    return True
+                record.account_name = account_name
+            return True
+        except IntegrityError:
+            return False
+        except SQLAlchemyError:
+            _logger.exception(
+                "%s Failed to synchronize game account %r.",
+                self.log_prefix(guild),
+                account_id,
+            )
+            return False
+
     @staticmethod
     async def _normalize_main_accounts(
         session: AsyncSession, records: Sequence[MemberGameAccount]

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from hmwz.modules.protocols import AccountRecord
+
 if TYPE_CHECKING:
     from .menu import AccountManageView
 
-type AccountEntries = tuple[tuple[str, bool], ...]
+type AccountEntries = tuple[AccountRecord, ...]
 
 
 def parse_main_preference(value: str) -> bool | None:
@@ -25,4 +27,4 @@ async def account_records(view: AccountManageView) -> AccountEntries:
     records = await view.module.game_accounts.get(
         guild=view.guild, member=view.member.id
     )
-    return tuple((record.account, record.is_main) for record in records or ())
+    return tuple(records or ())

@@ -1,4 +1,6 @@
 {
+  "command.description.account.import": "Ingame-Accounts aus einer JSON-Datei importieren",
   "command.description.account.manage": "Deine Ingame-Accounts verwalten",
-  "group.description.account.group": "Account-Befehle"
+  "group.description.account.group": "Account-Befehle",
+  "parameter.description.account.import.file": "JSON-Datei mit Discord-Benutzern und Spielern"
 }

@@ -5,7 +5,7 @@ from discord import Interaction, app_commands
 
 from hmwz.i18n import CommandLocalizations
 
-from hs.registration.module import RegistrationModule
+from hs.module import HadesStarModule
 
 
 def command_description(key: str, fallback: str) -> app_commands.locale_str:
@@ -17,11 +17,11 @@ def command_description(key: str, fallback: str) -> app_commands.locale_str:
 
 async def get_member_context(
     interaction: Interaction,
-) -> tuple[discord.Guild, discord.Member, RegistrationModule] | None:
+) -> tuple[discord.Guild, discord.Member, HadesStarModule] | None:
     guild = interaction.guild
     member = interaction.user
     manager = getattr(interaction.client, "module_manager", None)
     if guild is None or not isinstance(member, discord.Member) or manager is None:
         return None
-    module: RegistrationModule = await manager.get_module(guild, RegistrationModule)
+    module: HadesStarModule = await manager.get_module(guild, HadesStarModule)
     return guild, member, module

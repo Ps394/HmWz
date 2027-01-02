@@ -67,11 +67,11 @@ class SnapshotProcessorRegistry:
     def processors(
         self, snapshot_type: str
     ) -> tuple[tuple[str, SnapshotProcessor], ...]:
-        """Return all module processors registered for one snapshot type."""
+        """Return exact processors followed by all-document observers."""
         return tuple(
             (module_key, processor)
             for (module_key, registered_type), processor in self._items.items()
-            if registered_type == snapshot_type
+            if registered_type in (snapshot_type, "*")
         )
 
 

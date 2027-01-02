@@ -165,6 +165,14 @@ HADESSTAR_DESCRIPTOR = ModuleDescriptor(
     ),
     snapshot_processors=(
         Contribution(
+            key="hs.account.observer",
+            value=SnapshotProcessorContribution(
+                snapshot_type="*",
+                factory="hs.account.snapshot_processor:AccountSnapshotProcessor",
+                module_key="hs",
+            ),
+        ),
+        Contribution(
             key="qs.base-destroyed",
             value=SnapshotProcessorContribution(
                 snapshot_type="QuantumStarBaseDestroyed",
