@@ -125,6 +125,9 @@ class DiscordResources:
         known_message: discord.Message | None = None,
     ) -> discord.Message:
         """Create or update a persistent message and register its current state."""
+        if spec.view is not None and spec.view.is_finished():
+            raise RuntimeError(f"Cannot publish managed message {key} with finished view.")
+
         message: discord.Message | None = None
         if known_message is not None and known_message.id == message_id:
             message = known_message
@@ -157,10 +160,12 @@ class DiscordResources:
             raise RuntimeError(f"Failed to save managed message {key}.")
 
         if spec.view is not None:
-            self.stop_view(result.id)
-            self.client.add_view(spec.view, message_id=result.id)
-            self._views[result.id] = spec.view
-            self._view_keys[result.id] = key
+            registered_view = self._views.get(result.id)
+            if registered_view is not spec.view:
+                self.stop_view(result.id)
+                self.client.add_view(spec.view, message_id=result.id)
+                self._views[result.id] = spec.view
+                self._view_keys[result.id] = key
         else:
             self.stop_view(result.id)
         self._messages[key] = _ManagedMessage(

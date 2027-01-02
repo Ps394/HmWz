@@ -584,7 +584,12 @@ class QsRushDonationModule(
             if configuration.overview_message_id is not None
             else None
         )
-        view = stored_view if isinstance(stored_view, DonationOverviewView) else None
+        view = (
+            stored_view
+            if isinstance(stored_view, DonationOverviewView)
+            and not stored_view.is_finished()
+            else None
+        )
         if (
             view is None
             or view.donation_type != donation_type

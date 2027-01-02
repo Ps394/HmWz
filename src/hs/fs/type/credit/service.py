@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from hmwz.i18n import t
-from hmwz.ui.messages import send_initial_response
+from hmwz.ui.messages import send_initial_response, send_modal
 
 from ...models import DonationType
 from .views import DonationAmountChoiceView, DonationAmountModal
@@ -32,8 +32,9 @@ async def start_donation(
             ephemeral=True,
         )
         return
-    await interaction.response.send_modal(
-        DonationAmountModal(module, channel_id, donation_type)
+    await send_modal(
+        interaction,
+        DonationAmountModal(module, channel_id, donation_type),
     )
 
 

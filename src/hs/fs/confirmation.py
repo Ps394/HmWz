@@ -6,10 +6,14 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from hmwz.ui.messages import send_followup
 from hmwz.i18n import t
 from hmwz.ui.components.ephemeral_view import EphemeralView
-from hmwz.ui.messages import send_temporary_response
+from hmwz.ui.messages import (
+    delete_temporary_message,
+    defer_interaction,
+    send_temporary_followup,
+    send_temporary_response,
+)
 
 if TYPE_CHECKING:
     from .module import FsModule
@@ -69,18 +73,21 @@ class DonationConfirmationView(EphemeralView):
     ) -> None:
         if not await self.interaction_check(interaction) or not self._consume():
             return
-        await interaction.response.defer(ephemeral=True)
+        if not await defer_interaction(interaction):
+            return
         saved, updated = await self.record(interaction)
         result_key = (
             "fs.error.save"
             if not saved
             else ("fs.success.saved" if updated else "fs.success.saved_overview_failed")
         )
-        await interaction.delete_original_response()
-        result = await send_followup(
-            interaction, t(interaction, result_key), ephemeral=True, wait=True
+        await delete_temporary_message(self.message)
+        await send_temporary_followup(
+            interaction,
+            t(interaction, result_key),
+            ephemeral=True,
+            delay=5,
         )
-        await result.delete(delay=5)
 
     @discord.ui.button(
         label="Cancel",
@@ -92,5 +99,4 @@ class DonationConfirmationView(EphemeralView):
     ) -> None:
         if not await self.interaction_check(interaction) or not self._consume():
             return
-        await interaction.response.defer()
-        await interaction.delete_original_response()
+        await self.dismiss(interaction)

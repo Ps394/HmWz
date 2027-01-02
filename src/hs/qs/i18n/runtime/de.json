@@ -74,6 +74,7 @@
   "qs.donation.rush.amount_prompt": "Wähle die Rush-Zeit für deine Spende.",
   "qs.donation.rush.confirm": "Möchtest du {hours} Stunde(n) Rush-Zeit für **{cost} Kristalle** spenden?",
   "qs.donation.rush.confirm_button": "Spende bestätigen",
+  "qs.donation.rush.description": "Konfiguriert die Rush-Spende, die den QS-Eruptionsfortschritt beschleunigt.",
   "qs.donation.rush.duration": "{days} Tage ({hours} Stunden)",
   "qs.donation.rush.error.choose_time": "Bitte wähle eine Rush-Zeit aus.",
   "qs.donation.rush.error.closed": "Für diesen Rush-Zeitraum können keine Spenden angenommen werden.",

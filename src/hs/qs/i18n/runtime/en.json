@@ -74,6 +74,7 @@
   "qs.donation.rush.amount_prompt": "Choose the Rush duration for your donation.",
   "qs.donation.rush.confirm": "Donate {hours} hour(s) of Rush time for **{cost} crystals**?",
   "qs.donation.rush.confirm_button": "Confirm donation",
+  "qs.donation.rush.description": "Configure the Rush donation that accelerates the QS eruption progress.",
   "qs.donation.rush.duration": "{days} days ({hours} hours)",
   "qs.donation.rush.error.choose_time": "Choose a Rush duration.",
   "qs.donation.rush.error.closed": "Donations are not accepted during this Rush period.",
